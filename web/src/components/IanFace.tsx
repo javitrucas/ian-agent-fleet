@@ -29,6 +29,7 @@ interface IanFaceProps {
   callActive?: boolean;
   paused?: boolean;
   compactStage?: boolean;
+  chatOpen?: boolean;
   onInspectAgent: (agentId: string) => void;
   onRetry?: () => void;
   onInterruptVoice?: () => void;
@@ -338,7 +339,7 @@ interface OrganicFaceSvgProps {
   voiceEnergyRef?: React.MutableRefObject<number>;
 }
 
-const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
+export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
   ({
     role,
     state,
@@ -741,6 +742,15 @@ const ORBIT_COORDS: Array<{ x: number; y: number }> = [
   { x: 225, y: 140 },
 ];
 
+const ORBIT_COORDS_CHAT: Array<{ x: number; y: number }> = [
+  { x: -235, y: -82 },
+  { x: 235, y: -82 },
+  { x: -275, y: 8 },
+  { x: 275, y: 8 },
+  { x: -215, y: 98 },
+  { x: 215, y: 98 },
+];
+
 export const IanFace: React.FC<IanFaceProps> = ({
   state,
   activeAgents,
@@ -753,6 +763,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
   callActive = false,
   paused = false,
   compactStage = false,
+  chatOpen = false,
   onInspectAgent,
   onRetry,
   onInterruptVoice,
@@ -833,20 +844,27 @@ export const IanFace: React.FC<IanFaceProps> = ({
   const scaleVoice = state === "listening" && callActive && voiceLevel > 0 ? 1 + Math.min(0.14, voiceLevel * 0.25) : 1;
   const stagePaused = paused || docHidden;
   const showDesktopOrbit = isDesktop && !compactStage;
+  const orbitCoords = chatOpen ? ORBIT_COORDS_CHAT : ORBIT_COORDS;
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none w-full max-w-5xl">
       {/* Main stage: Center active orb(s) + Orbital mini-agents */}
       <div
         className={`relative flex items-center justify-center w-full ${
-          compactStage ? "min-h-[220px] sm:min-h-[260px]" : "min-h-[260px] sm:min-h-[340px]"
+          compactStage
+            ? "min-h-[210px] sm:min-h-[245px]"
+            : chatOpen
+              ? "min-h-[235px] sm:min-h-[270px]"
+              : "min-h-[260px] sm:min-h-[340px]"
         }`}
       >
         {/* Subtle theatrical arc framing the perimeter seats */}
         {showDesktopOrbit && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute w-[540px] h-[540px] rounded-full border border-dashed transition-colors duration-300"
+            className={`pointer-events-none absolute rounded-full border border-dashed transition-colors duration-300 ${
+              chatOpen ? "w-[440px] h-[360px]" : "w-[540px] h-[540px]"
+            }`}
             style={{
               borderColor:
                 state === "idle" ? "var(--stage-arc)" : `${primaryProfile.color}30`,
@@ -860,7 +878,9 @@ export const IanFace: React.FC<IanFaceProps> = ({
           className={`${
             callActive && state === "listening" ? "" : "animate-aura-breathe"
           } pointer-events-none absolute ${
-            compactStage ? "w-[280px] h-[280px] sm:w-[340px] sm:h-[340px]" : "w-[340px] h-[340px] sm:w-[480px] sm:h-[480px]"
+            compactStage || chatOpen
+              ? "w-[260px] h-[260px] sm:w-[320px] sm:h-[320px]"
+              : "w-[340px] h-[340px] sm:w-[480px] sm:h-[480px]"
           } rounded-full transition-opacity duration-300`}
           style={{
             background: activeHalo,
@@ -868,12 +888,12 @@ export const IanFace: React.FC<IanFaceProps> = ({
           }}
         />
 
-        {/* Orbital mini-avatars only mounted when full stage is visible */}
+        {/* Orbital mini-avatars kept mounted on desktop even when chat is open */}
         {showDesktopOrbit && (
           <div className="pointer-events-none absolute inset-0">
             {orbitRoles.map((role, idx) => {
               const prof = ROLE_PROFILES[role];
-              const pos = ORBIT_COORDS[idx % ORBIT_COORDS.length];
+              const pos = orbitCoords[idx % orbitCoords.length];
               // Look gently inward toward the center speaker when idle
               const towardCenter = {
                 x: -Math.sign(pos.x),
@@ -898,7 +918,9 @@ export const IanFace: React.FC<IanFaceProps> = ({
                   className="pointer-events-auto group absolute flex flex-col items-center gap-1 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   <div
-                    className="animate-orbit-bob orb-hover-scale orb-hover-scale-sm w-[78px] h-[78px] rounded-full flex items-center justify-center"
+                    className={`animate-orbit-bob orb-hover-scale orb-hover-scale-sm ${
+                      chatOpen ? "w-[62px] h-[62px]" : "w-[78px] h-[78px]"
+                    } rounded-full flex items-center justify-center`}
                     style={{
                       animationDelay: `${idx * 0.45}s`,
                       border: `1.5px solid ${isHov ? prof.color : prof.ringStyle}`,
@@ -911,7 +933,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     <OrganicFaceSvg
                       role={role}
                       state="idle"
-                      sizeClass="w-16 h-11"
+                      sizeClass={chatOpen ? "w-12 h-8" : "w-16 h-11"}
                       phaseOffset={idx * 1.1}
                       paused={stagePaused}
                       reducedMotion={reducedMotion}
@@ -936,11 +958,19 @@ export const IanFace: React.FC<IanFaceProps> = ({
             const prof = ROLE_PROFILES[role];
             const isMulti = centerRoles.length > 1;
             const ringDim = isMulti
-              ? "w-44 h-44 sm:w-52 sm:h-52"
-              : "w-56 h-56 sm:w-68 sm:h-68";
+              ? chatOpen || compactStage
+                ? "w-36 h-36 sm:w-44 sm:h-44"
+                : "w-44 h-44 sm:w-52 sm:h-52"
+              : chatOpen || compactStage
+                ? "w-44 h-44 sm:w-52 sm:h-52"
+                : "w-56 h-56 sm:w-68 sm:h-68";
             const svgDim = isMulti
-              ? "w-40 h-28 sm:w-48 sm:h-32"
-              : "w-52 h-36 sm:w-64 sm:h-44";
+              ? chatOpen || compactStage
+                ? "w-32 h-22 sm:w-40 sm:h-28"
+                : "w-40 h-28 sm:w-48 sm:h-32"
+              : chatOpen || compactStage
+                ? "w-40 h-28 sm:w-48 sm:h-32"
+                : "w-52 h-36 sm:w-64 sm:h-44";
             const ringBorder =
               state === "error"
                 ? "rgba(251, 113, 133, 0.72)"
@@ -1006,19 +1036,35 @@ export const IanFace: React.FC<IanFaceProps> = ({
         </div>
       </div>
 
-      {/* Compact strip of orbiting specialists (shown on mobile, or on desktop when an artifact is on stage) */}
+      {/* Compact mini-face strip of orbiting specialists (mobile or split artifact mode only) */}
       <div className={`${compactStage ? "flex" : "flex md:hidden"} flex-wrap items-center justify-center gap-2 mt-2 px-3`}>
-        {orbitRoles.map((role) => {
+        {orbitRoles.map((role, idx) => {
           const prof = ROLE_PROFILES[role];
           return (
             <button
               key={role}
               type="button"
               onClick={() => onInspectAgent(role)}
-              className="pressable glass-pill px-2.5 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              className="pressable glass-pill pl-1.5 pr-3 py-1 rounded-full flex items-center gap-1.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               style={{ borderColor: `${prof.color}45` }}
             >
-              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: prof.color }} />
+              <span
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                style={{
+                  border: `1px solid ${prof.ringStyle}`,
+                  background: `radial-gradient(circle, ${prof.color}24 0%, var(--orb-bg) 78%)`,
+                }}
+              >
+                <OrganicFaceSvg
+                  role={role}
+                  state="idle"
+                  sizeClass="w-5 h-3.5"
+                  phaseOffset={idx * 0.9}
+                  paused={stagePaused}
+                  reducedMotion={reducedMotion}
+                  isOrbit
+                />
+              </span>
               <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
             </button>
           );
