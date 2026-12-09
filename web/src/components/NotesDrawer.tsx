@@ -19,6 +19,21 @@ interface NotesDrawerProps {
   onClose: () => void;
 }
 
+function stripDuplicateLeadingHeading(content: string, title: string): string {
+  const lines = content.split(/\r?\n/);
+  const norm = (s: string) => s.replace(/^#+\s*/, "").trim().toLowerCase();
+  const target = norm(title);
+  let i = 0;
+  while (i < lines.length && lines[i].trim() === "") i++;
+  if (i < lines.length && norm(lines[i]) === target) {
+    i++;
+    while (i < lines.length && lines[i].trim() === "") i++;
+    if (i < lines.length && norm(lines[i]) === target) i++;
+    return lines.slice(i).join("\n").trimStart();
+  }
+  return content;
+}
+
 export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   open,
   loading,
@@ -137,8 +152,8 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
           autoComplete="off"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filtrar por título o etiqueta…"
-          className="ml-auto bg-white/[0.03] border border-white/10 rounded-full px-3 py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+          placeholder="Filtrar título o etiqueta…"
+          className="w-full sm:w-52 sm:ml-auto bg-white/[0.03] border border-white/10 rounded-full px-3.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
         />
       </div>
 
@@ -149,6 +164,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             <NotesGraphView
               graph={notesGraph}
               selectedNotePath={selectedNote?.path || null}
+              searchQuery={search}
               onSelectNote={onSelectNote}
             />
           </div>
@@ -222,7 +238,9 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                 )}
               </header>
               <div className="chat-markdown text-sm text-slate-200 leading-relaxed">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{selectedNote.content}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {stripDuplicateLeadingHeading(selectedNote.content, selectedTitle)}
+                </ReactMarkdown>
               </div>
             </article>
           )}
