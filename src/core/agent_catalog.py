@@ -109,10 +109,10 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="+6%",
         pitch="+8Hz",
         skills=(
-            "Gráficas HTML/SVG/JS interactivas",
-            "Tablas comparativas visuales",
-            "Renderizado PNG vía CairoSVG para Telegram",
-            "Diseño oscuro/claro adaptable",
+            "Gráficas editoriales interactivas (ranking, curvas y anillos)",
+            "Tablas comparativas de lectura limpia",
+            "Renderizado SVG/PNG nítido para Telegram",
+            "Sincronía automática oscuro y claro",
         ),
     ),
     "memory": AgentProfile(
