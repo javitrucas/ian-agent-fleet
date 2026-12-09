@@ -135,16 +135,31 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
     "gemini-3.1-flash-lite": (0.075, 0.30),
+    "gemini-3-flash-preview": (0.20, 1.20),
+    "gemini-3.1-pro-preview": (1.25, 10.00),
+    "gemini-3.1-pro-preview-customtools": (1.25, 10.00),
+    "gemini-pro-latest": (1.25, 10.00),
+    "gemini-4-hydrogen": (0.50, 3.00),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
 }
 
 AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
-    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Más económico)"},
-    {"id": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash Lite (Ligero)"},
-    {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash (Equilibrado)"},
-    {"id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro (Razonamiento avanzado)"},
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Bajo coste / Tier gratis)"},
+    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado)"},
+    {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación avanzada)"},
+    {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Herramientas & Código)"},
+    {"id": "gemini-pro-latest", "label": "Gemini Pro Latest"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Hydrogen High · Antigravity SDK)"},
+]
+
+AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Hydrogen High · Antigravity SDK)"},
+    {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Especialista código)"},
+    {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Razonamiento avanzado)"},
+    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Rápido)"},
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Muy económico)"},
 ]
 
 

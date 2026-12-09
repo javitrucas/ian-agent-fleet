@@ -399,5 +399,21 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         r_learn = client.post("/api/memory/learn", json={"session_id": "web:test", "limit": 8})
         assert r_learn.status_code == 200
         assert "history_facts" in r_learn.json()
+
+        # Engineer planning vs Antigravity SDK model settings persistence
+        r_cfg = client.patch(
+            "/api/settings",
+            json={
+                "agent_models": {"engineer": "gemini-3.1-pro-preview"},
+                "engineer_sdk_model": "gemini-4-hydrogen",
+                "engineer_use_vertex": True,
+            },
+        )
+        assert r_cfg.status_code == 200
+        cfg_json = r_cfg.json()
+        assert cfg_json["agent_models"]["engineer"] == "gemini-3.1-pro-preview"
+        assert cfg_json["engineer_sdk_model"] == "gemini-4-hydrogen"
+        assert cfg_json["engineer_use_vertex"] is True
+        assert any(m["id"] == "gemini-4-hydrogen" for m in cfg_json["available_sdk_models"])
     finally:
         container.db.close()

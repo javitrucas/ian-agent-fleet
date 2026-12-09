@@ -238,5 +238,35 @@ def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Pa
         impl = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=True)
         assert impl["status"] == "ok"
         assert captured[-1]["allow_edits"] is True
+
+        # Runtime setting engineer_sdk_model overrides default dynamically
+        container.db.set_runtime_settings({"engineer_sdk_model": "gemini-3.1-pro-preview-customtools", "engineer_use_vertex": True})
+        eng.run_antigravity_task("Revisa mod.py", mode="read_only")
+        assert captured[-1]["model"] == "gemini-3.1-pro-preview-customtools"
+        assert captured[-1]["use_vertex"] is True
+
+        # Any fleet specialist can also be switched to gemini-4-hydrogen via SpecialistAgent.run
+        from src.agents import base as base_mod
+
+        called_specs: list[dict] = []
+
+        def _fake_universal_sdk(**kwargs):
+            called_specs.append(kwargs)
+            return {
+                "reply": "OK desde Antigravity SDK universal",
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "tools_executed": [],
+                "pending_confirmations": [],
+            }
+
+        monkeypatch.setattr(base_mod, "run_agent_via_antigravity_sdk", _fake_universal_sdk)
+        container.orchestrator.specialists["calendar"].model_name = "gemini-4-hydrogen"
+        cal_res = container.orchestrator.specialists["calendar"].run(
+            session_id="test:agy", turn_id="t1", task="¿Qué eventos hay hoy?"
+        )
+        assert "Antigravity SDK universal" in cal_res.reply
+        assert called_specs[-1]["agent_name"] == "calendar"
+        assert called_specs[-1]["model_name"] == "gemini-4-hydrogen"
     finally:
         container.db.close()

@@ -287,18 +287,25 @@ class RepoEngineerService:
                 api_models.append({"id": "live_check_warning", "label": f"No se pudo consultar API en vivo: {exc}"})
 
         sdk_installed = importlib.util.find_spec("google.antigravity") is not None
+        runtime = self.db.get_runtime_settings()
+        sdk_model = str(runtime.get("engineer_sdk_model") or self.settings.engineer_model or "gemini-4-hydrogen")
         return {
             "runtime_llm_mode": "mock" if self.settings.use_mock_llm else "google_genai_api",
             "active_engineer_model": self.settings.engineer_model or self.settings.specialist_model,
+            "active_engineer_sdk_model": sdk_model,
             "engineer_api_key_configured": bool(self.settings.engineer_api_key),
-            "engineer_use_vertex": self.settings.engineer_use_vertex,
+            "engineer_use_vertex": (
+                runtime["engineer_use_vertex"]
+                if isinstance(runtime.get("engineer_use_vertex"), bool)
+                else self.settings.engineer_use_vertex
+            ),
             "antigravity_sdk_installed": sdk_installed,
             "antigravity_sdk_default_model": "gemini-4-hydrogen",
             "gemini_api_models": api_models,
             "antigravity_host_note": (
                 "Valencia incluye integración directa con el SDK `google-antigravity` (`run_antigravity_task`), "
-                "usando `ENGINEER_API_KEY` (si la configuras aparte en .env) o `GEMINI_API_KEY`, y compatible con "
-                "`ENGINEER_USE_VERTEX=true` + modelos de Antigravity como `gemini-4-hydrogen` (Hydrogen High) o `gemini-2.5-pro`."
+                "usando por defecto `gemini-4-hydrogen` (Hydrogen High) y configurable por separado para "
+                "planificar vs programar desde la pestaña Configuración de la Web."
             ),
         }
 
@@ -702,7 +709,18 @@ class RepoEngineerService:
                         "message": f"Implementación bloqueada en rama protegida '{branch}'. Crea primero una rama con `create_feature_branch`.",
                     }
 
-        effective_model = model.strip() or self.settings.engineer_model or "gemini-2.5-pro"
+        runtime = self.db.get_runtime_settings()
+        effective_model = (
+            model.strip()
+            or str(runtime.get("engineer_sdk_model") or "").strip()
+            or self.settings.engineer_model
+            or "gemini-4-hydrogen"
+        )
+        effective_vertex = (
+            runtime["engineer_use_vertex"]
+            if isinstance(runtime.get("engineer_use_vertex"), bool)
+            else self.settings.engineer_use_vertex
+        )
         effective_key = self.settings.engineer_api_key or self.settings.gemini_api_key
 
         if self.settings.use_mock_llm:
@@ -730,7 +748,7 @@ class RepoEngineerService:
                 task=clean_task,
                 model=effective_model,
                 api_key=effective_key,
-                use_vertex=self.settings.engineer_use_vertex,
+                use_vertex=effective_vertex,
                 allow_edits=allow_edits,
             )
         except Exception as exc:

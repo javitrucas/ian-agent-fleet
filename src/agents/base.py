@@ -9,6 +9,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.config import Settings
+from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.interfaces import (
     AgentExecutionResult,
@@ -63,6 +64,51 @@ class SpecialistAgent:
         final_text = ""
 
         system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
+
+        if not self.settings.use_mock_llm and is_antigravity_model(self.model_name):
+            effective_key = (
+                (self.settings.engineer_api_key or self.settings.gemini_api_key)
+                if self.name == "engineer"
+                else self.settings.gemini_api_key
+            )
+            saved_rt = self.db.get_runtime_settings()
+            use_vertex = (
+                bool(saved_rt["engineer_use_vertex"])
+                if self.name == "engineer" and isinstance(saved_rt.get("engineer_use_vertex"), bool)
+                else (self.settings.engineer_use_vertex if self.name == "engineer" else False)
+            )
+            ws_path = self.settings.repo_path if self.name == "engineer" else self.settings.vault_path
+            sdk_res = run_agent_via_antigravity_sdk(
+                agent_name=self.name,
+                model_name=self.model_name,
+                api_key=effective_key,
+                use_vertex=use_vertex,
+                workspace_path=ws_path,
+                system_instruction=system_prompt,
+                prompt_text=task,
+                tools=self.tools,
+                session_id=session_id,
+                turn_id=turn_id,
+                db=self.db,
+                on_event=on_event,
+            )
+            self.db.log_agent_run(
+                session_id=session_id,
+                turn_id=turn_id,
+                agent_name=self.name,
+                model_name=self.model_name,
+                input_tokens=sdk_res["input_tokens"],
+                output_tokens=sdk_res["output_tokens"],
+                summary=sdk_res["reply"],
+            )
+            return AgentExecutionResult(
+                reply=sdk_res["reply"],
+                agents_used=[self.name],
+                tools_executed=sdk_res["tools_executed"],
+                pending_confirmations=sdk_res["pending_confirmations"],
+                input_tokens=sdk_res["input_tokens"],
+                output_tokens=sdk_res["output_tokens"],
+            )
 
         token_limit = getattr(self, "max_output_tokens_override", None) or self.settings.max_output_tokens
         for step in range(self.settings.max_tool_iterations):

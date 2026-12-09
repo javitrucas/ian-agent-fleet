@@ -18,6 +18,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
   const [maxHistory, setMaxHistory] = useState(12);
   const [ttsMaxChars, setTtsMaxChars] = useState(600);
   const [agentModels, setAgentModels] = useState<Record<string, string>>({});
+  const [engineerSdkModel, setEngineerSdkModel] = useState("gemini-4-hydrogen");
+  const [engineerUseVertex, setEngineerUseVertex] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
@@ -29,6 +31,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     setMaxHistory(settings.max_history_messages);
     setTtsMaxChars(settings.tts_max_chars);
     setAgentModels(settings.agent_models || {});
+    setEngineerSdkModel(settings.engineer_sdk_model || "gemini-4-hydrogen");
+    setEngineerUseVertex(Boolean(settings.engineer_use_vertex));
   }, [settings]);
 
   useEffect(() => {
@@ -49,6 +53,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
         max_history_messages: maxHistory,
         tts_max_chars: ttsMaxChars,
         agent_models: agentModels,
+        engineer_sdk_model: engineerSdkModel,
+        engineer_use_vertex: engineerUseVertex,
       });
       setSavedFeedback(true);
       if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
@@ -196,9 +202,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
 
         {/* Models per agent */}
         <div className="glass-pill rounded-2xl p-4 space-y-3">
-          <span className="text-xs uppercase tracking-wider text-slate-400 block">
-            Modelos por Agente (Gemini / Antigravity)
-          </span>
+          <div className="space-y-0.5">
+            <span className="text-xs uppercase tracking-wider text-slate-400 block">
+              Modelos por Agente (Gemini bajo coste / Antigravity SDK)
+            </span>
+            <p className="text-[11px] text-slate-400">
+              Elige para cada agente modelos económicos de Gemini o <code className="text-cyan-300">gemini-4-hydrogen</code> vía Antigravity SDK.
+            </p>
+          </div>
           <div className="space-y-2.5">
             {Object.values(ROLE_PROFILES).map((prof) => {
               const selectId = `agent-model-${prof.id}`;
@@ -206,6 +217,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
                 <div key={prof.id} className="flex items-center justify-between gap-3">
                   <label htmlFor={selectId} className="cursor-pointer">
                     <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                    {prof.id === "engineer" && (
+                      <span className="block text-[10px] text-slate-400">Planear, auditar y responder</span>
+                    )}
                   </label>
                   <select
                     id={selectId}
@@ -229,6 +243,56 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
               );
             })}
           </div>
+        </div>
+
+        {/* Dedicated Engineering Antigravity SDK config (Valencia) */}
+        <div className="glass-pill rounded-2xl p-4 space-y-3 border border-violet-400/20">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-wider text-violet-300 block">
+              Ingeniería · Antigravity SDK (Valencia)
+            </span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-200 border border-violet-400/30">
+              Implementar / Código
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="engineer-sdk-model" className="text-xs text-slate-300 block">
+              Modelo para programar con Antigravity SDK
+            </label>
+            <select
+              id="engineer-sdk-model"
+              value={engineerSdkModel}
+              onChange={(e) => setEngineerSdkModel(e.target.value)}
+              style={{ backgroundColor: "var(--surface-select)" }}
+              className="w-full border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70"
+            >
+              {(settings?.available_sdk_models || settings?.available_models || []).map((m) => (
+                <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={engineerSdkModel}
+              onChange={(e) => setEngineerSdkModel(e.target.value)}
+              placeholder="ID exacto (ej: gemini-4-hydrogen)"
+              className="w-full rounded-xl bg-black/20 border border-white/10 px-3 py-1.5 text-[11px] font-mono-tabular text-slate-300 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70"
+            />
+          </div>
+
+          <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+            <span className="text-xs text-slate-300">
+              Usar endpoint Vertex Express para Antigravity SDK
+            </span>
+            <input
+              type="checkbox"
+              checked={engineerUseVertex}
+              onChange={(e) => setEngineerUseVertex(e.target.checked)}
+              className="w-4 h-4 accent-violet-400 rounded"
+            />
+          </label>
         </div>
 
         <button

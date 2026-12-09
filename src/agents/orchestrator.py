@@ -12,6 +12,7 @@ from typing import Any, Callable
 from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
 from src.agents.memory_agent import should_observe_turn
 from src.config import Settings
+from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.interfaces import (
     AgentExecutionResult,
@@ -361,74 +362,102 @@ class OrchestratorService:
         token_ctx = current_session_var.set(session_id)
         artifacts_ctx = current_artifacts_var.set(collected_artifacts)
         try:
-            for _ in range(self.settings.max_tool_iterations):
-                turn_res = self.llm_client.generate(
-                    model=self.orchestrator_model,
-                    system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
-                    messages=messages,
-                    tools=delegation_tools,
-                    max_output_tokens=self.settings.max_output_tokens,
-                    thinking_budget=self.settings.thinking_budget,
+            if not self.settings.use_mock_llm and is_antigravity_model(self.orchestrator_model):
+                hist_lines = [
+                    f"{'Usuario' if m['role'] == 'user' else 'Ian'}: {m['content']}"
+                    for m in history[:-1]
+                ]
+                prompt_text = (
+                    ("HISTORIAL RECIENTE:\n" + "\n".join(hist_lines) + "\n\nPETICIÓN ACTUAL:\n" + cleaned_text)
+                    if hist_lines
+                    else cleaned_text
                 )
-                orch_in += turn_res.input_tokens
-                orch_out += turn_res.output_tokens
-
-                if not turn_res.function_calls:
-                    final_reply = turn_res.text or "Listo."
-                    break
-
-                # Announce simultaneous multi-agent batch if multiple specialists are called in one turn
-                if on_event is not None:
-                    batch_specialists = []
-                    for c in turn_res.function_calls:
-                        if c.name.startswith("delegate_to_"):
-                            target_name = c.name.removeprefix("delegate_to_")
-                            if target_name not in batch_specialists:
-                                batch_specialists.append(target_name)
-                    if len(batch_specialists) > 1:
-                        on_event({"type": "agent_batch", "agents": batch_specialists})
-
-                messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
-                tool_results: list[dict[str, Any]] = []
-
-                for call in turn_res.function_calls:
-                    tool = tool_map.get(call.name)
-                    if not tool:
-                        payload = {"status": "error", "message": f"Subagente desconocido: {call.name}"}
-                        status = "error"
-                    else:
-                        try:
-                            payload = tool.func(**call.args)
-                            status = "ok"
-                        except Exception as exc:
-                            logger.exception("Error delegando en %s", call.name)
-                            payload = {"status": "error", "message": str(exc)}
-                            status = "error"
-
-                    preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
-                    self.db.log_tool_call(
-                        session_id=session_id,
-                        turn_id=turn_id,
-                        agent_name="orchestrator",
-                        tool_name=call.name,
-                        arguments=call.args,
-                        result_preview=preview,
-                        status=status,
+                sdk_res = run_agent_via_antigravity_sdk(
+                    agent_name="orchestrator",
+                    model_name=self.orchestrator_model,
+                    api_key=self.settings.gemini_api_key,
+                    use_vertex=False,
+                    workspace_path=self.settings.vault_path,
+                    system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                    prompt_text=prompt_text,
+                    tools=delegation_tools,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    db=self.db,
+                    on_event=on_event,
+                )
+                orch_in += sdk_res["input_tokens"]
+                orch_out += sdk_res["output_tokens"]
+                final_reply = sdk_res["reply"]
+            else:
+                for _ in range(self.settings.max_tool_iterations):
+                    turn_res = self.llm_client.generate(
+                        model=self.orchestrator_model,
+                        system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                        messages=messages,
+                        tools=delegation_tools,
+                        max_output_tokens=self.settings.max_output_tokens,
+                        thinking_budget=self.settings.thinking_budget,
                     )
-                    collected_tools.append(
-                        ToolExecutionRecord(
+                    orch_in += turn_res.input_tokens
+                    orch_out += turn_res.output_tokens
+
+                    if not turn_res.function_calls:
+                        final_reply = turn_res.text or "Listo."
+                        break
+
+                    # Announce simultaneous multi-agent batch if multiple specialists are called in one turn
+                    if on_event is not None:
+                        batch_specialists = []
+                        for c in turn_res.function_calls:
+                            if c.name.startswith("delegate_to_"):
+                                target_name = c.name.removeprefix("delegate_to_")
+                                if target_name not in batch_specialists:
+                                    batch_specialists.append(target_name)
+                        if len(batch_specialists) > 1:
+                            on_event({"type": "agent_batch", "agents": batch_specialists})
+
+                    messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
+                    tool_results: list[dict[str, Any]] = []
+
+                    for call in turn_res.function_calls:
+                        tool = tool_map.get(call.name)
+                        if not tool:
+                            payload = {"status": "error", "message": f"Subagente desconocido: {call.name}"}
+                            status = "error"
+                        else:
+                            try:
+                                payload = tool.func(**call.args)
+                                status = "ok"
+                            except Exception as exc:
+                                logger.exception("Error delegando en %s", call.name)
+                                payload = {"status": "error", "message": str(exc)}
+                                status = "error"
+
+                        preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
+                        self.db.log_tool_call(
+                            session_id=session_id,
+                            turn_id=turn_id,
                             agent_name="orchestrator",
                             tool_name=call.name,
                             arguments=call.args,
                             result_preview=preview,
                             status=status,
                         )
-                    )
-                    tool_results.append(payload)
+                        collected_tools.append(
+                            ToolExecutionRecord(
+                                agent_name="orchestrator",
+                                tool_name=call.name,
+                                arguments=call.args,
+                                result_preview=preview,
+                                status=status,
+                            )
+                        )
+                        tool_results.append(payload)
 
-                messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
-            else:
-                final_reply = "Se alcanzó el máximo de pasos de coordinación para esta solicitud."
+                    messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
+                else:
+                    final_reply = "Se alcanzó el máximo de pasos de coordinación para esta solicitud."
         finally:
             current_artifacts_var.reset(artifacts_ctx)
             current_session_var.reset(token_ctx)

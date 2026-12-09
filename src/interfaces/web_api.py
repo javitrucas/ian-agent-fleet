@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from src.core.agent_catalog import (
     AGENT_CATALOG,
+    AVAILABLE_ENGINEER_SDK_MODELS,
     AVAILABLE_GEMINI_MODELS,
     catalog_as_dicts,
     estimate_cost_usd,
@@ -63,6 +64,8 @@ class RuntimeSettingsPatch(BaseModel):
     orchestrator_model: str | None = None
     specialist_model: str | None = None
     agent_models: dict[str, str] | None = None
+    engineer_sdk_model: str | None = None
+    engineer_use_vertex: bool | None = None
 
 
 class AgentPromptPatch(BaseModel):
@@ -106,6 +109,15 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
     for key, spec in container.orchestrator.specialists.items():
         agent_models[key] = spec.model_name
 
+    engineer_sdk_model = str(
+        saved.get("engineer_sdk_model") or container.settings.engineer_model or "gemini-4-hydrogen"
+    ).strip()
+    engineer_use_vertex = (
+        bool(saved["engineer_use_vertex"])
+        if isinstance(saved.get("engineer_use_vertex"), bool)
+        else container.settings.engineer_use_vertex
+    )
+
     return {
         "theme": theme,
         "voice_reply_policy": policy,
@@ -114,7 +126,10 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
         "orchestrator_model": container.orchestrator.orchestrator_model,
         "specialist_model": str(saved.get("specialist_model") or container.settings.specialist_model),
         "agent_models": agent_models,
+        "engineer_sdk_model": engineer_sdk_model,
+        "engineer_use_vertex": engineer_use_vertex,
         "available_models": AVAILABLE_GEMINI_MODELS,
+        "available_sdk_models": AVAILABLE_ENGINEER_SDK_MODELS,
         "use_mock_google": container.settings.use_mock_google,
         "use_mock_llm": container.settings.use_mock_llm,
     }
@@ -681,6 +696,12 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     container.orchestrator.specialists[aid].model_name = clean_m
                     merged_map[aid] = clean_m
             updates["agent_models"] = merged_map
+
+        if patch.engineer_sdk_model is not None and patch.engineer_sdk_model.strip():
+            updates["engineer_sdk_model"] = patch.engineer_sdk_model.strip()
+
+        if patch.engineer_use_vertex is not None:
+            updates["engineer_use_vertex"] = bool(patch.engineer_use_vertex)
 
         if updates:
             await asyncio.to_thread(container.db.set_runtime_settings, updates)

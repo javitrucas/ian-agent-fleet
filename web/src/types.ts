@@ -166,7 +166,10 @@ export interface RuntimeSettingsResponse {
   orchestrator_model: string;
   specialist_model: string;
   agent_models: Record<string, string>;
+  engineer_sdk_model?: string;
+  engineer_use_vertex?: boolean;
   available_models: Array<{ id: string; label: string }>;
+  available_sdk_models?: Array<{ id: string; label: string }>;
   use_mock_google: boolean;
   use_mock_llm: boolean;
 }

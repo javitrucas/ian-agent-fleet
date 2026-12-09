@@ -1,0 +1,234 @@
+"""Universal Google Antigravity SDK adapter allowing any fleet agent or orchestrator to run Antigravity models."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import inspect
+import json
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Callable
+
+from src.core.database import Database
+from src.core.interfaces import PendingConfirmationInfo, ToolExecutionRecord, ToolSpec
+
+logger = logging.getLogger(__name__)
+
+
+def is_antigravity_model(model_name: str | None) -> bool:
+    """Return True when `model_name` targets the Google Antigravity SDK (`gemini-4-hydrogen` or `antigravity/*`)."""
+    clean = (model_name or "").strip().lower()
+    if not clean:
+        return False
+    return clean.startswith("antigravity/") or "hydrogen" in clean
+
+
+def normalize_antigravity_model_name(model_name: str) -> str:
+    """Strip optional `antigravity/` prefix for `LocalAgentConfig(model=...)`."""
+    clean = (model_name or "").strip()
+    if clean.lower().startswith("antigravity/"):
+        return clean.split("/", 1)[1].strip() or "gemini-4-hydrogen"
+    return clean or "gemini-4-hydrogen"
+
+
+def _run_coro_sync(coro_fn: Callable[[], Any], *, timeout: float = 180.0) -> Any:
+    """Run an async coroutine safely whether or not an event loop is already active."""
+    try:
+        asyncio.get_running_loop()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(lambda: asyncio.run(coro_fn())).result(timeout=timeout)
+    except RuntimeError:
+        return asyncio.run(coro_fn())
+
+
+def _build_callable_from_toolspec(
+    spec: ToolSpec,
+    *,
+    agent_name: str,
+    session_id: str,
+    turn_id: str,
+    db: Database,
+    on_event: Callable[[dict[str, Any]], None] | None,
+    tools_executed: list[ToolExecutionRecord],
+    pending_confirmations: list[PendingConfirmationInfo],
+) -> Callable[..., dict[str, Any]]:
+    """Wrap a `ToolSpec` as a typed Python callable inspectable by `google.antigravity` ToolRunner."""
+    props = spec.parameters.get("properties", {}) if isinstance(spec.parameters, dict) else {}
+    required = set(spec.parameters.get("required", [])) if isinstance(spec.parameters, dict) else set()
+
+    # Preserve exact parameter names & sensible defaults from ToolSpec JSON Schema / target signature
+    json_type_map: dict[str, Any] = {
+        "string": str,
+        "integer": int,
+        "number": float,
+        "boolean": bool,
+        "array": list,
+        "object": dict,
+    }
+    try:
+        orig_sig = inspect.signature(spec.func)
+    except (ValueError, TypeError):
+        orig_sig = None
+
+    params: list[inspect.Parameter] = []
+    if orig_sig is not None and len(orig_sig.parameters) > 0:
+        for pname, p in orig_sig.parameters.items():
+            if p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                continue
+            ann = p.annotation if p.annotation is not inspect.Parameter.empty else json_type_map.get(
+                str(props.get(pname, {}).get("type", "string")).lower(), str
+            )
+            params.append(
+                inspect.Parameter(
+                    pname,
+                    inspect.Parameter.KEYWORD_ONLY if len(orig_sig.parameters) > 1 else inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    default=p.default,
+                    annotation=ann,
+                )
+            )
+    else:
+        for pname, pdef in props.items():
+            ann = json_type_map.get(str(pdef.get("type", "string")).lower(), str)
+            default = inspect.Parameter.empty if pname in required else None
+            params.append(
+                inspect.Parameter(
+                    pname,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    default=default,
+                    annotation=ann,
+                )
+            )
+
+    def _wrapped(**kwargs: Any) -> dict[str, Any]:
+        if on_event is not None:
+            on_event({"type": "tool_call", "agent": agent_name, "tool": spec.name})
+        try:
+            raw_result = spec.func(**kwargs)
+            payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
+            status = str(payload.get("status", "ok"))
+        except Exception as exc:
+            logger.exception("Error ejecutando herramienta %s vía Antigravity SDK en %s", spec.name, agent_name)
+            payload = {"status": "error", "message": str(exc)}
+            status = "error"
+
+        if on_event is not None:
+            on_event({"type": "tool_result", "agent": agent_name, "tool": spec.name, "status": status})
+
+        if payload.get("status") == "confirmation_required" and "confirmation_id" in payload:
+            conf_id = int(payload["confirmation_id"])
+            row = db.get_pending_confirmation(conf_id, session_id=session_id)
+            pending_confirmations.append(
+                PendingConfirmationInfo(
+                    confirmation_id=conf_id,
+                    action_type=row["action_type"] if row else spec.name,
+                    summary_text=row["summary_text"] if row else payload.get("message", ""),
+                )
+            )
+
+        preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
+        db.log_tool_call(
+            session_id=session_id,
+            turn_id=turn_id,
+            agent_name=agent_name,
+            tool_name=spec.name,
+            arguments=kwargs,
+            result_preview=preview,
+            status=status,
+        )
+        tools_executed.append(
+            ToolExecutionRecord(
+                agent_name=agent_name,
+                tool_name=spec.name,
+                arguments=kwargs,
+                result_preview=preview,
+                status=status,
+            )
+        )
+        return payload
+
+    _wrapped.__name__ = spec.name
+    _wrapped.__doc__ = spec.description or spec.name
+    _wrapped.__signature__ = inspect.Signature(parameters=params, return_annotation=dict[str, Any])  # type: ignore[attr-defined]
+    return _wrapped
+
+
+def run_agent_via_antigravity_sdk(
+    *,
+    agent_name: str,
+    model_name: str,
+    api_key: str,
+    use_vertex: bool,
+    workspace_path: Path,
+    system_instruction: str,
+    prompt_text: str,
+    tools: list[ToolSpec],
+    session_id: str,
+    turn_id: str,
+    db: Database,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Run one agent/orchestrator turn using `google.antigravity.Agent` with the agent's exact fleet tools."""
+    if importlib.util.find_spec("google.antigravity") is None:
+        raise RuntimeError("El paquete `google-antigravity` no está instalado.")
+
+    from google.antigravity import Agent, BuiltinTools, CapabilitiesConfig, LocalAgentConfig
+    from google.antigravity.hooks import policy
+
+    tools_executed: list[ToolExecutionRecord] = []
+    pending_confirmations: list[PendingConfirmationInfo] = []
+
+    sdk_tools = [
+        _build_callable_from_toolspec(
+            spec,
+            agent_name=agent_name,
+            session_id=session_id,
+            turn_id=turn_id,
+            db=db,
+            on_event=on_event,
+            tools_executed=tools_executed,
+            pending_confirmations=pending_confirmations,
+        )
+        for spec in tools
+    ]
+
+    effective_model = normalize_antigravity_model_name(model_name)
+
+    async def _run() -> dict[str, Any]:
+        # Strip all built-in filesystem/shell tools so each fleet agent only sees its own curated ToolSpecs
+        caps = CapabilitiesConfig(
+            disabled_tools=BuiltinTools.default(),
+        )
+        cfg_kwargs: dict[str, Any] = {
+            "system_instructions": system_instruction,
+            "workspaces": [str(workspace_path)],
+            "capabilities": caps,
+            "tools": sdk_tools,
+            "policies": [policy.confirm_run_command()],
+            "api_key": api_key,
+            "model": effective_model,
+        }
+        if use_vertex:
+            cfg_kwargs["vertex"] = True
+
+        config = LocalAgentConfig(**cfg_kwargs)
+        text_parts: list[str] = []
+        usage = None
+        async with Agent(config) as agent:
+            response = await agent.chat(prompt_text)
+            async for delta in response:
+                text_parts.append(str(delta))
+            usage = getattr(response, "_usage_metadata", None)
+
+        in_tok = int(getattr(usage, "input_tokens", 0) or 0) if usage else 0
+        out_tok = int(getattr(usage, "output_tokens", 0) or 0) if usage else 0
+        return {
+            "reply": "".join(text_parts).strip() or "Tarea completada.",
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "tools_executed": tools_executed,
+            "pending_confirmations": pending_confirmations,
+        }
+
+    return _run_coro_sync(_run)
