@@ -43,6 +43,7 @@ interface RoleProfile {
   profession: string;
   color: string;
   fill: string;
+  lightInk: string;
   listeningFill: string;
   speakingFill: string;
   ringStyle: string;
@@ -72,6 +73,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Orquestador",
     color: "#E89B48",
     fill: "#F6F1E7",
+    lightInk: "#2C1B0D",
     listeningFill: "#FDE68A",
     speakingFill: "#FFFBEB",
     ringStyle: "rgba(232, 155, 72, 0.52)",
@@ -99,6 +101,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Secretaria",
     color: "#60A5FA",
     fill: "#DBEAFE",
+    lightInk: "#102A4A",
     listeningFill: "#EFF6FF",
     speakingFill: "#F0F9FF",
     ringStyle: "rgba(96, 165, 250, 0.50)",
@@ -126,6 +129,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Bibliotecario",
     color: "#FBBF24",
     fill: "#FDE68A",
+    lightInk: "#362107",
     listeningFill: "#FEF3C7",
     speakingFill: "#FFFBEB",
     ringStyle: "rgba(251, 191, 36, 0.50)",
@@ -153,6 +157,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Economista",
     color: "#34D399",
     fill: "#A7F3D0",
+    lightInk: "#093327",
     listeningFill: "#D1FAE5",
     speakingFill: "#ECFDF5",
     ringStyle: "rgba(52, 211, 153, 0.50)",
@@ -180,6 +185,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Ingeniero",
     color: "#A78BFA",
     fill: "#DDD6FE",
+    lightInk: "#25194A",
     listeningFill: "#EDE9FE",
     speakingFill: "#F5F3FF",
     ringStyle: "rgba(167, 139, 250, 0.50)",
@@ -207,6 +213,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Grafista",
     color: "#FB7185",
     fill: "#FECDD3",
+    lightInk: "#4A1323",
     listeningFill: "#FFE4E6",
     speakingFill: "#FFF1F2",
     ringStyle: "rgba(251, 113, 133, 0.52)",
@@ -234,6 +241,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     profession: "Memoria",
     color: "#F472B6",
     fill: "#FBCFE8",
+    lightInk: "#431535",
     listeningFill: "#FCE7F3",
     speakingFill: "#FDF2F8",
     ringStyle: "rgba(244, 114, 182, 0.50)",
@@ -711,6 +719,8 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
             ? profile.speakingFill
             : profile.fill;
 
+    const lightInk = state === "error" ? "#9F1239" : profile.lightInk;
+
     const wrapperAnim = reducedMotion
       ? ""
       : state === "error"
@@ -722,10 +732,18 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
     return (
       <div className={wrapperAnim}>
         <svg viewBox="0 0 240 160" className={sizeClass} role="img" aria-label={`${profile.name} (${state})`}>
-          <g ref={headGroupRef}>
-            <path ref={leftEyeRef} fill={fillColor} className="transition-colors duration-200" />
-            <path ref={rightEyeRef} fill={fillColor} className="transition-colors duration-200" />
-            <path ref={mouthRef} fill={fillColor} className="transition-colors duration-200" />
+          <g
+            ref={headGroupRef}
+            style={
+              {
+                "--face-dark": fillColor,
+                "--face-light": lightInk,
+              } as React.CSSProperties
+            }
+          >
+            <path ref={leftEyeRef} className="agent-face-shape transition-colors duration-200" />
+            <path ref={rightEyeRef} className="agent-face-shape transition-colors duration-200" />
+            <path ref={mouthRef} className="agent-face-shape transition-colors duration-200" />
           </g>
         </svg>
       </div>
@@ -918,17 +936,19 @@ export const IanFace: React.FC<IanFaceProps> = ({
                   className="pointer-events-auto group absolute flex flex-col items-center gap-1 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   <div
-                    className={`animate-orbit-bob orb-hover-scale orb-hover-scale-sm ${
+                    className={`animate-orbit-bob orb-hover-scale orb-hover-scale-sm agent-orb-surface ${
                       chatOpen ? "w-[62px] h-[62px]" : "w-[78px] h-[78px]"
                     } rounded-full flex items-center justify-center`}
-                    style={{
-                      animationDelay: `${idx * 0.45}s`,
-                      border: `1.5px solid ${isHov ? prof.color : prof.ringStyle}`,
-                      boxShadow: isHov
-                        ? `0 6px 26px ${prof.color}44, inset 0 0 22px ${prof.color}28`
-                        : `0 4px 20px ${prof.color}28, inset 0 0 18px ${prof.color}18`,
-                      background: `radial-gradient(circle, ${prof.color}${isHov ? "2e" : "1f"} 0%, var(--orb-bg) 74%)`,
-                    }}
+                    style={
+                      {
+                        animationDelay: `${idx * 0.45}s`,
+                        border: `1.5px solid ${isHov ? prof.color : prof.ringStyle}`,
+                        boxShadow: isHov
+                          ? `0 6px 26px ${prof.color}44, inset 0 0 22px ${prof.color}28`
+                          : `0 4px 20px ${prof.color}28, inset 0 0 18px ${prof.color}18`,
+                        "--agent-color": prof.color,
+                      } as React.CSSProperties
+                    }
                   >
                     <OrganicFaceSvg
                       role={role}
@@ -989,15 +1009,17 @@ export const IanFace: React.FC<IanFaceProps> = ({
                 className="animate-specialist-enter group flex flex-col items-center gap-3 rounded-3xl p-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               >
                 <div
-                  className={`${ringDim} orb-hover-scale orb-hover-scale-lg rounded-full flex items-center justify-center relative`}
-                  style={{
-                    border: `2px solid ${ringBorder}`,
-                    boxShadow:
-                      state === "listening" && callActive
-                        ? `0 8px ${34 + voiceLevel * 40}px ${prof.color}55, inset 0 0 30px ${prof.color}25`
-                        : `0 12px 38px ${prof.color}38, inset 0 0 28px ${prof.color}1a`,
-                    background: `radial-gradient(circle, ${prof.color}24 0%, var(--orb-bg) 74%)`,
-                  }}
+                  className={`${ringDim} orb-hover-scale orb-hover-scale-lg agent-orb-surface rounded-full flex items-center justify-center relative`}
+                  style={
+                    {
+                      border: `2px solid ${ringBorder}`,
+                      boxShadow:
+                        state === "listening" && callActive
+                          ? `0 8px ${34 + voiceLevel * 40}px ${prof.color}55, inset 0 0 30px ${prof.color}25`
+                          : `0 12px 38px ${prof.color}38, inset 0 0 28px ${prof.color}1a`,
+                      "--agent-color": prof.color,
+                    } as React.CSSProperties
+                  }
                 >
                   {/* Concentric outer halo ring */}
                   <span
@@ -1049,11 +1071,13 @@ export const IanFace: React.FC<IanFaceProps> = ({
               style={{ borderColor: `${prof.color}45` }}
             >
               <span
-                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
-                style={{
-                  border: `1px solid ${prof.ringStyle}`,
-                  background: `radial-gradient(circle, ${prof.color}24 0%, var(--orb-bg) 78%)`,
-                }}
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 agent-orb-surface"
+                style={
+                  {
+                    border: `1px solid ${prof.ringStyle}`,
+                    "--agent-color": prof.color,
+                  } as React.CSSProperties
+                }
               >
                 <OrganicFaceSvg
                   role={role}
