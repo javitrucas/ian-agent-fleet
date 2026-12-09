@@ -1441,6 +1441,46 @@ export function App() {
           data={backendData}
           onRefresh={fetchBackend}
           onClearHistory={handleClearHistory}
+          onLearnFromChat={async () => {
+            await fetch("/api/memory/learn", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ session_id: WEB_SESSION_ID, limit: 12 }),
+            });
+            await fetchBackend();
+          }}
+          onAddPreference={async (payload) => {
+            const res = await fetch("/api/memory/preferences", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.detail || "No se pudo guardar la preferencia.");
+            }
+            await fetchBackend();
+          }}
+          onSupersedePreference={async (id) => {
+            await fetch(`/api/memory/preferences/${id}`, { method: "DELETE" });
+            await fetchBackend();
+          }}
+          onAddFact={async (payload) => {
+            const res = await fetch("/api/memory/facts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.detail || "No se pudo guardar el hecho.");
+            }
+            await fetchBackend();
+          }}
+          onInvalidateFact={async (id) => {
+            await fetch(`/api/memory/facts/${id}`, { method: "DELETE" });
+            await fetchBackend();
+          }}
           onClose={() => setOpenDrawer(null)}
         />
 

@@ -82,11 +82,12 @@ class OrchestratorService:
             mapping["graphics"] = self.graphics_agent
         return mapping
 
-    def _build_orchestrator_prompt(self) -> str:
-        prefs_block = self.memory_store.get_prompt_block("orchestrator") if self.memory_store else ""
+    def _build_orchestrator_prompt(self, query_text: str = "") -> str:
+        prefs_block = self.memory_store.get_prompt_block("orchestrator", query_text=query_text) if self.memory_store else ""
         memory_desc = (
-            "4. `delegate_to_memory` (Maia - Memoria): Cuando el usuario indique explícitamente una preferencia, regla o corrección "
-            "de comportamiento duradera (ej. 'a partir de ahora prefiero...', 'recuerda que...').\n"
+            "4. `delegate_to_memory` (Maia - Memoria): Para guardar, actualizar u olvidar preferencias duraderas, "
+            "hábitos o hechos personales (ej. 'a partir de ahora prefiero...', 'recuerda que...', 'olvida que...'), "
+            "o para responder preguntas sobre lo que la flota recuerda de ti ('¿qué sabes de mí?').\n"
             if self.memory_agent
             else ""
         )
@@ -362,7 +363,7 @@ class OrchestratorService:
             for _ in range(self.settings.max_tool_iterations):
                 turn_res = self.llm_client.generate(
                     model=self.orchestrator_model,
-                    system_instruction=self._build_orchestrator_prompt(),
+                    system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
                     messages=messages,
                     tools=delegation_tools,
                     max_output_tokens=self.settings.max_output_tokens,
@@ -494,8 +495,10 @@ class OrchestratorService:
         def _worker() -> None:
             try:
                 task = (
-                    "Analiza este intercambio reciente del usuario y decide si contiene alguna preferencia "
-                    "o corrección duradera que guardar o actualizar en memoria:\n\n"
+                    "Analiza este intercambio reciente del usuario aplicando tu filtro anti-ruido:\n"
+                    "- Si expresa una preferencia/regla de comportamiento para un agente -> usa `save_preference` (o `supersede_preference` si contradice).\n"
+                    "- Si expresa un hecho personal duradero, rutina, objetivo o gusto -> usa `save_fact_memory` (o `invalidate_memory` si cambió).\n"
+                    "- Si es algo puntual de un solo día o ruido, no guardes nada.\n\n"
                     f"Usuario: {user_text}\n"
                     f"Asistente: {assistant_reply[:500]}"
                 )

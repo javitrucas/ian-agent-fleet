@@ -1,28 +1,81 @@
-"""Dynamic user-preference memory synced between SQLite and Obsidian (`02_Areas/Preferencias_Agentes.md`)."""
+"""State-of-the-art Hybrid Memory Store (Letta Core Blocks + Mem0 ADD/UPDATE + Zep Bi-Temporal + A-MEM Zettelkasten)."""
 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
-from typing import Any
+from typing import Any, Callable
 
 from src.core.database import Database
+from src.core.embeddings import cosine_similarity, local_semantic_vector
 from src.core.interfaces import ToolSpec
-from src.tools.obsidian import ObsidianVaultService, _render_markdown
+from src.tools.obsidian import ObsidianVaultService, _render_markdown, _slugify
 
 logger = logging.getLogger(__name__)
 
 PREFERENCES_NOTE_PATH = "02_Areas/Preferencias_Agentes.md"
-VALID_SCOPES = ("global", "orchestrator", "calendar", "finance", "librarian", "engineer")
+VALID_SCOPES = ("global", "orchestrator", "calendar", "finance", "librarian", "engineer", "graphics", "memory")
+VALID_FACT_CATEGORIES = ("perfil", "rutina", "objetivo", "salud", "gusto", "contexto")
+
+_NOISE_EXACT = {
+    "hola",
+    "buenos dias",
+    "buenos días",
+    "buenas tardes",
+    "buenas noches",
+    "ok",
+    "okay",
+    "vale",
+    "si",
+    "sí",
+    "no",
+    "gracias",
+    "genial",
+    "perfecto",
+    "entendido",
+    "de acuerdo",
+}
+_EPHEMERAL_RE = re.compile(
+    r"^(hola|vale|ok|gracias|buen[ao]s\s+(d[ií]as|tardes|noches)|qué tal|que tal|jaja+|jajaja+)\b",
+    re.IGNORECASE,
+)
+
+
+def is_noisy_memory(text: str) -> str | None:
+    """Reject trivial greetings or ultra-short non-actionable noise (Mem0 anti-noise filter)."""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    if len(cleaned) < 10:
+        return "Demasiado corto o trivial para ser memoria duradera."
+    low = cleaned.lower().strip("!¡?. ")
+    if low in _NOISE_EXACT or (_EPHEMERAL_RE.match(low) and len(cleaned.split()) <= 4):
+        return "Saludo o confirmación puntual sin valor duradero."
+    return None
 
 
 class PreferenceMemoryStore:
-    """Stores learned agent rules in SQLite and keeps an auditable Obsidian note synchronized."""
+    """Manages active Core Blocks, bi-temporal semantic facts, and Obsidian Zettelkasten notes."""
 
-    def __init__(self, db: Database, vault_service: ObsidianVaultService) -> None:
+    def __init__(
+        self,
+        db: Database,
+        vault_service: ObsidianVaultService,
+        embed_fn: Callable[[str], list[float]] | None = None,
+    ) -> None:
         self.db = db
         self.vault_service = vault_service
+        self.embed_fn = embed_fn
         self._ensure_preferences_note()
+
+    def _compute_embedding(self, text: str) -> list[float]:
+        if self.embed_fn is not None:
+            try:
+                vec = self.embed_fn(text)
+                if vec:
+                    return [float(x) for x in vec]
+            except Exception as exc:
+                logger.debug("embed_fn failed inside PreferenceMemoryStore: %s", exc)
+        return local_semantic_vector(text)
 
     def _ensure_preferences_note(self) -> None:
         target = self.vault_service.vault_path / PREFERENCES_NOTE_PATH
@@ -30,43 +83,65 @@ class PreferenceMemoryStore:
             self._sync_to_obsidian(commit=False)
 
     def _sync_to_obsidian(self, *, commit: bool = True) -> str | None:
-        """Render active & superseded rules into `02_Areas/Preferencias_Agentes.md`."""
-        active = self.db.get_active_preferences()
-        history = self.db.list_all_preferences(limit=40)
+        """Render Letta-style Core Blocks + Bi-Temporal Facts into `02_Areas/Preferencias_Agentes.md`."""
+        active_prefs = self.db.get_active_preferences()
+        all_prefs = self.db.list_all_preferences(limit=50)
+        active_facts = self.db.list_semantic_memories(status="active", limit=60)
+        history_facts = self.db.list_semantic_memories(status="superseded", limit=30)
         today = date.today().isoformat()
 
         meta = {
             "tags": ["memoria", "preferencias", "aprendizaje"],
             "updated": today,
-            "summary": "Reglas y preferencias dinámicas aprendidas de las conversaciones con el usuario.",
+            "summary": "Core Blocks de preferencias, hechos personales bi-temporales e historial evolutivo.",
         }
 
         lines = [
-            "# Preferencias y Aprendizaje de los Agentes",
+            "# Preferencias y Memoria Dinámica de los Agentes",
             "",
-            "Este documento se actualiza automáticamente cuando el **Agente de Memoria** detecta preferencias, "
-            "correcciones o formatos deseados en tus conversaciones. Una regla más reciente con la misma clave "
-            "sustituye automáticamente a la anterior.",
+            "Documento vivo mantenido por **Maia (Memoria)**. Combina reglas activas de comportamiento (Core Blocks), "
+            "hechos personales duraderos (Zettelkasten) e historial bi-temporal sin pérdida de contexto.",
             "",
-            "## Reglas activas actuales",
+            "## Reglas activas actuales (Core Blocks)",
             "",
         ]
-        if not active:
+        if not active_prefs:
             lines.append("*(Todavía no se han guardado preferencias personalizadas).*")
         else:
-            lines.append("| Ámbito | Clave | Regla aprendida | Actualizada |")
-            lines.append("| :--- | :--- | :--- | :--- |")
-            for p in active:
-                rule_clean = p["rule_text"].replace("|", "/").replace("\n", " ")
-                lines.append(f"| `{p['scope']}` | `{p['pref_key']}` | {rule_clean} | {p['updated_at'][:10]} |")
+            lines.append("| Ámbito | Clave | Regla aprendida | Evidencia | Desde |")
+            lines.append("| :--- | :--- | :--- | :---: | :--- |")
+            for p in active_prefs:
+                rule_clean = str(p["rule_text"]).replace("|", "/").replace("\n", " ")
+                ev = int(p.get("evidence_count") or 1)
+                vfrom = str(p.get("valid_from") or p.get("updated_at") or "")[:10]
+                lines.append(f"| `{p['scope']}` | `{p['pref_key']}` | {rule_clean} | x{ev} | {vfrom} |")
 
-        superseded = [h for h in history if h["status"] == "superseded"]
-        if superseded:
+        lines.extend(["", "## Hechos personales y contexto activo (Zettelkasten)", ""])
+        if not active_facts:
+            lines.append("*(Sin hechos personales atómicos registrados todavía).*")
+        else:
+            lines.append("| Categoría | Clave | Hecho / Contexto | Confianza | Desde |")
+            lines.append("| :--- | :--- | :--- | :---: | :--- |")
+            for f in active_facts:
+                sum_clean = str(f["summary"]).replace("|", "/").replace("\n", " ")
+                conf_pct = f"{int(round(float(f.get('confidence') or 0.9) * 100))}%"
+                vfrom = str(f.get("valid_from") or f.get("created_at") or "")[:10]
+                lines.append(f"| `{f['category']}` | `{f['fact_key']}` | {sum_clean} | {conf_pct} | {vfrom} |")
+
+        superseded_prefs = [h for h in all_prefs if h["status"] == "superseded"]
+        if superseded_prefs or history_facts:
             lines.extend(["", "## Historial de reglas reemplazadas", ""])
-            for item in superseded[:15]:
+            for item in superseded_prefs[:15]:
+                vuntil = str(item.get("valid_until") or item.get("updated_at") or "")[:10]
                 lines.append(
                     f"- ~~[{item['scope']} / `{item['pref_key']}`] {item['rule_text']}~~ "
-                    f"*(reemplazada el {item['updated_at'][:10]})*"
+                    f"*(reemplazada el {vuntil})*"
+                )
+            for item in history_facts[:15]:
+                vuntil = str(item.get("valid_until") or item.get("updated_at") or "")[:10]
+                lines.append(
+                    f"- ~~[hecho:{item['category']} / `{item['fact_key']}`] {item['summary']}~~ "
+                    f"*(caducada el {vuntil})*"
                 )
 
         if commit:
@@ -80,14 +155,52 @@ class PreferenceMemoryStore:
             return self.vault_service._git_commit_if_dirty(f"memory: sync {PREFERENCES_NOTE_PATH}")
         return None
 
+    def _write_atomic_obsidian_memory(
+        self,
+        *,
+        category: str,
+        fact_key: str,
+        summary: str,
+        details: str,
+        tags: list[str],
+    ) -> str:
+        """Create or update an atomic Zettelkasten note under `Memoria/` with Git backup."""
+        slug = _slugify(fact_key.replace("_", " ").title())
+        rel = f"Memoria/{slug}.md"
+        target = self.vault_service._resolve_safe_path(rel)
+        today = date.today().isoformat()
+        clean_tags = sorted(set(["memoria", category.lower(), *(t.lower() for t in tags if t.strip())]))
+
+        self.vault_service._git_backup_before_write(f"memory atomic note {rel}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        body_parts = [f"# {summary.strip()}", "", f"- **Categoría:** `{category}`", f"- **Clave:** `{fact_key}`", f"- **Vigente desde:** {today}"]
+        if details.strip():
+            body_parts.extend(["", "## Detalles", "", details.strip()])
+
+        meta = {
+            "tags": clean_tags,
+            "updated": today,
+            "summary": summary.strip(),
+        }
+        target.write_text(_render_markdown(meta, "\n".join(body_parts)), encoding="utf-8")
+        self.vault_service._git_commit_if_dirty(f"memory: atomic note {rel}")
+        return rel
+
     def save_preference(
         self,
         scope: str,
         pref_key: str,
         rule_text: str,
         reason: str = "",
+        kind: str = "preference",
+        confidence: float = 0.9,
     ) -> dict[str, Any]:
-        """Save or update a learned preference rule (superseding older rules with the same `pref_key`)."""
+        """Save or update a learned preference rule (reinforcing identical rules or superseding same key)."""
+        noise_reason = is_noisy_memory(rule_text)
+        if noise_reason:
+            return {"status": "rejected_noise", "reason": noise_reason}
+
         clean_scope = scope.strip().lower()
         if clean_scope not in VALID_SCOPES:
             clean_scope = "global"
@@ -97,20 +210,159 @@ class PreferenceMemoryStore:
             pref_key=pref_key,
             rule_text=rule_text,
             reason=reason,
+            kind=kind,
+            confidence=confidence,
         )
         commit_sha = self._sync_to_obsidian(commit=True)
         return {
-            "status": "saved",
+            "status": "reinforced" if saved.get("reinforced") else "saved",
             "preference": saved,
             "obsidian_note": PREFERENCES_NOTE_PATH,
             "git_commit": commit_sha,
         }
 
+    def save_fact_memory(
+        self,
+        category: str,
+        fact_key: str,
+        summary: str,
+        details: str = "",
+        tags: list[str] | None = None,
+        confidence: float = 0.9,
+        sync_obsidian_note: bool = True,
+    ) -> dict[str, Any]:
+        """Store or bi-temporally update an atomic Zettelkasten personal fact (A-MEM + Mem0 + Zep)."""
+        noise_reason = is_noisy_memory(summary)
+        if noise_reason:
+            return {"status": "rejected_noise", "reason": noise_reason}
+
+        clean_cat = category.strip().lower()
+        if clean_cat not in VALID_FACT_CATEGORIES:
+            clean_cat = "contexto"
+
+        clean_tags = [str(t).strip().lower() for t in (tags or []) if str(t).strip()]
+        emb = self._compute_embedding(f"{clean_cat} {fact_key} {summary} {details}")
+
+        obs_path = ""
+        if sync_obsidian_note:
+            obs_path = self._write_atomic_obsidian_memory(
+                category=clean_cat,
+                fact_key=fact_key,
+                summary=summary,
+                details=details,
+                tags=clean_tags,
+            )
+
+        saved = self.db.upsert_semantic_memory(
+            category=clean_cat,
+            fact_key=fact_key,
+            summary=summary,
+            details=details,
+            tags=clean_tags,
+            confidence=confidence,
+            obsidian_path=obs_path,
+            embedding=emb,
+        )
+        commit_sha = self._sync_to_obsidian(commit=True)
+        return {
+            "status": "reinforced" if saved.get("reinforced") else "saved",
+            "fact": {k: v for k, v in saved.items() if k != "embedding"},
+            "obsidian_note": obs_path or PREFERENCES_NOTE_PATH,
+            "git_commit": commit_sha,
+        }
+
+    def invalidate_memory(self, memory_id_or_key: str, reason: str = "") -> dict[str, Any]:
+        """Bi-temporally expire a personal fact (sets valid_until without erasing history)."""
+        _ = reason
+        count = self.db.invalidate_semantic_memory(memory_id_or_key)
+        if count == 0:
+            return {"status": "not_found", "key": memory_id_or_key}
+        commit_sha = self._sync_to_obsidian(commit=True)
+        return {"status": "invalidated", "count": count, "obsidian_note": PREFERENCES_NOTE_PATH, "git_commit": commit_sha}
+
+    def search_memories(self, query: str, top_k: int = 6) -> dict[str, Any]:
+        """Hybrid semantic + keyword retrieval over active preferences and Zettelkasten facts."""
+        q_clean = (query or "").strip()
+        q_vec = self._compute_embedding(q_clean) if q_clean else []
+        q_words = {w for w in re.findall(r"[a-zA-Záéíóúüñ0-9_-]{3,}", q_clean.lower())}
+
+        matches: list[dict[str, Any]] = []
+        for p in self.db.get_active_preferences():
+            text = f"{p['scope']} {p['pref_key']} {p['rule_text']}"
+            p_vec = self._compute_embedding(text)
+            sim = cosine_similarity(q_vec, p_vec) if q_vec else 0.0
+            kw_hits = len(q_words & set(re.findall(r"[a-zA-Záéíóúüñ0-9_-]{3,}", text.lower())))
+            score = sim + (0.12 * kw_hits)
+            matches.append(
+                {
+                    "memory_type": "preference",
+                    "id": p["id"],
+                    "scope": p["scope"],
+                    "key": p["pref_key"],
+                    "text": p["rule_text"],
+                    "evidence_count": p.get("evidence_count", 1),
+                    "valid_from": p.get("valid_from") or p.get("created_at"),
+                    "score": round(score, 4),
+                }
+            )
+
+        for f in self.db.list_semantic_memories(status="active", limit=80, include_embeddings=True):
+            f_vec = f.get("embedding") or self._compute_embedding(f"{f['category']} {f['fact_key']} {f['summary']}")
+            sim = cosine_similarity(q_vec, f_vec) if q_vec else 0.0
+            kw_hits = len(q_words & set(re.findall(r"[a-zA-Záéíóúüñ0-9_-]{3,}", f"{f['summary']} {f['details']}".lower())))
+            score = sim + (0.12 * kw_hits)
+            matches.append(
+                {
+                    "memory_type": "fact",
+                    "id": f["id"],
+                    "category": f["category"],
+                    "key": f["fact_key"],
+                    "text": f["summary"],
+                    "details": f["details"],
+                    "tags": f.get("tags", []),
+                    "obsidian_path": f.get("obsidian_path", ""),
+                    "evidence_count": f.get("evidence_count", 1),
+                    "valid_from": f.get("valid_from"),
+                    "score": round(score, 4),
+                }
+            )
+
+        matches.sort(key=lambda m: m["score"], reverse=True)
+        return {
+            "query": q_clean,
+            "count": min(len(matches), max(1, int(top_k))),
+            "matches": matches[: max(1, min(int(top_k), 15))],
+        }
+
     def list_active_preferences(self, scope: str = "") -> dict[str, Any]:
-        """List active learned preferences optionally filtered by scope."""
+        """List active learned preferences and semantic facts for tools & Web API."""
         scopes = [scope.strip().lower()] if scope.strip() else None
         prefs = self.db.get_active_preferences(scopes=scopes)
-        return {"count": len(prefs), "preferences": prefs, "obsidian_note": PREFERENCES_NOTE_PATH}
+        facts = self.db.list_semantic_memories(status="active", limit=60)
+        return {
+            "count": len(prefs),
+            "preferences": prefs,
+            "facts_count": len(facts),
+            "facts": facts,
+            "obsidian_note": PREFERENCES_NOTE_PATH,
+        }
+
+    def get_full_memory_snapshot(self) -> dict[str, Any]:
+        """Return active and historical bi-temporal memory for the Web UI."""
+        active_prefs = self.db.get_active_preferences()
+        all_prefs = self.db.list_all_preferences(limit=50)
+        superseded_prefs = [p for p in all_prefs if p.get("status") == "superseded"]
+        active_facts = self.db.list_semantic_memories(status="active", limit=60)
+        superseded_facts = self.db.list_semantic_memories(status="superseded", limit=30)
+        return {
+            "count": len(active_prefs),
+            "preferences": active_prefs,
+            "history_preferences": superseded_prefs,
+            "facts_count": len(active_facts),
+            "facts": active_facts,
+            "history_facts": superseded_facts,
+            "obsidian_note": PREFERENCES_NOTE_PATH,
+        }
 
     def supersede_preference(self, pref_key_or_id: str) -> dict[str, Any]:
         """Deactivate an outdated learned preference by key or numeric ID."""
@@ -120,29 +372,49 @@ class PreferenceMemoryStore:
         commit_sha = self._sync_to_obsidian(commit=True)
         return {"status": "superseded", "count": count, "obsidian_note": PREFERENCES_NOTE_PATH, "git_commit": commit_sha}
 
-    def get_prompt_block(self, scope: str) -> str:
-        """Build a concise prompt block of active learned preferences for `scope` (+ `global`)."""
+    def get_prompt_block(self, scope: str, query_text: str = "") -> str:
+        """Build a compact Letta-style Core Block + relevant semantic facts for `scope`."""
         scopes = ["global"] if scope == "global" else ["global", scope]
         prefs = self.db.get_active_preferences(scopes=scopes)
-        if not prefs:
-            return ""
-        lines = ["\nPREFERENCIAS APRENDIDAS DEL USUARIO (aplícalas siempre; las más recientes prevalecen):"]
-        for p in prefs[-12:]:
-            lines.append(f"- [{p['scope']}:{p['pref_key']}] {p['rule_text']}")
-        return "\n".join(lines)
+        facts = self.db.list_semantic_memories(status="active", limit=30, include_embeddings=True)
+
+        sections: list[str] = []
+        if prefs:
+            lines = ["\nPREFERENCIAS APRENDIDAS DEL USUARIO (aplícalas siempre; las más recientes prevalecen):"]
+            for p in prefs[-12:]:
+                lines.append(f"- [{p['scope']}:{p['pref_key']}] {p['rule_text']}")
+            sections.append("\n".join(lines))
+
+        if facts:
+            if query_text.strip():
+                q_vec = self._compute_embedding(query_text)
+                ranked = sorted(
+                    facts,
+                    key=lambda f: cosine_similarity(q_vec, f.get("embedding") or []),
+                    reverse=True,
+                )[:3]
+            else:
+                ranked = facts[:3]
+            if ranked:
+                fact_lines = ["\nCONTEXTO PERSONAL RECORDADO (Memoria activa vigente):"]
+                for f in ranked:
+                    fact_lines.append(f"- [{f['category']}:{f['fact_key']}] {f['summary']}")
+                sections.append("\n".join(fact_lines))
+
+        return "\n".join(sections)
 
     def build_tools(self) -> list[ToolSpec]:
-        """Expose Memory Store tools to the Memory Agent."""
+        """Expose Hybrid Memory Store tools to Maia."""
         return [
             ToolSpec(
                 name="list_active_preferences",
-                description="Lista las preferencias activas actuales para evitar duplicados o actualizar claves existentes.",
+                description="Lista las preferencias activas y hechos personales vigentes antes de guardar o modificar.",
                 parameters={
                     "type": "object",
                     "properties": {
                         "scope": {
                             "type": "string",
-                            "enum": ["", "global", "orchestrator", "calendar", "finance", "librarian", "engineer"],
+                            "enum": ["", *VALID_SCOPES],
                             "description": "Ámbito opcional a filtrar.",
                         }
                     },
@@ -150,17 +422,30 @@ class PreferenceMemoryStore:
                 func=self.list_active_preferences,
             ),
             ToolSpec(
+                name="search_memories",
+                description="Busca por similitud semántica y palabras clave entre todas las preferencias y hechos personales recordados.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Tema o pregunta a buscar en la memoria."},
+                        "top_k": {"type": "integer", "description": "Número máximo de recuerdos (por defecto 6)."},
+                    },
+                    "required": ["query"],
+                },
+                func=self.search_memories,
+            ),
+            ToolSpec(
                 name="save_preference",
                 description=(
-                    "Guarda o actualiza una preferencia aprendida del usuario en SQLite y en Obsidian "
-                    "(`02_Areas/Preferencias_Agentes.md`). Reutiliza `pref_key` si actualiza una regla previa."
+                    "Guarda, refuerza o actualiza una preferencia/regla de comportamiento en SQLite Core Blocks y Obsidian. "
+                    "Reutiliza `pref_key` para sustituir bi-temporalmente la versión anterior sin borrar historial."
                 ),
                 parameters={
                     "type": "object",
                     "properties": {
                         "scope": {
                             "type": "string",
-                            "enum": ["global", "orchestrator", "calendar", "finance", "librarian", "engineer"],
+                            "enum": list(VALID_SCOPES),
                             "description": "Agente al que aplica la regla.",
                         },
                         "pref_key": {
@@ -182,7 +467,7 @@ class PreferenceMemoryStore:
             ),
             ToolSpec(
                 name="supersede_preference",
-                description="Desactiva una preferencia antigua cuando el usuario la contradice o pide olvidarla.",
+                description="Caduca/desactiva una regla de comportamiento antigua cuando el usuario la contradice o pide olvidarla.",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -191,5 +476,51 @@ class PreferenceMemoryStore:
                     "required": ["pref_key_or_id"],
                 },
                 func=self.supersede_preference,
+            ),
+            ToolSpec(
+                name="save_fact_memory",
+                description=(
+                    "Guarda un hecho personal, hábito, rutina u objetivo duradero como recuerdo atómico Zettelkasten "
+                    "con vigencia temporal y nota propia en Obsidian (`Memoria/<clave>.md`)."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "category": {
+                            "type": "string",
+                            "enum": list(VALID_FACT_CATEGORIES),
+                            "description": "Categoría del hecho (perfil, rutina, objetivo, salud, gusto, contexto).",
+                        },
+                        "fact_key": {
+                            "type": "string",
+                            "description": "Identificador snake_case único y estable (ej: ciudad_residencia, rutina_hyrox).",
+                        },
+                        "summary": {
+                            "type": "string",
+                            "description": "Afirmación clara y autocontenida del hecho en español.",
+                        },
+                        "details": {"type": "string", "description": "Matices o contexto adicional opcional."},
+                        "tags": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Etiquetas en minúsculas para enlazar en el grafo de Obsidian.",
+                        },
+                    },
+                    "required": ["category", "fact_key", "summary"],
+                },
+                func=self.save_fact_memory,
+            ),
+            ToolSpec(
+                name="invalidate_memory",
+                description="Marca un hecho personal como caducado (`valid_until = ahora`) cuando ya no sea cierto, preservando el historial.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "memory_id_or_key": {"type": "string", "description": "ID numérico o `fact_key` a caducar."},
+                        "reason": {"type": "string", "description": "Motivo del cambio temporal."},
+                    },
+                    "required": ["memory_id_or_key"],
+                },
+                func=self.invalidate_memory,
             ),
         ]

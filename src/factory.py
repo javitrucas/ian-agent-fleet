@@ -71,7 +71,11 @@ def build_app_container(settings: Settings) -> AppContainer:
         embed_fn=getattr(llm_client, "embed_text", None),
     )
     vault_service.initialize_vault()
-    memory_store = PreferenceMemoryStore(db=db, vault_service=vault_service)
+    memory_store = PreferenceMemoryStore(
+        db=db,
+        vault_service=vault_service,
+        embed_fn=getattr(llm_client, "embed_text", None),
+    )
 
     calendar_service = CalendarService(
         use_mock=settings.use_mock_google,

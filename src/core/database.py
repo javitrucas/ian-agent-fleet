@@ -86,12 +86,38 @@ class Database:
                     pref_key TEXT NOT NULL,
                     rule_text TEXT NOT NULL,
                     reason TEXT NOT NULL DEFAULT '',
+                    kind TEXT NOT NULL DEFAULT 'preference',
+                    confidence REAL NOT NULL DEFAULT 0.9,
+                    evidence_count INTEGER NOT NULL DEFAULT 1,
+                    valid_from TEXT NOT NULL DEFAULT '',
+                    valid_until TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'superseded')),
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_learned_prefs_scope_status
                     ON learned_preferences(scope, status, id);
+
+                CREATE TABLE IF NOT EXISTS semantic_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    category TEXT NOT NULL DEFAULT 'contexto',
+                    fact_key TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    tags_json TEXT NOT NULL DEFAULT '[]',
+                    confidence REAL NOT NULL DEFAULT 0.9,
+                    evidence_count INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'superseded')),
+                    valid_from TEXT NOT NULL,
+                    valid_until TEXT NOT NULL DEFAULT '',
+                    superseded_by_id INTEGER,
+                    obsidian_path TEXT NOT NULL DEFAULT '',
+                    embedding_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_semantic_mem_status_key
+                    ON semantic_memories(status, fact_key, id);
 
                 CREATE TABLE IF NOT EXISTS session_settings (
                     session_id TEXT PRIMARY KEY,
@@ -142,6 +168,20 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(is_read, id);
                 """
             )
+            # Lossless schema migrations for existing SQLite databases
+            existing_pref_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(learned_preferences)").fetchall()
+            }
+            for col_name, col_def in (
+                ("kind", "TEXT NOT NULL DEFAULT 'preference'"),
+                ("confidence", "REAL NOT NULL DEFAULT 0.9"),
+                ("evidence_count", "INTEGER NOT NULL DEFAULT 1"),
+                ("valid_from", "TEXT NOT NULL DEFAULT ''"),
+                ("valid_until", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in existing_pref_cols:
+                    self._conn.execute(f"ALTER TABLE learned_preferences ADD COLUMN {col_name} {col_def}")
 
     def close(self) -> None:
         with self._lock:
@@ -367,34 +407,78 @@ class Database:
         pref_key: str,
         rule_text: str,
         reason: str = "",
+        kind: str = "preference",
+        confidence: float = 0.9,
     ) -> dict[str, Any]:
-        """Insert a new active preference and supersede any older rule with the same key."""
+        """Insert a new active preference, reinforce identical ones, or supersede older rules with same key."""
         now = _utc_now_iso()
         clean_scope = scope.strip().lower() or "global"
         clean_key = pref_key.strip().lower().replace(" ", "_")
+        clean_rule = rule_text.strip()
+        clean_kind = (kind or "preference").strip().lower()
+        clean_conf = max(0.1, min(1.0, float(confidence)))
         with self._lock, self._conn:
+            existing_same = self._conn.execute(
+                """
+                SELECT id, evidence_count, confidence, valid_from, created_at
+                FROM learned_preferences
+                WHERE pref_key = ? AND scope = ? AND status = 'active' AND LOWER(rule_text) = LOWER(?)
+                ORDER BY id DESC LIMIT 1
+                """,
+                (clean_key, clean_scope, clean_rule),
+            ).fetchone()
+            if existing_same:
+                new_ev = int(existing_same["evidence_count"] or 1) + 1
+                new_conf = min(1.0, max(float(existing_same["confidence"] or 0.9), clean_conf) + 0.05)
+                self._conn.execute(
+                    """
+                    UPDATE learned_preferences
+                    SET evidence_count = ?, confidence = ?, reason = CASE WHEN ? != '' THEN ? ELSE reason END, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (new_ev, new_conf, reason.strip(), reason.strip(), now, int(existing_same["id"])),
+                )
+                return {
+                    "id": int(existing_same["id"]),
+                    "scope": clean_scope,
+                    "pref_key": clean_key,
+                    "rule_text": clean_rule,
+                    "kind": clean_kind,
+                    "confidence": round(new_conf, 2),
+                    "evidence_count": new_ev,
+                    "superseded_count": 0,
+                    "reinforced": True,
+                    "valid_from": existing_same["valid_from"] or existing_same["created_at"],
+                    "updated_at": now,
+                }
+
             superseded_cur = self._conn.execute(
                 """
                 UPDATE learned_preferences
-                SET status = 'superseded', updated_at = ?
+                SET status = 'superseded', valid_until = ?, updated_at = ?
                 WHERE pref_key = ? AND status = 'active'
                 """,
-                (now, clean_key),
+                (now, now, clean_key),
             )
             cur = self._conn.execute(
                 """
                 INSERT INTO learned_preferences
-                    (scope, pref_key, rule_text, reason, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, 'active', ?, ?)
+                    (scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?, '', 'active', ?, ?)
                 """,
-                (clean_scope, clean_key, rule_text.strip(), reason.strip(), now, now),
+                (clean_scope, clean_key, clean_rule, reason.strip(), clean_kind, clean_conf, now, now, now),
             )
             return {
                 "id": int(cur.lastrowid),
                 "scope": clean_scope,
                 "pref_key": clean_key,
-                "rule_text": rule_text.strip(),
+                "rule_text": clean_rule,
+                "kind": clean_kind,
+                "confidence": round(clean_conf, 2),
+                "evidence_count": 1,
                 "superseded_count": superseded_cur.rowcount,
+                "reinforced": False,
+                "valid_from": now,
                 "updated_at": now,
             }
 
@@ -404,14 +488,14 @@ class Database:
         with self._lock, self._conn:
             if str(pref_key_or_id).isdigit():
                 cur = self._conn.execute(
-                    "UPDATE learned_preferences SET status = 'superseded', updated_at = ? WHERE id = ? AND status = 'active'",
-                    (now, int(pref_key_or_id)),
+                    "UPDATE learned_preferences SET status = 'superseded', valid_until = ?, updated_at = ? WHERE id = ? AND status = 'active'",
+                    (now, now, int(pref_key_or_id)),
                 )
             else:
                 clean_key = pref_key_or_id.strip().lower().replace(" ", "_")
                 cur = self._conn.execute(
-                    "UPDATE learned_preferences SET status = 'superseded', updated_at = ? WHERE pref_key = ? AND status = 'active'",
-                    (now, clean_key),
+                    "UPDATE learned_preferences SET status = 'superseded', valid_until = ?, updated_at = ? WHERE pref_key = ? AND status = 'active'",
+                    (now, now, clean_key),
                 )
             return cur.rowcount
 
@@ -422,7 +506,7 @@ class Database:
                 placeholders = ",".join("?" for _ in scopes)
                 rows = self._conn.execute(
                     f"""
-                    SELECT id, scope, pref_key, rule_text, reason, created_at, updated_at
+                    SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, created_at, updated_at
                     FROM learned_preferences
                     WHERE status = 'active' AND scope IN ({placeholders})
                     ORDER BY updated_at ASC, id ASC
@@ -432,7 +516,7 @@ class Database:
             else:
                 rows = self._conn.execute(
                     """
-                    SELECT id, scope, pref_key, rule_text, reason, created_at, updated_at
+                    SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, created_at, updated_at
                     FROM learned_preferences
                     WHERE status = 'active'
                     ORDER BY updated_at ASC, id ASC
@@ -445,7 +529,7 @@ class Database:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, scope, pref_key, rule_text, reason, status, created_at, updated_at
+                SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, status, created_at, updated_at
                 FROM learned_preferences
                 ORDER BY id DESC
                 LIMIT ?
@@ -453,6 +537,145 @@ class Database:
                 (limit,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def upsert_semantic_memory(
+        self,
+        *,
+        category: str,
+        fact_key: str,
+        summary: str,
+        details: str = "",
+        tags: list[str] | None = None,
+        confidence: float = 0.9,
+        obsidian_path: str = "",
+        embedding: list[float] | None = None,
+    ) -> dict[str, Any]:
+        """Store an atomic Zettelkasten fact with bi-temporal history (ADD / UPDATE / REINFORCE)."""
+        now = _utc_now_iso()
+        clean_cat = category.strip().lower() or "contexto"
+        clean_key = fact_key.strip().lower().replace(" ", "_")
+        clean_summary = summary.strip()
+        clean_tags = json.dumps([str(t).strip().lower() for t in (tags or []) if str(t).strip()], ensure_ascii=False)
+        clean_emb = json.dumps([float(x) for x in (embedding or [])])
+        clean_conf = max(0.1, min(1.0, float(confidence)))
+
+        with self._lock, self._conn:
+            existing_same = self._conn.execute(
+                """
+                SELECT id, evidence_count, confidence, valid_from
+                FROM semantic_memories
+                WHERE fact_key = ? AND status = 'active' AND LOWER(summary) = LOWER(?)
+                ORDER BY id DESC LIMIT 1
+                """,
+                (clean_key, clean_summary),
+            ).fetchone()
+            if existing_same:
+                new_ev = int(existing_same["evidence_count"] or 1) + 1
+                new_conf = min(1.0, max(float(existing_same["confidence"] or 0.9), clean_conf) + 0.05)
+                self._conn.execute(
+                    """
+                    UPDATE semantic_memories
+                    SET evidence_count = ?, confidence = ?, details = CASE WHEN ? != '' THEN ? ELSE details END,
+                        tags_json = ?, obsidian_path = CASE WHEN ? != '' THEN ? ELSE obsidian_path END,
+                        embedding_json = CASE WHEN ? != '[]' THEN ? ELSE embedding_json END,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        new_ev,
+                        new_conf,
+                        details.strip(),
+                        details.strip(),
+                        clean_tags,
+                        obsidian_path,
+                        obsidian_path,
+                        clean_emb,
+                        clean_emb,
+                        now,
+                        int(existing_same["id"]),
+                    ),
+                )
+                row = self._conn.execute("SELECT * FROM semantic_memories WHERE id = ?", (int(existing_same["id"]),)).fetchone()
+                out = self._hydrate_semantic_memory(row)
+                out["reinforced"] = True
+                out["superseded_count"] = 0
+                return out
+
+            cur = self._conn.execute(
+                """
+                INSERT INTO semantic_memories
+                    (category, fact_key, summary, details, tags_json, confidence, evidence_count, status,
+                     valid_from, valid_until, obsidian_path, embedding_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 1, 'active', ?, '', ?, ?, ?, ?)
+                """,
+                (clean_cat, clean_key, clean_summary, details.strip(), clean_tags, clean_conf, now, obsidian_path, clean_emb, now, now),
+            )
+            new_id = int(cur.lastrowid)
+            sup_cur = self._conn.execute(
+                """
+                UPDATE semantic_memories
+                SET status = 'superseded', valid_until = ?, superseded_by_id = ?, updated_at = ?
+                WHERE fact_key = ? AND status = 'active' AND id != ?
+                """,
+                (now, new_id, now, clean_key, new_id),
+            )
+            row = self._conn.execute("SELECT * FROM semantic_memories WHERE id = ?", (new_id,)).fetchone()
+            out = self._hydrate_semantic_memory(row)
+            out["reinforced"] = False
+            out["superseded_count"] = sup_cur.rowcount
+            return out
+
+    @staticmethod
+    def _hydrate_semantic_memory(row: sqlite3.Row | None) -> dict[str, Any]:
+        if not row:
+            return {}
+        d = dict(row)
+        try:
+            d["tags"] = json.loads(d.pop("tags_json", "[]") or "[]")
+        except json.JSONDecodeError:
+            d["tags"] = []
+        try:
+            d["embedding"] = json.loads(d.pop("embedding_json", "[]") or "[]")
+        except json.JSONDecodeError:
+            d["embedding"] = []
+        return d
+
+    def invalidate_semantic_memory(self, memory_id_or_key: str | int) -> int:
+        """Bi-temporally expire a semantic memory without deleting audit history."""
+        now = _utc_now_iso()
+        key = str(memory_id_or_key).strip()
+        with self._lock, self._conn:
+            if key.isdigit():
+                cur = self._conn.execute(
+                    "UPDATE semantic_memories SET status = 'superseded', valid_until = ?, updated_at = ? WHERE id = ? AND status = 'active'",
+                    (now, now, int(key)),
+                )
+            else:
+                clean_key = key.lower().replace(" ", "_")
+                cur = self._conn.execute(
+                    "UPDATE semantic_memories SET status = 'superseded', valid_until = ?, updated_at = ? WHERE fact_key = ? AND status = 'active'",
+                    (now, now, clean_key),
+                )
+            return cur.rowcount
+
+    def list_semantic_memories(self, *, status: str = "active", limit: int = 80, include_embeddings: bool = False) -> list[dict[str, Any]]:
+        """List atomic semantic memories filtered by status ('active', 'superseded', or '' for all)."""
+        with self._lock:
+            if status:
+                rows = self._conn.execute(
+                    "SELECT * FROM semantic_memories WHERE status = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+                    (status, limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM semantic_memories ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        items = [self._hydrate_semantic_memory(r) for r in rows]
+        if not include_embeddings:
+            for item in items:
+                item.pop("embedding", None)
+        return items
 
 
     def get_session_tts_mode(self, session_id: str) -> str | None:
