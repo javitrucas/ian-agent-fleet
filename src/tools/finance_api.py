@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import calendar
 import re
+import threading
+import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -98,6 +100,10 @@ class FinanceService:
         self.credentials_path = credentials_path
         self.token_path = token_path
         self._service: Any = None
+        self._cache_lock = threading.Lock()
+        self._rows_cache: list[dict[str, Any]] | None = None
+        self._rows_cache_ts: float = 0.0
+        self._cache_ttl_sec: float = 20.0
 
     def _get_api_service(self) -> Any:
         if self._service is None:
@@ -148,6 +154,11 @@ class FinanceService:
         if self.use_mock:
             return _build_mock_expenses()
 
+        now = time.monotonic()
+        with self._cache_lock:
+            if self._rows_cache is not None and (now - self._rows_cache_ts) < self._cache_ttl_sec:
+                return self._rows_cache
+
         service = self._get_api_service()
         result = (
             service.spreadsheets()
@@ -188,6 +199,9 @@ class FinanceService:
                     "notas": str(record.get("notas", record.get("notes", ""))).strip(),
                 }
             )
+        with self._cache_lock:
+            self._rows_cache = rows
+            self._rows_cache_ts = time.monotonic()
         return rows
 
     def read_expense_rows(

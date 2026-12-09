@@ -146,12 +146,12 @@ MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
 }
 
 AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
-    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Bajo coste / Tier gratis)"},
-    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado)"},
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Ultra rápido · Bajo coste)"},
+    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Rápido y equilibrado)"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación avanzada)"},
     {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Herramientas & Código)"},
     {"id": "gemini-pro-latest", "label": "Gemini Pro Latest"},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Hydrogen High · Antigravity SDK)"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Muy potente, lento ~12s/paso · Antigravity SDK)"},
 ]
 
 AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [

@@ -414,8 +414,8 @@ class PreferenceMemoryStore:
                     "properties": {
                         "scope": {
                             "type": "string",
-                            "enum": ["", *VALID_SCOPES],
-                            "description": "Ámbito opcional a filtrar.",
+                            "enum": list(VALID_SCOPES),
+                            "description": "Ámbito opcional a filtrar (si quieres ver todos, omite este campo).",
                         }
                     },
                 },

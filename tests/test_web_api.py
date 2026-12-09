@@ -421,5 +421,19 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
 
         r_bad_tone = client.patch("/api/settings", json={"writing_tone": "alienigena"})
         assert r_bad_tone.status_code == 400
+
+        # Non-blocking TTS streaming: 'reply' must arrive BEFORE 'reply_audio' under voice_reply_policy='always'
+        client.patch("/api/settings", json={"voice_reply_policy": "always"})
+        with client.stream(
+            "POST",
+            "/api/chat",
+            json={"message": "Resume mis gastos del mes", "session_id": "web:test"},
+        ) as stream_tts:
+            assert stream_tts.status_code == 200
+            tts_events = [json.loads(ln[len("data: ") :]) for ln in stream_tts.iter_lines() if ln.startswith("data: ")]
+        tts_types = [e["type"] for e in tts_events]
+        assert "reply" in tts_types
+        assert "reply_audio" in tts_types
+        assert tts_types.index("reply") < tts_types.index("reply_audio")
     finally:
         container.db.close()

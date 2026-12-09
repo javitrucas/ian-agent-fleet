@@ -34,7 +34,9 @@ def _json_schema_to_genai(schema: dict[str, Any]) -> types.Schema:
     if "description" in schema:
         kwargs["description"] = schema["description"]
     if "enum" in schema:
-        kwargs["enum"] = list(schema["enum"])
+        clean_enum = [v for v in schema["enum"] if str(v) != ""]
+        if clean_enum:
+            kwargs["enum"] = clean_enum
     if schema_type == types.Type.OBJECT:
         props = schema.get("properties", {})
         kwargs["properties"] = {k: _json_schema_to_genai(v) for k, v in props.items()}
@@ -67,6 +69,7 @@ class GoogleGenAIClient:
         if not api_key:
             raise ValueError("GEMINI_API_KEY no puede estar vacío al inicializar GoogleGenAIClient.")
         self._client = genai.Client(api_key=api_key)
+        self._preferred_embed_model: str | None = None
 
     def make_user_message(self, text: str) -> types.Content:
         return types.Content(role="user", parts=[types.Part.from_text(text=text)])
@@ -113,7 +116,7 @@ class GoogleGenAIClient:
         if thinking_budget is not None:
             config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
-        fallback_model = "gemini-3.5-flash-lite" if model != "gemini-3.5-flash-lite" else "gemini-flash-lite-latest"
+        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3-flash-preview"
         response = self._call_with_resilience(model=model, fallback_model=fallback_model, messages=messages, config_kwargs=config_kwargs)
 
         candidate = response.candidates[0] if getattr(response, "candidates", None) else None
@@ -165,7 +168,7 @@ class GoogleGenAIClient:
         model: str = "gemini-3.1-flash-lite",
     ) -> str:
         """Transcribe audio bytes natively using Gemini Flash-Lite (with 503 fallback)."""
-        fallback_model = "gemini-3.5-flash-lite" if model != "gemini-3.5-flash-lite" else "gemini-flash-lite-latest"
+        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3-flash-preview"
         prompt = (
             "Transcribe literalmente lo que dice la persona en este audio en su idioma original "
             "(habitualmente español). Devuelve ÚNICAMENTE la transcripción exacta, sin comillas ni explicaciones. "
@@ -240,15 +243,21 @@ class GoogleGenAIClient:
         raise last_exc
 
     def embed_text(self, text: str) -> list[float]:
-        """Compute semantic embedding via Google GenAI (`text-embedding-004` / `gemini-embedding-001`) with local fallback."""
+        """Compute semantic embedding via Google GenAI (caching the working model to avoid 404 roundtrips)."""
         cleaned = (text or "").strip()[:6000]
         if not cleaned:
             return local_semantic_vector("")
-        for emb_model in ("text-embedding-004", "gemini-embedding-001"):
+        candidates = (
+            (self._preferred_embed_model,)
+            if self._preferred_embed_model
+            else ("gemini-embedding-001", "text-embedding-004")
+        )
+        for emb_model in candidates:
             try:
                 res = self._client.models.embed_content(model=emb_model, contents=cleaned)
                 embeddings = getattr(res, "embeddings", None) or []
                 if embeddings and getattr(embeddings[0], "values", None):
+                    self._preferred_embed_model = emb_model
                     return [float(x) for x in embeddings[0].values]
             except Exception as exc:
                 logger.debug("Embedding model %s falló (%s), probando alternativa...", emb_model, exc)

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
@@ -432,20 +434,27 @@ class OrchestratorService:
                     messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
                     tool_results: list[dict[str, Any]] = []
 
-                    for call in turn_res.function_calls:
+                    def _exec_one(call: Any) -> tuple[dict[str, Any], str]:
                         tool = tool_map.get(call.name)
                         if not tool:
-                            payload = {"status": "error", "message": f"Subagente desconocido: {call.name}"}
-                            status = "error"
-                        else:
-                            try:
-                                payload = tool.func(**call.args)
-                                status = "ok"
-                            except Exception as exc:
-                                logger.exception("Error delegando en %s", call.name)
-                                payload = {"status": "error", "message": str(exc)}
-                                status = "error"
+                            return {"status": "error", "message": f"Subagente desconocido: {call.name}"}, "error"
+                        try:
+                            return tool.func(**call.args), "ok"
+                        except Exception as exc:
+                            logger.exception("Error delegando en %s", call.name)
+                            return {"status": "error", "message": str(exc)}, "error"
 
+                    if len(turn_res.function_calls) > 1:
+                        with ThreadPoolExecutor(max_workers=min(4, len(turn_res.function_calls))) as pool:
+                            futures = [
+                                pool.submit(contextvars.copy_context().run, _exec_one, call)
+                                for call in turn_res.function_calls
+                            ]
+                            exec_outcomes = [f.result() for f in futures]
+                    else:
+                        exec_outcomes = [_exec_one(turn_res.function_calls[0])]
+
+                    for call, (payload, status) in zip(turn_res.function_calls, exec_outcomes, strict=True):
                         preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
                         self.db.log_tool_call(
                             session_id=session_id,
