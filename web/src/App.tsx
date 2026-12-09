@@ -1110,7 +1110,8 @@ export function App() {
               auraRef={auraRef}
               callActive={callActive}
               paused={stageCovered}
-              compactStage={Boolean(activeVisual) || (chatExpanded && messages.length > 0)}
+              compactStage={Boolean(activeVisual)}
+              chatOpen={chatExpanded && messages.length > 0}
               onInspectAgent={openAgentInspector}
               onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
               onInterruptVoice={() => stopAudioPlayback(true)}
