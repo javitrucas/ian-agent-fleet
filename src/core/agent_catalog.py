@@ -79,10 +79,10 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="+6%",
         pitch="+4Hz",
         skills=(
-            "Lectura estricta de Google Sheets",
-            "Analítica mensual e histórica",
-            "Separación consumo vs inversión",
-            "Flujo Sankey y ritmo semanal",
+            "Lectura estricta de Google Sheets (readonly)",
+            "Separación consumo vs inversión y fijos vs variables",
+            "Comparativa histórica y detección de anomalías/recurrentes",
+            "Previsión de cierre de mes y flujo Sankey",
         ),
     ),
     "engineer": AgentProfile(

@@ -205,3 +205,54 @@ def test_finance_separates_investment_from_current_expenses(monkeypatch, tmp_pat
     assert summary["ahorro_total_eur"] == 1000.0
     assert summary["tasa_ahorro_pct"] == 40.0
     assert summary["balance_neto_eur"] == 500.0
+
+
+def test_finance_compare_anomalies_recurring_and_forecast(monkeypatch, tmp_path: Path) -> None:
+    from datetime import date
+
+    fin = FinanceService(
+        use_mock=True,
+        sheet_id="mock",
+        sheet_range="Hoja 1!A1:F200",
+        credentials_path=tmp_path / "missing.json",
+        token_path=tmp_path / "token.json",
+    )
+    cur_ym = date.today().strftime("%Y-%m")
+    monkeypatch.setattr(
+        fin,
+        "_fetch_all_rows",
+        lambda: [
+            # Prior month 1
+            {"fecha": "2026-10-01", "categoria": "Ingreso", "concepto": "Nómina", "importe": 2500.0, "metodo": "Banco", "tipo": "Ingreso", "notas": ""},
+            {"fecha": "2026-10-02", "categoria": "Alquiler", "concepto": "Piso", "importe": 850.0, "metodo": "Banco", "tipo": "Gasto", "notas": ""},
+            {"fecha": "2026-10-05", "categoria": "Suscripciones", "concepto": "Spotify", "importe": 10.99, "metodo": "Tarjeta", "tipo": "Gasto", "notas": ""},
+            {"fecha": "2026-10-12", "categoria": "Ocio", "concepto": "Cañas", "importe": 30.0, "metodo": "Tarjeta", "tipo": "Gasto", "notas": ""},
+            # Prior month 2
+            {"fecha": "2026-11-01", "categoria": "Ingreso", "concepto": "Nómina", "importe": 2500.0, "metodo": "Banco", "tipo": "Ingreso", "notas": ""},
+            {"fecha": "2026-11-02", "categoria": "Alquiler", "concepto": "Piso", "importe": 850.0, "metodo": "Banco", "tipo": "Gasto", "notas": ""},
+            {"fecha": "2026-11-05", "categoria": "Suscripciones", "concepto": "Spotify", "importe": 10.99, "metodo": "Tarjeta", "tipo": "Gasto", "notas": ""},
+            {"fecha": "2026-11-15", "categoria": "Ocio", "concepto": "Cena", "importe": 40.0, "metodo": "Tarjeta", "tipo": "Gasto", "notas": ""},
+            # Current month with spike in Ocio + recurring Spotify & Piso
+            {"fecha": f"{cur_ym}-01", "categoria": "Ingreso", "concepto": "Nómina", "importe": 2600.0, "metodo": "Banco", "tipo": "Ingreso", "notas": ""},
+            {"fecha": f"{cur_ym}-02", "categoria": "Alquiler", "concepto": "Piso", "importe": 850.0, "metodo": "Banco", "tipo": "Gasto", "notas": ""},
+            {"fecha": f"{cur_ym}-05", "categoria": "Suscripciones", "concepto": "Spotify", "importe": 10.99, "metodo": "Tarjeta", "tipo": "Gasto", "notas": ""},
+            {"fecha": f"{cur_ym}-06", "categoria": "Ocio", "concepto": "Concierto y cena", "importe": 190.0, "metodo": "Tarjeta", "tipo": "Gasto", "notas": ""},
+        ],
+    )
+
+    cmp_res = fin.compare_periods(period_a=cur_ym, period_b="2026-11")
+    assert cmp_res["period_a"] == cur_ym
+    assert cmp_res["baseline_label"] == "2026-11"
+    ocio_row = next(c for c in cmp_res["by_category"] if c["category"] == "Ocio")
+    assert ocio_row["diff_eur"] == 150.0
+
+    anom = fin.detect_anomalies_and_recurring(month=cur_ym)
+    assert any(s["category"] == "Ocio" for s in anom["category_spikes"])
+    assert any(t["concepto"] == "Concierto y cena" for t in anom["transaction_outliers"])
+    assert any(r["concepto"] == "Spotify" and r["months_seen"] == 3 for r in anom["recurring_payments"])
+
+    fc = fin.forecast_month_end(month=cur_ym)
+    assert fc["is_current_month"] is True
+    assert fc["current_fixed_eur"] == 850.0
+    assert fc["projected_consumption_eur"] >= fc["current_consumption_eur"]
+    assert fc["projected_savings_eur"] == round(2600.0 - fc["projected_consumption_eur"], 2)
