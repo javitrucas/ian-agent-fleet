@@ -133,15 +133,15 @@
 
 [data-theme="light"] .agent-orb-surface {
   background: radial-gradient(
-    circle at 34% 26%,
-    #ffffff 0%,
-    #fcf8ef 58%,
-    color-mix(in srgb, var(--agent-color, #c27422) 22%, #efe7d8) 100%
+    circle at 36% 28%,
+    color-mix(in srgb, var(--agent-color, #c27422) 10%, #ffffff) 0%,
+    color-mix(in srgb, var(--agent-color, #c27422) 16%, #fbf7ef) 58%,
+    color-mix(in srgb, var(--agent-color, #c27422) 28%, #efe7d9) 100%
   );
   box-shadow:
-    0 14px 34px rgba(38, 28, 18, 0.09),
-    0 4px 14px color-mix(in srgb, var(--agent-color, #c27422) 20%, transparent),
-    inset 0 -8px 18px color-mix(in srgb, var(--agent-color, #c27422) 11%, transparent) !important;
+    0 12px 30px rgba(38, 28, 18, 0.08),
+    0 4px 14px color-mix(in srgb, var(--agent-color, #c27422) 22%, transparent),
+    inset 0 -8px 18px color-mix(in srgb, var(--agent-color, #c27422) 14%, transparent) !important;
 }
 
 .agent-face-shape {
@@ -149,7 +149,8 @@
 }
 
 [data-theme="light"] .agent-face-shape {
-  fill: var(--face-light, #1e1915);
+  fill: var(--face-light, #b45309);
+  filter: drop-shadow(0 1px 4px color-mix(in srgb, var(--face-light, #b45309) 24%, transparent));
 }
 
 .glass-drawer {
