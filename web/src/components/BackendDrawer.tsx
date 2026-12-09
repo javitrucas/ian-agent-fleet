@@ -1,5 +1,5 @@
-import React from "react";
-import { Activity, Database, RefreshCw, X } from "lucide-react";
+import React, { useState } from "react";
+import { Activity, Brain, Database, History, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import type { BackendOverviewResponse } from "../types";
 import { AgentTitle } from "./AgentTitle";
 import { ConfirmClearButton, DrawerShell } from "./uiMotion";
@@ -10,6 +10,11 @@ interface BackendDrawerProps {
   data: BackendOverviewResponse | null;
   onRefresh: () => void;
   onClearHistory: () => void;
+  onLearnFromChat?: () => Promise<void>;
+  onAddPreference?: (payload: { scope: string; pref_key: string; rule_text: string }) => Promise<void>;
+  onSupersedePreference?: (id: number) => Promise<void>;
+  onAddFact?: (payload: { category: string; fact_key: string; summary: string }) => Promise<void>;
+  onInvalidateFact?: (id: number) => Promise<void>;
   onClose: () => void;
 }
 
@@ -19,8 +24,57 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
   data,
   onRefresh,
   onClearHistory,
+  onLearnFromChat,
+  onAddPreference,
+  onSupersedePreference,
+  onAddFact,
+  onInvalidateFact,
   onClose,
 }) => {
+  const [memTab, setMemTab] = useState<"prefs" | "facts" | "history">("prefs");
+  const [learningNow, setLearningNow] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [formScope, setFormScope] = useState("global");
+  const [formKey, setFormKey] = useState("");
+  const [formText, setFormText] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const facts = data?.facts || [];
+  const historyPrefs = data?.history_preferences || [];
+  const historyFacts = data?.history_facts || [];
+
+  const handleTriggerLearn = async () => {
+    if (!onLearnFromChat || learningNow) return;
+    setLearningNow(true);
+    try {
+      await onLearnFromChat();
+    } finally {
+      setLearningNow(false);
+    }
+  };
+
+  const handleSubmitMemory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    const keyClean = formKey.trim() || `regla_${Date.now()}`;
+    const textClean = formText.trim();
+    if (textClean.length < 10) {
+      setFormError("Escribe al menos 10 caracteres claros para evitar ruido en memoria.");
+      return;
+    }
+    try {
+      if (memTab === "facts" && onAddFact) {
+        await onAddFact({ category: formScope, fact_key: keyClean, summary: textClean });
+      } else if (onAddPreference) {
+        await onAddPreference({ scope: formScope, pref_key: keyClean, rule_text: textClean });
+      }
+      setFormKey("");
+      setFormText("");
+      setShowAddForm(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "No se pudo guardar.");
+    }
+  };
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="backend-drawer-title" maxWidthClass="max-w-3xl">
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
@@ -129,24 +183,232 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
               )}
             </div>
 
-            {/* Active learned preferences */}
-            <div className="glass-pill rounded-2xl p-4">
-              <h3 className="text-xs uppercase tracking-wider text-slate-400 mb-2">
-                Preferencias Activas ({data.preferences.length})
-              </h3>
-              {data.preferences.length === 0 ? (
-                <p className="text-xs text-slate-400">Sin preferencias aprendidas todavía.</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {data.preferences.map((p) => (
-                    <div key={p.id} className="text-xs bg-white/[0.03] rounded-xl px-3 py-2 border border-white/5">
-                      <span className="text-pink-300 font-mono-tabular mr-2">
-                        [{p.scope}:{p.pref_key}]
-                      </span>
-                      <span className="text-slate-200">{p.rule_text}</span>
-                    </div>
-                  ))}
+            {/* Hybrid Memory & Learning (Maia) */}
+            <div className="glass-pill rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <Brain className="w-3.5 h-3.5 text-pink-400" aria-hidden="true" /> Memoria Híbrida · Maia
+                </h3>
+                <div className="flex items-center gap-1.5">
+                  {onLearnFromChat && (
+                    <button
+                      type="button"
+                      onClick={handleTriggerLearn}
+                      disabled={learningNow}
+                      className="pressable px-2.5 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/30 text-[11px] text-pink-200 disabled:opacity-40"
+                    >
+                      {learningNow ? "Aprendiendo…" : "Analizar chat"}
+                    </button>
+                  )}
+                  {(onAddPreference || onAddFact) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddForm((prev) => !prev);
+                        setFormError(null);
+                        setFormScope(memTab === "facts" ? "perfil" : "global");
+                      }}
+                      className="pressable px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-200 flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" /> Añadir
+                    </button>
+                  )}
                 </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setMemTab("prefs")}
+                  className={`px-2.5 py-1 rounded-lg border transition-colors ${
+                    memTab === "prefs"
+                      ? "bg-pink-500/20 border-pink-400/35 text-pink-200"
+                      : "bg-white/[0.02] border-white/10 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Preferencias ({data.preferences.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemTab("facts")}
+                  className={`px-2.5 py-1 rounded-lg border transition-colors ${
+                    memTab === "facts"
+                      ? "bg-sky-500/20 border-sky-400/35 text-sky-200"
+                      : "bg-white/[0.02] border-white/10 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Hechos ({facts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemTab("history")}
+                  className={`px-2.5 py-1 rounded-lg border transition-colors flex items-center gap-1 ${
+                    memTab === "history"
+                      ? "bg-amber-500/20 border-amber-400/35 text-amber-200"
+                      : "bg-white/[0.02] border-white/10 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <History className="w-3 h-3" />
+                  Caducadas ({historyPrefs.length + historyFacts.length})
+                </button>
+              </div>
+
+              {showAddForm && memTab !== "history" && (
+                <form onSubmit={handleSubmitMemory} className="rounded-xl p-3 bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={formScope}
+                      onChange={(e) => setFormScope(e.target.value)}
+                      className="rounded-lg bg-slate-950/70 border border-white/10 px-2.5 py-1.5 text-xs text-white"
+                    >
+                      {memTab === "facts" ? (
+                        <>
+                          <option value="perfil">perfil</option>
+                          <option value="rutina">rutina</option>
+                          <option value="objetivo">objetivo</option>
+                          <option value="salud">salud</option>
+                          <option value="gusto">gusto</option>
+                          <option value="contexto">contexto</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="global">global</option>
+                          <option value="orchestrator">orchestrator</option>
+                          <option value="calendar">calendar</option>
+                          <option value="librarian">librarian</option>
+                          <option value="finance">finance</option>
+                          <option value="engineer">engineer</option>
+                          <option value="graphics">graphics</option>
+                        </>
+                      )}
+                    </select>
+                    <input
+                      type="text"
+                      value={formKey}
+                      onChange={(e) => setFormKey(e.target.value)}
+                      placeholder={memTab === "facts" ? "clave_hecho (ej: rutina_hyrox)" : "clave_regla (ej: vista_semanal)"}
+                      className="rounded-lg bg-slate-950/70 border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={formText}
+                    onChange={(e) => setFormText(e.target.value)}
+                    placeholder={
+                      memTab === "facts"
+                        ? "Ej: Entreno Hyrox los martes y domingos por la tarde."
+                        : "Ej: Cuando pregunte por agenda en general, mostrar vista semanal."
+                    }
+                    className="w-full rounded-lg bg-slate-950/70 border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                  />
+                  {formError && <p className="text-[11px] text-rose-300">{formError}</p>}
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddForm(false)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] text-slate-400 hover:text-white"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-3 py-1 rounded-lg bg-pink-500/25 border border-pink-400/40 text-[11px] text-pink-100"
+                    >
+                      Guardar en memoria
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {memTab === "prefs" && (
+                data.preferences.length === 0 ? (
+                  <p className="text-xs text-slate-400">Sin preferencias aprendidas todavía.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {data.preferences.map((p) => (
+                      <div
+                        key={p.id}
+                        className="text-xs bg-white/[0.03] rounded-xl px-3 py-2 border border-white/5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-pink-300 font-mono-tabular mr-2">
+                            [{p.scope}:{p.pref_key}]
+                          </span>
+                          <span className="text-slate-200">{p.rule_text}</span>
+                          {p.evidence_count && p.evidence_count > 1 && (
+                            <span className="ml-2 text-[10px] text-emerald-300 font-mono-tabular">x{p.evidence_count}</span>
+                          )}
+                        </div>
+                        {onSupersedePreference && (
+                          <button
+                            type="button"
+                            onClick={() => onSupersedePreference(p.id)}
+                            title="Caducar regla"
+                            className="p-1 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-white/5 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {memTab === "facts" && (
+                facts.length === 0 ? (
+                  <p className="text-xs text-slate-400">Sin hechos personales atómicos registrados todavía.</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {facts.map((f) => (
+                      <div
+                        key={f.id}
+                        className="text-xs bg-white/[0.03] rounded-xl px-3 py-2 border border-white/5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-sky-300 font-mono-tabular mr-2">
+                            [{f.category}:{f.fact_key}]
+                          </span>
+                          <span className="text-slate-200">{f.summary}</span>
+                          <span className="ml-2 text-[10px] text-slate-500">
+                            desde {String(f.valid_from || "").slice(0, 10)}
+                          </span>
+                        </div>
+                        {onInvalidateFact && (
+                          <button
+                            type="button"
+                            onClick={() => onInvalidateFact(f.id)}
+                            title="Caducar hecho"
+                            className="p-1 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-white/5 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {memTab === "history" && (
+                historyPrefs.length === 0 && historyFacts.length === 0 ? (
+                  <p className="text-xs text-slate-400">Sin reglas ni hechos caducados aún.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                    {historyPrefs.map((h) => (
+                      <div key={`hp-${h.id}`} className="text-xs bg-white/[0.015] rounded-xl px-3 py-2 border border-white/5 opacity-70">
+                        <span className="text-slate-400 font-mono-tabular mr-2">[{h.scope}:{h.pref_key}]</span>
+                        <span className="line-through text-slate-400">{h.rule_text}</span>
+                      </div>
+                    ))}
+                    {historyFacts.map((hf) => (
+                      <div key={`hf-${hf.id}`} className="text-xs bg-white/[0.015] rounded-xl px-3 py-2 border border-white/5 opacity-70">
+                        <span className="text-slate-400 font-mono-tabular mr-2">[hecho:{hf.fact_key}]</span>
+                        <span className="line-through text-slate-400">{hf.summary}</span>
+                      </div>
+                    ))}
+                  </div>
+                )
               )}
             </div>
 

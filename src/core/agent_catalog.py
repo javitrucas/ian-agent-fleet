@@ -124,10 +124,10 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="-6%",
         pitch="+5Hz",
         skills=(
-            "Detección de preferencias implícitas",
-            "Reglas activas vs sustituidas",
-            "Sincronización con Obsidian",
-            "Personalización continua de agentes",
+            "Memoria híbrida (Core Blocks + Zettelkasten)",
+            "Vigencia bi-temporal (ADD / UPDATE / INVALIDATE)",
+            "Recuperación semántica + filtro anti-ruido",
+            "Sincronización viva en Obsidian y Web",
         ),
     ),
 }

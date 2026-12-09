@@ -69,6 +69,26 @@ class AgentPromptPatch(BaseModel):
     custom_instructions: str = ""
 
 
+class MemoryPreferenceCreate(BaseModel):
+    scope: str = "global"
+    pref_key: str
+    rule_text: str
+    reason: str = ""
+
+
+class MemoryFactCreate(BaseModel):
+    category: str = "contexto"
+    fact_key: str
+    summary: str
+    details: str = ""
+    tags: list[str] = []
+
+
+class MemoryLearnRequest(BaseModel):
+    session_id: str = _DEFAULT_WEB_SESSION
+    limit: int = 12
+
+
 def _sse_line(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -388,8 +408,59 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         return await asyncio.to_thread(container.finance_service.get_dashboard_analytics, month)
 
     @app.get("/api/memory")
-    async def get_memory() -> dict[str, Any]:
-        return await asyncio.to_thread(container.memory_store.list_active_preferences)
+    async def get_memory(q: str = Query("")) -> dict[str, Any]:
+        if q.strip():
+            snapshot = await asyncio.to_thread(container.memory_store.get_full_memory_snapshot)
+            search = await asyncio.to_thread(container.memory_store.search_memories, q.strip(), 10)
+            return {**snapshot, "search": search}
+        return await asyncio.to_thread(container.memory_store.get_full_memory_snapshot)
+
+    @app.post("/api/memory/preferences")
+    async def create_memory_preference(req: MemoryPreferenceCreate) -> dict[str, Any]:
+        res = await asyncio.to_thread(
+            container.memory_store.save_preference,
+            req.scope,
+            req.pref_key,
+            req.rule_text,
+            req.reason,
+        )
+        if res.get("status") == "rejected_noise":
+            raise HTTPException(status_code=400, detail=res.get("reason", "Regla inválida."))
+        return res
+
+    @app.delete("/api/memory/preferences/{pref_id}")
+    async def delete_memory_preference(pref_id: str) -> dict[str, Any]:
+        res = await asyncio.to_thread(container.memory_store.supersede_preference, pref_id)
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Preferencia no encontrada.")
+        return res
+
+    @app.post("/api/memory/facts")
+    async def create_memory_fact(req: MemoryFactCreate) -> dict[str, Any]:
+        res = await asyncio.to_thread(
+            container.memory_store.save_fact_memory,
+            req.category,
+            req.fact_key,
+            req.summary,
+            req.details,
+            req.tags,
+        )
+        if res.get("status") == "rejected_noise":
+            raise HTTPException(status_code=400, detail=res.get("reason", "Hecho inválido."))
+        return res
+
+    @app.delete("/api/memory/facts/{fact_id}")
+    async def delete_memory_fact(fact_id: str) -> dict[str, Any]:
+        res = await asyncio.to_thread(container.memory_store.invalidate_memory, fact_id, "Caducado desde Web")
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Hecho de memoria no encontrado.")
+        return res
+
+    @app.post("/api/memory/learn")
+    async def trigger_memory_learn(req: MemoryLearnRequest) -> dict[str, Any]:
+        res = await asyncio.to_thread(container.orchestrator.learn_from_recent_chat, req.session_id, req.limit)
+        snapshot = await asyncio.to_thread(container.memory_store.get_full_memory_snapshot)
+        return {"status": "ok", "reply": res.reply, **snapshot}
 
     @app.get("/api/agents")
     async def list_agents() -> dict[str, Any]:
@@ -508,7 +579,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     @app.get("/api/backend/overview")
     async def get_backend_overview() -> dict[str, Any]:
         raw = await asyncio.to_thread(container.db.get_backend_overview, 30)
-        prefs = await asyncio.to_thread(container.memory_store.list_active_preferences)
+        mem_snapshot = await asyncio.to_thread(container.memory_store.get_full_memory_snapshot)
 
         agent_summary: list[dict[str, Any]] = []
         total_in = 0
@@ -550,7 +621,10 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "by_agent_model": agent_summary,
             "recent_runs": raw["recent_runs"],
             "recent_tools": raw["recent_tools"],
-            "preferences": prefs.get("preferences", []),
+            "preferences": mem_snapshot.get("preferences", []),
+            "history_preferences": mem_snapshot.get("history_preferences", []),
+            "facts": mem_snapshot.get("facts", []),
+            "history_facts": mem_snapshot.get("history_facts", []),
         }
 
     @app.get("/api/settings")

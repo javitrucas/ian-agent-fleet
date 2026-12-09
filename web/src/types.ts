@@ -118,7 +118,44 @@ export interface BackendOverviewResponse {
     result_preview: string;
     created_at: string;
   }>;
-  preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
+  preferences: Array<{
+    id: number;
+    scope: string;
+    pref_key: string;
+    rule_text: string;
+    evidence_count?: number;
+    valid_from?: string;
+    valid_until?: string;
+    updated_at: string;
+  }>;
+  history_preferences?: Array<{
+    id: number;
+    scope: string;
+    pref_key: string;
+    rule_text: string;
+    valid_until?: string;
+    updated_at: string;
+  }>;
+  facts?: Array<{
+    id: number;
+    category: string;
+    fact_key: string;
+    summary: string;
+    details: string;
+    tags: string[];
+    confidence: number;
+    evidence_count: number;
+    valid_from: string;
+    valid_until: string;
+    obsidian_path: string;
+  }>;
+  history_facts?: Array<{
+    id: number;
+    category: string;
+    fact_key: string;
+    summary: string;
+    valid_until: string;
+  }>;
 }
 
 export interface RuntimeSettingsResponse {

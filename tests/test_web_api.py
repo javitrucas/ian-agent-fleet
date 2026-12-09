@@ -353,5 +353,51 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         r_notes_dyn = client.get("/api/notes")
         assert r_notes_dyn.status_code == 200
         assert "Recordatorios" in r_notes_dyn.json()["folders"]
+
+        # Hybrid memory API CRUD + anti-noise validation
+        r_mem_bad = client.post(
+            "/api/memory/preferences",
+            json={"scope": "global", "pref_key": "saludo", "rule_text": "Hola"},
+        )
+        assert r_mem_bad.status_code == 400
+
+        r_pref_ok = client.post(
+            "/api/memory/preferences",
+            json={
+                "scope": "calendar",
+                "pref_key": "vista_defecto",
+                "rule_text": "Mostrar resumen semanal cuando pregunte en general.",
+            },
+        )
+        assert r_pref_ok.status_code == 200
+        pref_id = r_pref_ok.json()["preference"]["id"]
+
+        r_fact_ok = client.post(
+            "/api/memory/facts",
+            json={
+                "category": "perfil",
+                "fact_key": "ciudad_base",
+                "summary": "Vive actualmente en Dublín y viaja a España en vacaciones.",
+                "tags": ["dublin", "viajes"],
+            },
+        )
+        assert r_fact_ok.status_code == 200
+        fact_id = r_fact_ok.json()["fact"]["id"]
+
+        r_mem_get = client.get("/api/memory?q=dublin")
+        assert r_mem_get.status_code == 200
+        m_json = r_mem_get.json()
+        assert m_json["count"] >= 1
+        assert m_json["facts_count"] >= 1
+        assert m_json["search"]["count"] >= 1
+
+        r_del_fact = client.delete(f"/api/memory/facts/{fact_id}")
+        assert r_del_fact.status_code == 200
+        r_del_pref = client.delete(f"/api/memory/preferences/{pref_id}")
+        assert r_del_pref.status_code == 200
+
+        r_learn = client.post("/api/memory/learn", json={"session_id": "web:test", "limit": 8})
+        assert r_learn.status_code == 200
+        assert "history_facts" in r_learn.json()
     finally:
         container.db.close()
