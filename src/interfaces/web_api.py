@@ -364,6 +364,10 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "folders": ["00_Inbox", "01_Proyectos", "02_Areas", "03_Diario"],
         }
 
+    @app.get("/api/notes/graph")
+    async def get_notes_graph(folder: str = Query("")) -> dict[str, Any]:
+        return await asyncio.to_thread(container.vault_service.get_notes_graph, folder)
+
     @app.get("/api/notes/content")
     async def get_note_content(path: str = Query(...)) -> dict[str, Any]:
         try:

@@ -29,6 +29,7 @@ import type {
   DrawerKind,
   FinancesDashboardResponse,
   NoteDetailResponse,
+  NotesGraphResponse,
   NotesListResponse,
   PendingConfirmation,
   RuntimeSettingsResponse,
@@ -232,6 +233,7 @@ export function App() {
   const [calendarAnchor, setCalendarAnchor] = useState<Date>(() => new Date());
 
   const [notesList, setNotesList] = useState<NotesListResponse | null>(null);
+  const [notesGraph, setNotesGraph] = useState<NotesGraphResponse | null>(null);
   const [notesLoading, setNotesLoading] = useState(false);
   const [activeFolder, setActiveFolder] = useState("");
   const [selectedNote, setSelectedNote] = useState<NoteDetailResponse | null>(null);
@@ -468,7 +470,13 @@ export function App() {
     notesAbortRef.current = ctrl;
     setNotesLoading(true);
     try {
-      const res = await fetch(`/api/notes?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal });
+      const [res, graphRes] = await Promise.all([
+        fetch(`/api/notes?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal }),
+        fetch(`/api/notes/graph?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal }),
+      ]);
+      if (graphRes.ok) {
+        setNotesGraph(await graphRes.json());
+      }
       if (res.ok) {
         const list: NotesListResponse = await res.json();
         setNotesList(list);
@@ -1355,6 +1363,7 @@ export function App() {
           open={openDrawer === "notes"}
           loading={notesLoading}
           notesList={notesList}
+          notesGraph={notesGraph}
           selectedNote={selectedNote}
           activeFolder={activeFolder}
           onSelectFolder={(f) => {

@@ -220,6 +220,109 @@ class ObsidianVaultService:
             )
         return {"folder": folder or "(todo el vault)", "count": len(notes), "notes": notes}
 
+    def get_notes_graph(self, folder: str = "") -> dict[str, Any]:
+        """Build an Obsidian-style graph linking notes by shared tags and [[wikilinks]]."""
+        folders = [folder] if folder.strip() else None
+        wikilink_re = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
+        inline_tag_re = re.compile(r"(?:^|\s)#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)")
+
+        raw_nodes: list[dict[str, Any]] = []
+        stem_to_id: dict[str, str] = {}
+        links_by_note: dict[str, list[str]] = {}
+        tag_counts: dict[str, int] = {}
+
+        for path in self._iter_markdown_files(folders):
+            rel = path.relative_to(self.vault_path).as_posix()
+            if rel.startswith("_templates/"):
+                continue
+            raw_text = path.read_text(encoding="utf-8", errors="replace")
+            meta, body = _parse_frontmatter(raw_text)
+
+            fm_tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
+            body_tags = [m.group(1).strip().lower() for m in inline_tag_re.finditer(body)]
+            merged_tags = sorted(set(fm_tags) | set(body_tags))
+            for t in merged_tags:
+                tag_counts[t] = tag_counts.get(t, 0) + 1
+
+            top_folder = rel.split("/")[0] if "/" in rel else "(raíz)"
+            title = path.stem.replace("_", " ")
+            raw_nodes.append(
+                {
+                    "id": rel,
+                    "title": title,
+                    "folder": top_folder,
+                    "tags": merged_tags,
+                    "updated": str(meta.get("updated", "")),
+                    "summary": str(meta.get("summary", "")),
+                    "degree": 0,
+                }
+            )
+            stem_to_id[path.stem.strip().lower()] = rel
+            stem_to_id[title.strip().lower()] = rel
+            stem_to_id[rel.lower()] = rel
+            links_by_note[rel] = [m.group(1).strip().lower() for m in wikilink_re.finditer(body)]
+
+        edges: list[dict[str, Any]] = []
+        seen_pairs: set[tuple[str, str]] = set()
+        degree_map: dict[str, int] = {n["id"]: 0 for n in raw_nodes}
+
+        # 1. Wikilink edges
+        for node in raw_nodes:
+            src = node["id"]
+            for target_key in links_by_note.get(src, []):
+                dst = stem_to_id.get(target_key) or stem_to_id.get(f"{target_key}.md")
+                if not dst or dst == src:
+                    continue
+                pair = (min(src, dst), max(src, dst))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                shared = sorted(set(node["tags"]) & set(next(n["tags"] for n in raw_nodes if n["id"] == dst)))
+                edges.append({"source": pair[0], "target": pair[1], "kind": "wikilink", "shared_tags": shared, "weight": 2})
+                degree_map[pair[0]] += 1
+                degree_map[pair[1]] += 1
+
+        # 2. Shared-tag edges
+        for i in range(len(raw_nodes)):
+            a = raw_nodes[i]
+            tags_a = set(a["tags"])
+            if not tags_a:
+                continue
+            for j in range(i + 1, len(raw_nodes)):
+                b = raw_nodes[j]
+                shared = sorted(tags_a & set(b["tags"]))
+                if not shared:
+                    continue
+                pair = (min(a["id"], b["id"]), max(a["id"], b["id"]))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                edges.append(
+                    {
+                        "source": pair[0],
+                        "target": pair[1],
+                        "kind": "tag",
+                        "shared_tags": shared,
+                        "weight": len(shared),
+                    }
+                )
+                degree_map[pair[0]] += 1
+                degree_map[pair[1]] += 1
+
+        for node in raw_nodes:
+            node["degree"] = degree_map.get(node["id"], 0)
+
+        sorted_tags = [
+            {"tag": t, "count": c}
+            for t, c in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        return {
+            "folder": folder or "(todo el vault)",
+            "nodes": raw_nodes,
+            "edges": edges,
+            "tags": sorted_tags,
+        }
+
     def search_notes(self, query: str, folders: list[str] | None = None) -> dict[str, Any]:
         """Search notes by title, YAML tags, summary, and body content."""
         tokens = _tokenize(query)
