@@ -52,6 +52,9 @@ const NotesDrawer = lazy(() =>
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
 );
+const StageArtifactCard = lazy(() =>
+  import("./components/StageArtifactCard").then((m) => ({ default: m.StageArtifactCard })),
+);
 const VisualArtifactModal = lazy(() =>
   import("./components/VisualArtifactModal").then((m) => ({ default: m.VisualArtifactModal })),
 );
@@ -182,7 +185,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                     className="pressable inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                   >
                     <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-                    Ver gráfica: {art.title}
+                    Mostrar en escena: {art.title}
                   </button>
                 ))}
               </div>
@@ -219,6 +222,7 @@ export function App() {
   const [inspectorLoading, setInspectorLoading] = useState(false);
   const [inspectedAgent, setInspectedAgent] = useState<AgentDetailResponse | null>(null);
   const [activeVisual, setActiveVisual] = useState<VisualArtifactItem | null>(null);
+  const [fullscreenVisual, setFullscreenVisual] = useState<VisualArtifactItem | null>(null);
 
   // Drawer states
   const [calendarData, setCalendarData] = useState<CalendarResponse | null>(null);
@@ -353,7 +357,7 @@ export function App() {
     }
   }, []);
 
-  // Global Escape (for voice / dropdown) + outside click for dropdown
+  // Global Escape (for voice / dropdown / stage artifact) + outside click for dropdown
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -364,6 +368,10 @@ export function App() {
         if (menuOpen) {
           setMenuOpen(false);
           menuTriggerRef.current?.focus();
+          return;
+        }
+        if (activeVisual && !openDrawer && !inspectorOpen && !fullscreenVisual) {
+          setActiveVisual(null);
         }
       }
     };
@@ -378,7 +386,7 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousedown", onPointerDown);
     };
-  }, [menuOpen, stopAudioPlayback]);
+  }, [activeVisual, fullscreenVisual, inspectorOpen, menuOpen, openDrawer, stopAudioPlayback]);
 
   // Focus first item when dropdown opens
   useEffect(() => {
@@ -994,10 +1002,10 @@ export function App() {
   );
 
   const voicePolicy = runtimeSettings?.voice_reply_policy || "match_input";
-  const stageCovered = openDrawer !== null || inspectorOpen || Boolean(activeVisual);
+  const stageCovered = openDrawer !== null || inspectorOpen || Boolean(fullscreenVisual);
   const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
   const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
-  const showStageGreeting = !chatExpanded && avatarState === "idle" && !callActive;
+  const showStageGreeting = !chatExpanded && avatarState === "idle" && !callActive && !activeVisual;
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden flex flex-col justify-between">
@@ -1076,33 +1084,54 @@ export function App() {
         </div>
       </header>
 
-      {/* Center focal point: Orbital multi-agent stage */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 min-h-0 overflow-hidden">
-        <IanFace
-          state={avatarState}
-          activeAgents={activeAgents}
-          activeToolLabel={activeToolLabel}
-          steps={processSteps}
-          errorMessage={errorMsg}
-          voiceEnergyRef={voiceEnergyRef}
-          auraRef={auraRef}
-          callActive={callActive}
-          paused={stageCovered}
-          onInspectAgent={openAgentInspector}
-          onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
-          onInterruptVoice={() => stopAudioPlayback(true)}
-        />
+      {/* Center focal point: Orbital multi-agent stage + live interactive artifact card */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-8 min-h-0 overflow-y-auto lg:overflow-hidden">
+        <div
+          className={`w-full max-w-6xl mx-auto ${
+            activeVisual
+              ? "grid grid-cols-1 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.15fr)] items-center gap-6 py-2"
+              : "flex flex-col items-center justify-center"
+          }`}
+        >
+          <div className="flex flex-col items-center justify-center min-w-0">
+            <IanFace
+              state={avatarState}
+              activeAgents={activeAgents}
+              activeToolLabel={activeToolLabel}
+              steps={processSteps}
+              errorMessage={errorMsg}
+              voiceEnergyRef={voiceEnergyRef}
+              auraRef={auraRef}
+              callActive={callActive}
+              paused={stageCovered}
+              compactStage={Boolean(activeVisual)}
+              onInspectAgent={openAgentInspector}
+              onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
+              onInterruptVoice={() => stopAudioPlayback(true)}
+            />
 
-        {showStageGreeting && (
-          <div className="mt-1 text-center space-y-1 pointer-events-none animate-specialist-enter">
-            <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-slate-100">
-              {getSpanishGreeting()}
-            </h1>
-            <p className="text-xs text-slate-400">
-              Tu equipo está en escena. Pulsa sobre cualquiera para ver su ficha o háblale a Ian.
-            </p>
+            {showStageGreeting && (
+              <div className="mt-1 text-center space-y-1 pointer-events-none animate-specialist-enter">
+                <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-slate-100">
+                  {getSpanishGreeting()}
+                </h1>
+                <p className="text-xs text-slate-400">
+                  Tu equipo está en escena. Pulsa sobre cualquiera para ver su ficha o háblale a Ian.
+                </p>
+              </div>
+            )}
           </div>
-        )}
+
+          {activeVisual && (
+            <Suspense fallback={null}>
+              <StageArtifactCard
+                artifact={activeVisual}
+                onExpand={() => setFullscreenVisual(activeVisual)}
+                onClose={() => setActiveVisual(null)}
+              />
+            </Suspense>
+          )}
+        </div>
       </main>
 
       {/* Bottom: Quick chips, collapsible conversation history + floating input / live call bar */}
@@ -1403,7 +1432,7 @@ export function App() {
           onClose={() => setInspectorOpen(false)}
         />
 
-        <VisualArtifactModal artifact={activeVisual} onClose={() => setActiveVisual(null)} />
+        <VisualArtifactModal artifact={fullscreenVisual} onClose={() => setFullscreenVisual(null)} />
       </Suspense>
     </div>
   );
