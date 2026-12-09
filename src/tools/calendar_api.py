@@ -212,7 +212,11 @@ class CalendarService:
         """List calendar events across all configured calendars (or a specific calendar_id)."""
         tz = _get_tz(self.timezone_name)
         now = datetime.now(tz)
-        window_start = _parse_iso(start_iso, self.timezone_name) if start_iso.strip() else now - timedelta(hours=12)
+        window_start = (
+            _parse_iso(start_iso, self.timezone_name)
+            if start_iso.strip()
+            else now.replace(hour=0, minute=0, second=0, microsecond=0)
+        )
         window_end = _parse_iso(end_iso, self.timezone_name) if end_iso.strip() else now + timedelta(days=7)
 
         if self.use_mock:
