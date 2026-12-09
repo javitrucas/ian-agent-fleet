@@ -8,6 +8,31 @@ interface StageArtifactCardProps {
   onClose: () => void;
 }
 
+function useActiveTheme(): "dark" | "light" {
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "light"
+      ? "light"
+      : "dark",
+  );
+  useEffect(() => {
+    const el = document.documentElement;
+    const sync = () => setTheme(el.dataset.theme === "light" ? "light" : "dark");
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+  return theme;
+}
+
+function withInjectedTheme(html: string, theme: "dark" | "light"): string {
+  if (!html) return html;
+  return html.replace(/<html\b([^>]*)>/i, (_m, attrs: string) => {
+    const cleaned = attrs.replace(/\s*data-theme=["'][^"']*["']/gi, "");
+    return `<html${cleaned} data-theme="${theme}">`;
+  });
+}
+
 /**
  * Live interactive stage card displaying Natalia/Jaime HTML or SVG visual
  * artifacts directly beside the active agent rather than hiding them in a modal.
@@ -20,13 +45,16 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
   const [viewMode, setViewMode] = useState<"interactive" | "svg">(
     artifact.html ? "interactive" : "svg",
   );
+  const activeTheme = useActiveTheme();
 
   useEffect(() => {
     setViewMode(artifact.html ? "interactive" : "svg");
   }, [artifact.artifact_id, artifact.html]);
 
+  const themedHtml = withInjectedTheme(artifact.html, activeTheme);
+
   const downloadArtifact = () => {
-    const content = viewMode === "svg" && artifact.svg ? artifact.svg : artifact.html || artifact.svg;
+    const content = viewMode === "svg" && artifact.svg ? artifact.svg : themedHtml || artifact.svg;
     const isSvg = viewMode === "svg" && Boolean(artifact.svg);
     const blob = new Blob([content], { type: isSvg ? "image/svg+xml" : "text/html" });
     const url = URL.createObjectURL(blob);
@@ -40,17 +68,17 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
   return (
     <section
       aria-label={`Visualización en escena: ${artifact.title}`}
-      className="animate-specialist-enter glass-pill rounded-3xl border border-rose-400/25 shadow-2xl flex flex-col overflow-hidden w-full h-[360px] sm:h-[420px] lg:h-[460px]"
+      className="animate-specialist-enter glass-pill rounded-3xl border border-white/10 shadow-2xl flex flex-col overflow-hidden w-full h-[380px] sm:h-[440px] lg:h-[490px]"
     >
       <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
-            <h2 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <h2 className="font-display text-sm sm:text-base font-medium text-white truncate">
               {artifact.title}
             </h2>
-            <span className="hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/30 shrink-0">
-              En escena
+            <span className="hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300 border border-white/10 shrink-0">
+              Natalia · En escena
             </span>
           </div>
           {artifact.summary && (
@@ -65,8 +93,8 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
                 type="button"
                 aria-pressed={viewMode === "interactive"}
                 onClick={() => setViewMode("interactive")}
-                className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
-                  viewMode === "interactive" ? "bg-rose-500/25 text-white" : "text-slate-400 hover:text-white"
+                className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                  viewMode === "interactive" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
                 }`}
               >
                 Interactivo
@@ -75,8 +103,8 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
                 type="button"
                 aria-pressed={viewMode === "svg"}
                 onClick={() => setViewMode("svg")}
-                className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
-                  viewMode === "svg" ? "bg-rose-500/25 text-white" : "text-slate-400 hover:text-white"
+                className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                  viewMode === "svg" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
                 }`}
               >
                 SVG
@@ -119,7 +147,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
           <iframe
             title={artifact.title}
             sandbox="allow-scripts"
-            srcDoc={artifact.html}
+            srcDoc={themedHtml}
             className="w-full h-full border-0"
           />
         ) : (

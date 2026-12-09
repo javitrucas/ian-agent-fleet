@@ -1402,6 +1402,7 @@ export function App() {
           loading={inspectorLoading}
           agent={inspectedAgent}
           onClose={() => setInspectorOpen(false)}
+          onQuickAsk={(prompt) => sendTextMessage(prompt)}
         />
 
         <VisualArtifactModal artifact={fullscreenVisual} onClose={() => setFullscreenVisual(null)} />

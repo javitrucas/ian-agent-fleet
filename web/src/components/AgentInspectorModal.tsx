@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Cpu, Layers, Mic, Sparkles, Wrench, X, Zap } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, Mic, Sparkles, X } from "lucide-react";
 import type { AgentDetailResponse, AgentId } from "../types";
 import { OrganicFaceSvg, ROLE_PROFILES } from "./IanFace";
 import { ModalShell, useReducedMotion } from "./uiMotion";
@@ -9,26 +9,96 @@ interface AgentInspectorModalProps {
   loading: boolean;
   agent: AgentDetailResponse | null;
   onClose: () => void;
+  onQuickAsk?: (prompt: string) => void;
 }
 
-type InspectorTab = "overview" | "tools" | "activity";
+const PERSONALITY_PROMPTS: Record<
+  Exclude<AgentId, "stt">,
+  { bio: string; prompts: string[] }
+> = {
+  orchestrator: {
+    bio: "Estoy al frente de la escena: entiendo lo que necesitas, coordino al equipo adecuado y te doy una respuesta clara sin rodeos.",
+    prompts: [
+      "¿Cómo llevo hoy la agenda y las notas?",
+      "Hazme un resumen rápido de cómo va mi mes",
+      "¿Qué sabes ya sobre mis preferencias?",
+    ],
+  },
+  calendar: {
+    bio: "Cuido tu tiempo y tus calendarios. Detecto solapamientos antes de agendar y te propongo siempre el hueco más cómodo.",
+    prompts: [
+      "¿Qué tengo hoy en el calendario?",
+      "Busca huecos libres esta semana",
+      "Organízame el día de mañana",
+    ],
+  },
+  librarian: {
+    bio: "Guardo tu memoria escrita en Obsidian ordenada, sin notas duplicadas y respaldada automáticamente con Git.",
+    prompts: [
+      "Resume mis notas más recientes",
+      "¿Qué proyectos tengo activos en Notas?",
+      "Anota una idea rápida en mi inbox",
+    ],
+  },
+  finance: {
+    bio: "Analizo tus movimientos de Google Sheets separando gasto real de inversión, siempre en modo lectura y comparado con tu media.",
+    prompts: [
+      "¿Cuánto llevo gastado este mes?",
+      "Compara mis categorías con la media histórica",
+      "¿Cómo va mi ritmo de ahorro?",
+    ],
+  },
+  engineer: {
+    bio: "Conozco la arquitectura del proyecto, los modelos de cada compañero y los últimos cambios del repositorio.",
+    prompts: [
+      "¿Qué últimos cambios se hicieron en la app?",
+      "Explícame cómo funciona el equipo por dentro",
+      "¿Qué modelos usa cada especialista?",
+    ],
+  },
+  graphics: {
+    bio: "Transformo tus cifras de gastos o agenda en rankings claros, curvas suaves y tablas interactivas tanto para la web como para Telegram.",
+    prompts: [
+      "Hazme una gráfica de gastos de este mes",
+      "Compara mis gastos frente a la media histórica",
+      "Muéstrame una tabla visual con mis categorías",
+    ],
+  },
+  memory: {
+    bio: "Escucho tus manías, tono favorito y correcciones para que todo el equipo se adapte a ti en próximas conversaciones.",
+    prompts: [
+      "¿Qué preferencias mías recuerdas?",
+      "Lista mis reglas activas actuales",
+      "Recuerda que prefiero respuestas directas",
+    ],
+  },
+};
 
 export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
   open,
   loading,
   agent,
   onClose,
+  onQuickAsk,
 }) => {
-  const [tab, setTab] = useState<InspectorTab>("overview");
+  const [techOpen, setTechOpen] = useState(false);
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    if (open) setTab("overview");
+    if (open) setTechOpen(false);
   }, [open, agent?.id]);
 
-  const roleKey = (agent?.id && agent.id in ROLE_PROFILES ? agent.id : "orchestrator") as Exclude<AgentId, "stt">;
+  const roleKey = (
+    agent?.id && agent.id in ROLE_PROFILES ? agent.id : "orchestrator"
+  ) as Exclude<AgentId, "stt">;
   const profile = ROLE_PROFILES[roleKey];
   const accent = agent?.color || profile.color;
+  const persona = PERSONALITY_PROMPTS[roleKey];
+
+  const handlePromptClick = (prompt: string) => {
+    onClose();
+    if (onQuickAsk) onQuickAsk(prompt);
+  };
 
   return (
     <ModalShell
@@ -36,22 +106,32 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
       onClose={onClose}
       labelledBy="inspector-agent-title"
       backdropClassName="bg-black/65 backdrop-blur-sm"
-      panelClassName="glass-dropdown w-full max-w-2xl max-h-[88vh] rounded-3xl overflow-hidden flex flex-col shadow-2xl border border-white/10"
+      panelClassName="glass-dropdown w-full max-w-lg max-h-[88vh] rounded-3xl overflow-hidden flex flex-col shadow-2xl border border-white/10"
     >
-      {/* Backstage Spotlight Header with Live Portrait */}
+      {/* Top close action over soft spotlight */}
       <div
-        className="relative px-6 pt-6 pb-5 border-b border-white/10 flex items-center justify-between gap-4 shrink-0 overflow-hidden"
+        className="relative px-6 pt-6 pb-5 text-center border-b border-white/10 shrink-0"
         style={{
-          background: `radial-gradient(65% 120% at 12% 15%, ${accent}24 0%, transparent 72%)`,
+          background: `radial-gradient(75% 110% at 50% 10%, ${accent}24 0%, transparent 72%)`,
         }}
       >
-        <div className="flex items-center gap-4 min-w-0">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Cerrar tarjeta de compañero"
+          className="pressable absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+        >
+          <X className="w-4 h-4" aria-hidden="true" />
+        </button>
+
+        {/* Living Animated Character Portrait */}
+        <div className="flex flex-col items-center">
           <div
-            className="w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full shrink-0 flex items-center justify-center agent-orb-surface"
+            className="w-24 h-24 rounded-full flex items-center justify-center agent-orb-surface mb-3.5"
             style={
               {
                 border: `1.5px solid ${accent}`,
-                boxShadow: `0 6px 26px ${accent}38, inset 0 0 18px ${accent}1a`,
+                boxShadow: `0 10px 34px ${accent}38, inset 0 0 22px ${accent}1f`,
                 "--agent-color": accent,
               } as React.CSSProperties
             }
@@ -59,252 +139,143 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
             <OrganicFaceSvg
               role={roleKey}
               state="idle"
-              sizeClass="w-14 h-10 sm:w-16 sm:h-11"
+              sizeClass="w-20 h-14"
               paused={!open}
               reducedMotion={reducedMotion}
             />
           </div>
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h2
-                id="inspector-agent-title"
-                className="font-display text-2xl font-medium tracking-tight text-slate-100"
-              >
-                {agent?.name || profile.name}
-              </h2>
-              <span className="text-xs uppercase tracking-[0.14em] font-medium" style={{ color: accent }}>
-                {agent?.profession || profile.profession}
+          <h2
+            id="inspector-agent-title"
+            className="font-display text-2xl font-medium tracking-tight text-slate-100"
+          >
+            {agent?.name || profile.name}
+          </h2>
+          <p className="text-[11px] uppercase tracking-[0.16em] font-medium mt-0.5" style={{ color: accent }}>
+            {agent?.profession || profile.profession}
+          </p>
+
+          <p className="text-xs text-slate-300 mt-3 leading-relaxed max-w-sm">
+            {persona.bio}
+          </p>
+
+          {agent && (
+            <div className="mt-3.5 inline-flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-400">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10">
+                <Mic className="w-3 h-3" style={{ color: accent }} aria-hidden="true" />
+                Voz {agent.voice.replace("es-ES-", "").replace("Neural", "")}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 font-mono text-[10.5px]">
+                {agent.model}
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-1 leading-relaxed max-w-md">
-              {agent?.description || "Cargando ficha del especialista…"}
-            </p>
-          </div>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar ficha de agente"
-          className="pressable p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 shrink-0 self-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-        >
-          <X className="w-4 h-4" aria-hidden="true" />
-        </button>
       </div>
 
-      {/* Continuous Hairline Telemetry Strip (no boxed widgets) */}
-      {agent && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/10 border-b border-white/10 bg-white/[0.015] shrink-0">
-          <div className="px-4 py-2.5 min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-slate-400">
-              <Cpu className="w-3 h-3 shrink-0" style={{ color: accent }} aria-hidden="true" />
-              <span>Modelo</span>
-            </div>
-            <p className="text-[11px] font-mono text-slate-100 mt-1 break-all leading-snug">
-              {agent.model}
-            </p>
-          </div>
-
-          <div className="px-4 py-2.5 min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-slate-400">
-              <Mic className="w-3 h-3 shrink-0" style={{ color: accent }} aria-hidden="true" />
-              <span>Voz es-ES</span>
-            </div>
-            <p className="text-xs font-mono text-slate-100 mt-1">
-              {agent.voice.replace("es-ES-", "").replace("Neural", "")}
-              <span className="text-slate-400 text-[11px]"> ({agent.rate})</span>
-            </p>
-          </div>
-
-          <div className="px-4 py-2.5 min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-slate-400">
-              <Zap className="w-3 h-3 shrink-0" style={{ color: accent }} aria-hidden="true" />
-              <span>Tokens In / Out</span>
-            </div>
-            <p className="text-xs font-mono-tabular text-slate-100 mt-1">
-              {agent.metrics.input_tokens.toLocaleString()} / {agent.metrics.output_tokens.toLocaleString()}
-            </p>
-          </div>
-
-          <div className="px-4 py-2.5 min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-slate-400">
-              <Layers className="w-3 h-3 shrink-0" style={{ color: accent }} aria-hidden="true" />
-              <span>Actividad</span>
-            </div>
-            <p className="text-xs font-mono-tabular text-emerald-300 mt-1">
-              {agent.metrics.runs_count} turnos · ${agent.metrics.estimated_cost_usd.toFixed(4)}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Segmented View Bar */}
-      {agent && (
-        <div className="px-6 py-2.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/[0.03] border border-white/10">
-            {(
-              [
-                ["overview", "Capacidades y Memoria"],
-                ["tools", `Herramientas (${agent.tools.length})`],
-                ["activity", `Historial (${agent.metrics.recent_runs.length})`],
-              ] as const
-            ).map(([id, label]) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTab(id)}
-                  className={`pressable px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-                    active ? "text-slate-100 bg-white/10" : "text-slate-400 hover:text-slate-200"
-                  }`}
-                  style={active ? { boxShadow: `inset 0 -1.5px 0 ${accent}` } : undefined}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Body */}
+      {/* Body: Human Prompts + Skills + Learned Memory */}
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
         {loading ? (
-          <div className="py-12 text-center text-sm text-slate-400">Cargando ficha de agente…</div>
-        ) : !agent ? (
-          <div className="py-12 text-center text-sm text-slate-400">No se pudo cargar la ficha técnica.</div>
+          <div className="py-8 text-center text-xs text-slate-400">Cargando ficha de {profile.name}…</div>
         ) : (
           <>
-            {tab === "overview" && (
-              <div className="space-y-6">
-                {/* Capabilities as sleek editorial index rows */}
-                <div>
-                  <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-3">
-                    <Sparkles className="w-3.5 h-3.5" style={{ color: accent }} aria-hidden="true" />
-                    <span>Capacidades del rol</span>
-                  </div>
-                  <div className="divide-y divide-white/8 border-y border-white/8">
-                    {agent.skills.map((skill, idx) => (
-                      <div key={skill} className="py-2.5 flex items-center gap-3 text-sm text-slate-200">
-                        <span className="text-[11px] font-mono-tabular text-slate-500 w-5">
-                          {String(idx + 1).padStart(2, "0")}
-                        </span>
-                        <span>{skill}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            {/* Interactive Prompt Starters */}
+            <div>
+              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2.5">
+                Pídele algo ahora
+              </p>
+              <div className="space-y-2">
+                {persona.prompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => handlePromptClick(prompt)}
+                    className="pressable w-full text-left px-3.5 py-2.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 flex items-center justify-between gap-3 group transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  >
+                    <span className="text-xs text-slate-100 leading-snug">{prompt}</span>
+                    <ArrowUpRight
+                      className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-100 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                      aria-hidden="true"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                {/* Quick model distribution if multi-model history exists */}
-                {agent.metrics.by_model.length > 0 && (
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2.5">
-                      Desglose por modelo usado
-                    </p>
-                    <div className="divide-y divide-white/8 border-y border-white/8">
-                      {agent.metrics.by_model.map((m) => (
-                        <div key={m.model_name} className="py-2 flex items-center justify-between gap-4 text-xs">
-                          <span className="font-mono text-slate-200">{m.model_name}</span>
-                          <span className="font-mono-tabular text-slate-400">
-                            {m.runs_count} runs · {(m.input_tokens + m.output_tokens).toLocaleString()} tok
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Learned preferences (Maia) */}
-                <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
-                      Reglas aprendidas (Maia)
-                    </p>
-                    <span className="text-[11px] font-mono-tabular text-slate-500">
-                      {agent.learned_preferences.length}
-                    </span>
-                  </div>
-                  {agent.learned_preferences.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-2">
-                      Aún no hay preferencias guardadas para este agente.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-white/8 border-y border-white/8">
-                      {agent.learned_preferences.map((p) => (
-                        <div key={p.id} className="py-2.5 text-xs space-y-0.5">
-                          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                            <span style={{ color: accent }}>{p.pref_key}</span>
-                            <span>{p.updated_at.slice(0, 10)}</span>
-                          </div>
-                          <p className="text-slate-200 leading-relaxed">{p.rule_text}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+            {/* Strengths cleanly summarized */}
+            {agent && agent.skills.length > 0 && (
+              <div>
+                <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2">
+                  <Sparkles className="w-3 h-3" style={{ color: accent }} aria-hidden="true" />
+                  <span>Especialidades</span>
                 </div>
+                <ul className="space-y-1.5 text-xs text-slate-300">
+                  {agent.skills.map((skill) => (
+                    <li key={skill} className="flex items-center gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: accent }}
+                      />
+                      <span>{skill}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
-            {tab === "tools" && (
+            {/* Personal Memory Rules (only if Maia stored any for this role) */}
+            {agent && agent.learned_preferences.length > 0 && (
               <div>
-                <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-3">
-                  <Wrench className="w-3.5 h-3.5" style={{ color: accent }} aria-hidden="true" />
-                  <span>Herramientas conectadas ({agent.tools.length})</span>
-                </div>
+                <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2">
+                  Lo que recuerda de ti
+                </p>
                 <div className="divide-y divide-white/8 border-y border-white/8">
-                  {agent.tools.map((t) => (
-                    <div key={t.name} className="py-3 flex flex-col sm:flex-row sm:items-baseline gap-1.5 sm:gap-4">
-                      <div className="flex items-center gap-2 sm:w-52 shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accent }} />
-                        <span className="font-mono text-xs font-medium text-slate-100">{t.name}</span>
-                      </div>
-                      <p className="text-xs text-slate-400 leading-relaxed flex-1">{t.description}</p>
+                  {agent.learned_preferences.map((p) => (
+                    <div key={p.id} className="py-2 text-xs text-slate-200 leading-relaxed">
+                      {p.rule_text}
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {tab === "activity" && (
-              <div className="space-y-5">
-                {agent.metrics.recent_runs.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-8 text-center">
-                    Este agente aún no tiene ejecuciones registradas en la sesión actual.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-white/8 border-y border-white/8">
-                    {agent.metrics.recent_runs.map((r, i) => (
-                      <div key={i} className="py-3 space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular">
-                          <span className="text-amber-300">{r.model_name}</span>
-                          <span className="text-slate-400">
-                            {r.input_tokens.toLocaleString()} in / {r.output_tokens.toLocaleString()} out ·{" "}
-                            {r.created_at.slice(0, 16).replace("T", " ")}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{r.summary}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+            {/* Quiet collapsible developer details */}
+            {agent && (
+              <div className="pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setTechOpen((v) => !v)}
+                  aria-expanded={techOpen}
+                  className="w-full flex items-center justify-between text-[11px] text-slate-500 hover:text-slate-300 py-1 focus-visible:outline-none"
+                >
+                  <span>Detalles técnicos y consumo ({agent.metrics.runs_count} turnos)</span>
+                  {techOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                </button>
 
-                {agent.metrics.recent_tools.length > 0 && (
-                  <div>
-                    <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2">
-                      Últimas llamadas a herramientas
-                    </p>
-                    <div className="divide-y divide-white/8 border-y border-white/8">
-                      {agent.metrics.recent_tools.slice(0, 6).map((tl, idx) => (
-                        <div key={idx} className="py-2 flex items-center justify-between gap-3 text-xs">
-                          <span className="font-mono text-slate-200">{tl.tool_name}</span>
-                          <span className="text-[11px] font-mono-tabular text-slate-400 truncate max-w-xs">
-                            {tl.status} · {tl.created_at.slice(11, 16)}
-                          </span>
-                        </div>
-                      ))}
+                {techOpen && (
+                  <div className="mt-3 space-y-3 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono-tabular">
+                      <span>Tokens In: {agent.metrics.input_tokens.toLocaleString()}</span>
+                      <span>Out: {agent.metrics.output_tokens.toLocaleString()}</span>
+                      <span>Coste est.: ${agent.metrics.estimated_cost_usd.toFixed(4)}</span>
                     </div>
+                    {agent.tools.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                          Herramientas ({agent.tools.length})
+                        </p>
+                        {agent.tools.map((t) => (
+                          <div key={t.name} className="font-mono text-[10.5px] text-slate-300 truncate">
+                            · {t.name}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

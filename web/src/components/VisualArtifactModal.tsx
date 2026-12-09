@@ -11,10 +11,31 @@ interface VisualArtifactModalProps {
 export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifact, onClose }) => {
   const [expanded, setExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<"interactive" | "svg">("interactive");
+  const [activeTheme, setActiveTheme] = useState<"dark" | "light">(() =>
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "light"
+      ? "light"
+      : "dark",
+  );
+
+  useEffect(() => {
+    const el = document.documentElement;
+    const sync = () => setActiveTheme(el.dataset.theme === "light" ? "light" : "dark");
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     setViewMode("interactive");
   }, [artifact?.artifact_id]);
+
+  const themedHtml = artifact?.html
+    ? artifact.html.replace(/<html\b([^>]*)>/i, (_m, attrs: string) => {
+        const cleaned = attrs.replace(/\s*data-theme=["'][^"']*["']/gi, "");
+        return `<html${cleaned} data-theme="${activeTheme}">`;
+      })
+    : "";
 
   const downloadArtifact = () => {
     if (!artifact) return;
@@ -116,7 +137,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
               <iframe
                 title={artifact.title}
                 sandbox="allow-scripts"
-                srcDoc={artifact.html}
+                srcDoc={themedHtml}
                 className="w-full h-full min-h-[420px] border-0"
               />
             ) : (
