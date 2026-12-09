@@ -508,6 +508,89 @@ class RepoEngineerService:
             self.db.update_feature_plan_status(plan_slug.strip(), "implemented", branch_name=branch)
         return {"status": "committed", "branch": branch, "commit": head_sha, "message": clean_msg}
 
+    def merge_feature_to_main(
+        self,
+        branch_name: str = "",
+        plan_slug: str = "",
+        push_to_remote: bool = True,
+        run_tests_first: bool = True,
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Merge a tested feature branch into `main` using `--no-ff` (returns pre-merge SHA for instant rollback)."""
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "message": "Necesitas confirmación explícita (`confirmed=true`) antes de mergear a `main`.",
+            }
+        if not (self.repo_path / ".git").exists():
+            return {"status": "error", "message": "No hay repositorio Git inicializado."}
+
+        source_branch = branch_name.strip() or self._current_git_branch()
+        if source_branch in _PROTECTED_BRANCHES:
+            return {
+                "status": "error",
+                "message": f"Rama origen inválida ('{source_branch}'). Indica o sitúate en una rama de feature antes de mergear.",
+            }
+
+        dirty = self._run_git("status", "--porcelain", "-uno").stdout.strip()
+        if dirty:
+            return {
+                "status": "error",
+                "message": "Hay cambios sin commitear en el árbol de trabajo. Ejecuta antes `commit_feature_branch`.",
+            }
+
+        if run_tests_first:
+            test_res = self.run_tests("")
+            if test_res.get("status") != "passed":
+                return {
+                    "status": "tests_failed",
+                    "message": "Merge abortado porque `pytest` falló en la rama de feature.",
+                    "tests": test_res,
+                }
+
+        main_exists = self._run_git("rev-parse", "--verify", "main").returncode == 0
+        target_main = "main" if main_exists else "master"
+
+        co_proc = self._run_git("checkout", target_main)
+        if co_proc.returncode != 0:
+            return {"status": "error", "message": co_proc.stderr.strip() or co_proc.stdout.strip()}
+
+        before_sha = self._run_git("rev-parse", "--short", "HEAD").stdout.strip()
+        merge_proc = self._run_git("merge", "--no-ff", source_branch, "-m", f"Merge branch '{source_branch}'")
+        if merge_proc.returncode != 0:
+            self._run_git("merge", "--abort")
+            self._run_git("checkout", source_branch)
+            return {
+                "status": "merge_conflict",
+                "message": merge_proc.stderr.strip() or merge_proc.stdout.strip(),
+            }
+
+        after_sha = self._run_git("rev-parse", "--short", "HEAD").stdout.strip()
+        pushed = False
+        push_note = ""
+        if push_to_remote:
+            has_origin = bool(self._run_git("remote", "get-url", "origin").stdout.strip())
+            if has_origin:
+                p_branch = self._run_git("push", "origin", source_branch)
+                p_main = self._run_git("push", "origin", target_main)
+                pushed = p_main.returncode == 0
+                if not pushed:
+                    push_note = (p_main.stderr or p_branch.stderr or "").strip()
+
+        if plan_slug.strip():
+            self.db.update_feature_plan_status(plan_slug.strip(), "implemented", branch_name=source_branch)
+
+        return {
+            "status": "merged",
+            "source_branch": source_branch,
+            "target_branch": target_main,
+            "rollback_before_commit": before_sha,
+            "merge_commit": after_sha,
+            "pushed_to_origin": pushed,
+            "push_note": push_note,
+            "note": f"Rollback disponible con: git reset --hard {before_sha}",
+        }
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose inspection, planning, and branch-isolated implementation tools."""
         return [
@@ -673,5 +756,23 @@ class RepoEngineerService:
                     "required": ["message"],
                 },
                 func=self.commit_feature_branch,
+            ),
+            ToolSpec(
+                name="merge_feature_to_main",
+                description=(
+                    "Mergea (`--no-ff`) una rama de feature ya commiteada hacia `main` tras pasar `pytest` "
+                    "y guarda el commit SHA previo para rollback. Requiere confirmed=true."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "branch_name": {"type": "string", "description": "Rama de feature a mergear (vacío = rama activa)."},
+                        "plan_slug": {"type": "string", "description": "Slug opcional del plan implementado."},
+                        "push_to_remote": {"type": "boolean", "description": "Si true (defecto), hace push a origin si existe."},
+                        "run_tests_first": {"type": "boolean", "description": "Si true (defecto), exige que pytest pase antes del merge."},
+                        "confirmed": {"type": "boolean", "description": "Solo true cuando el usuario pida mergear/confirmar."},
+                    },
+                },
+                func=self.merge_feature_to_main,
             ),
         ]

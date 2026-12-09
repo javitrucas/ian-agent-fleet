@@ -157,5 +157,19 @@ def test_engineer_proposes_plans_protects_main_and_edits_feature_branch(tmp_path
         committed = eng.commit_feature_branch("feat: improve greeting", plan_slug="saludo-ingles", confirmed=True)
         assert committed["status"] == "committed"
         assert eng.list_feature_plans(status="implemented")["count"] == 1
+
+        # Merge feature branch cleanly into main with rollback SHA recorded (without external tests/remote)
+        merged = eng.merge_feature_to_main(
+            branch_name="feat/saludo-ingles",
+            plan_slug="saludo-ingles",
+            push_to_remote=False,
+            run_tests_first=False,
+            confirmed=True,
+        )
+        assert merged["status"] == "merged"
+        assert merged["target_branch"] == "main"
+        assert merged["rollback_before_commit"]
+        assert merged["merge_commit"]
+        assert "hola mundo" in (repo / "src" / "hello.py").read_text(encoding="utf-8")
     finally:
         container.db.close()
