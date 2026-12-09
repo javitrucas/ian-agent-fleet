@@ -36,14 +36,16 @@ def build_graphics_agent(
             "   - MODO RECOMENDADO (datos estructurados, renderizado editorial Teatro):\n"
             "     · Elige el `chart_type` más legible para el tipo de dato:\n"
             "       * `horizontal_bar` (preferido para rankings o categorías de gasto/tiempo con >= 3 elementos).\n"
-            "       * `bar` (comparativa multi-serie, ej. Mes actual vs Histórico).\n"
+            "       * `bar` (comparativa multi-serie lado a lado, ej. Mes actual vs Histórico).\n"
+            "       * `stacked_bar` (composición apilada multi-serie por periodo o bloque, ej. Fijos + Variables por mes).\n"
             "       * `line` o `area` (evolución temporal diaria/mensual).\n"
             "       * `donut` (composición porcentual simple con <= 6 categorías).\n"
+            "       * `kpi_grid` (tarjetas ejecutivas de KPIs clave con 2 a 6 métricas principales).\n"
             "     · Pasa `labels` (ordenadas de mayor a menor en rankings), `series` (`[{name, values}]` con números reales) y `unit` (ej. `€`, `%`).\n"
             "     · Para tablas visuales (`kind='table'`), pasa `columns` y `rows`.\n"
             "   - MODO LIBRE (solo diagramas de flujo personalizados): pasa `interactive_html` y/o `static_svg` autocontenidos.\n"
             "2. Nunca inventes cifras: utiliza únicamente los datos que te pase el Orquestador o el contexto.\n"
-            "3. Además de crear el artefacto visual, devuelve un resumen conciso en Markdown (usando tabla GFM cuando ayude)."
+            "3. Además de crear el artefacto visual, devuelve un resumen humano, claro y breve con el hallazgo principal (y tabla Markdown si complementa bien)."
             f"{prefs_block}"
         )
 
@@ -74,7 +76,7 @@ def build_graphics_agent(
                     },
                     "chart_type": {
                         "type": "string",
-                        "enum": ["bar", "horizontal_bar", "line", "area", "donut"],
+                        "enum": ["bar", "horizontal_bar", "stacked_bar", "line", "area", "donut", "kpi_grid"],
                         "description": "Tipo de gráfica cuando pasas labels + series.",
                     },
                     "labels": {
