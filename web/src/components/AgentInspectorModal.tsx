@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowUpRight, ChevronDown, ChevronUp, Mic, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronUp, Mic, Sparkles, X } from "lucide-react";
 import type { AgentDetailResponse, AgentId } from "../types";
 import { OrganicFaceSvg, ROLE_PROFILES } from "./IanFace";
 import { ModalShell, useReducedMotion } from "./uiMotion";
@@ -10,6 +10,7 @@ interface AgentInspectorModalProps {
   agent: AgentDetailResponse | null;
   onClose: () => void;
   onQuickAsk?: (prompt: string) => void;
+  onSavePrompt?: (agentId: string, customInstructions: string) => Promise<void>;
 }
 
 const PERSONALITY_PROMPTS: Record<
@@ -80,13 +81,33 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
   agent,
   onClose,
   onQuickAsk,
+  onSavePrompt,
 }) => {
   const [techOpen, setTechOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState("");
+  const [savingPrompt, setSavingPrompt] = useState(false);
+  const [savedPromptOk, setSavedPromptOk] = useState(false);
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    if (open) setTechOpen(false);
-  }, [open, agent?.id]);
+    if (open) {
+      setTechOpen(false);
+      setSavedPromptOk(false);
+    }
+    setCustomDraft(agent?.custom_instructions || "");
+  }, [open, agent?.id, agent?.custom_instructions]);
+
+  const handleSaveCustomPrompt = async () => {
+    if (!agent || !onSavePrompt || savingPrompt) return;
+    setSavingPrompt(true);
+    try {
+      await onSavePrompt(agent.id, customDraft);
+      setSavedPromptOk(true);
+      window.setTimeout(() => setSavedPromptOk(false), 2000);
+    } finally {
+      setSavingPrompt(false);
+    }
+  };
 
   const roleKey = (
     agent?.id && agent.id in ROLE_PROFILES ? agent.id : "orchestrator"
@@ -249,7 +270,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                   aria-expanded={techOpen}
                   className="w-full flex items-center justify-between text-[11px] text-slate-500 hover:text-slate-300 py-1 focus-visible:outline-none"
                 >
-                  <span>Detalles técnicos y consumo ({agent.metrics.runs_count} turnos)</span>
+                  <span>Personalidad, prompt y consumo ({agent.metrics.runs_count} turnos)</span>
                   {techOpen ? (
                     <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
@@ -259,6 +280,45 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
                 {techOpen && (
                   <div className="mt-3 space-y-3 text-[11px] text-slate-400">
+                    {onSavePrompt && (
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="agent-custom-prompt"
+                          className="text-[10px] uppercase tracking-wider text-slate-400 block"
+                        >
+                          Personalidad e instrucciones extra (en vivo)
+                        </label>
+                        <textarea
+                          id="agent-custom-prompt"
+                          rows={3}
+                          value={customDraft}
+                          onChange={(e) => setCustomDraft(e.target.value)}
+                          placeholder={`Ej.: Háblame más cercano, prioriza notas en 04_Recursos...`}
+                          className="w-full rounded-xl bg-white/[0.04] border border-white/10 p-2.5 text-xs text-slate-100 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-slate-500">
+                            Se añade al prompt base al instante sin reiniciar Docker.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleSaveCustomPrompt}
+                            disabled={savingPrompt}
+                            className="pressable px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-[11px] inline-flex items-center gap-1"
+                          >
+                            {savedPromptOk ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-300" /> Guardado
+                              </>
+                            ) : savingPrompt ? (
+                              "Guardando…"
+                            ) : (
+                              "Guardar personalidad"
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono-tabular">
                       <span>Tokens In: {agent.metrics.input_tokens.toLocaleString()}</span>
                       <span>Out: {agent.metrics.output_tokens.toLocaleString()}</span>

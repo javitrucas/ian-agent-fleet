@@ -9,7 +9,7 @@ import threading
 import uuid
 from typing import Any, Callable
 
-from src.agents.base import SpecialistAgent, current_datetime_context
+from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
 from src.agents.memory_agent import should_observe_turn
 from src.config import Settings
 from src.core.database import Database
@@ -102,7 +102,7 @@ class OrchestratorService:
             if self.graphics_agent
             else ""
         )
-        return (
+        base_prompt = (
             "Eres **Ian**, el Orquestador de una flota personal de agentes.\n"
             f"{current_datetime_context(self.settings.timezone)}\n\n"
             "Tienes subagentes especializados:\n"
@@ -120,6 +120,7 @@ class OrchestratorService:
             "- Responde siempre en español, de forma útil, directa y sin inventar datos."
             f"{prefs_block}"
         )
+        return apply_runtime_personality(self.db, "orchestrator", base_prompt)
 
     def _build_delegation_tools(
         self,

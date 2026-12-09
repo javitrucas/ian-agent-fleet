@@ -64,6 +64,8 @@ export interface AgentDetailResponse {
   description: string;
   skills: string[];
   tools: Array<{ name: string; description: string }>;
+  custom_instructions?: string;
+  system_prompt_preview?: string;
   learned_preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
   metrics: {
     runs_count: number;
