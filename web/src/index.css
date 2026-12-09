@@ -74,11 +74,11 @@
     --border-strong: rgba(28, 25, 23, 0.22);
     --artifact-canvas: #faf7f0;
 
-    --orb-bg: rgba(20, 18, 25, 0.92);
+    --orb-bg: #fcf9f2;
     --halo-edge: rgba(247, 244, 238, 0);
-    --stage-spot: rgba(217, 119, 6, 0.12);
+    --stage-spot: rgba(217, 119, 6, 0.14);
     --stage-spot-edge: rgba(194, 65, 12, 0.04);
-    --stage-arc: rgba(28, 25, 23, 0.09);
+    --stage-arc: rgba(28, 25, 23, 0.12);
     --accent-amber: #c27422;
     --accent-terracotta: #c25338;
 
@@ -120,6 +120,36 @@
 .stage-spotlight {
   background:
     radial-gradient(640px 520px at 50% 44%, var(--stage-spot) 0%, var(--stage-spot-edge) 46%, transparent 74%);
+}
+
+/* Porcelain/alabaster spheres in light mode vs dark velvet orbs in dark mode */
+.agent-orb-surface {
+  background: radial-gradient(
+    circle at 40% 34%,
+    color-mix(in srgb, var(--agent-color, #e89b48) 18%, transparent) 0%,
+    var(--orb-bg) 74%
+  );
+}
+
+[data-theme="light"] .agent-orb-surface {
+  background: radial-gradient(
+    circle at 34% 26%,
+    #ffffff 0%,
+    #fcf8ef 58%,
+    color-mix(in srgb, var(--agent-color, #c27422) 22%, #efe7d8) 100%
+  );
+  box-shadow:
+    0 14px 34px rgba(38, 28, 18, 0.09),
+    0 4px 14px color-mix(in srgb, var(--agent-color, #c27422) 20%, transparent),
+    inset 0 -8px 18px color-mix(in srgb, var(--agent-color, #c27422) 11%, transparent) !important;
+}
+
+.agent-face-shape {
+  fill: var(--face-dark, #f6f1e7);
+}
+
+[data-theme="light"] .agent-face-shape {
+  fill: var(--face-light, #1e1915);
 }
 
 .glass-drawer {
