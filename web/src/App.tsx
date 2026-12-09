@@ -724,7 +724,7 @@ export function App() {
               { id: `tool-${Date.now()}`, label: toolText, agent: payload.agent, status: "active" },
             ]);
           } else if (payload.type === "tts_start") {
-            setActiveToolLabel("Sintetizando respuesta de voz…");
+            setActiveToolLabel("Sintetizando audio…");
           } else if (payload.type === "reply") {
             setActiveToolLabel(null);
             setProcessSteps([]);
@@ -735,11 +735,12 @@ export function App() {
               : [];
             const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
             const primaryAgent = payload.primary_agent || "orchestrator";
+            const msgId = `tmp-a-${Date.now()}`;
 
             setMessages((prev) => [
               ...prev,
               {
-                id: `tmp-a-${Date.now()}`,
+                id: msgId,
                 role: "assistant",
                 content: payload.reply,
                 created_at: new Date().toISOString(),
@@ -756,8 +757,28 @@ export function App() {
               setActiveVisual(artifacts[0]);
             }
 
-            playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
+            if (payload.audio_b64 || !payload.tts_pending) {
+              playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
+            }
             refreshOpenDrawer();
+          } else if (payload.type === "reply_audio") {
+            setActiveToolLabel(null);
+            const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
+            let latestReply = "";
+            setMessages((prev) => {
+              const copy = [...prev];
+              for (let i = copy.length - 1; i >= 0; i--) {
+                if (copy[i].role === "assistant") {
+                  latestReply = copy[i].content;
+                  copy[i] = { ...copy[i], audio_b64: payload.audio_b64, audio_mime: payload.audio_mime };
+                  break;
+                }
+              }
+              return copy;
+            });
+            if (payload.audio_b64 && payload.audio_mime) {
+              playReplyVoice(latestReply, payload.audio_b64, payload.audio_mime, usedAgents);
+            }
           } else if (payload.type === "error") {
             throw new Error(payload.message || "Error interno procesando la petición.");
           }

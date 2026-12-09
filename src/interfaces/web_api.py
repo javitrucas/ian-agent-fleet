@@ -203,19 +203,9 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 runtime_cfg = await asyncio.to_thread(_effective_runtime_settings, container)
                 reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
                 speak_now = _should_speak(runtime_cfg["voice_reply_policy"], False, req.speak)
+                tts_pending = bool(speak_now and result.reply)
 
-                audio_b64 = None
-                audio_mime = None
-                if speak_now and result.reply:
-                    try:
-                        _emit({"type": "tts_start", "agent": reply_agent})
-                        tts_res = await container.tts_provider.synthesize_async(result.reply, agent_name=reply_agent)
-                        if tts_res.audio_bytes:
-                            audio_b64 = base64.b64encode(tts_res.audio_bytes).decode("ascii")
-                            audio_mime = tts_res.mime_type
-                    except Exception:
-                        logger.exception("Error sintetizando TTS para /api/chat")
-
+                # Emit text & visual artifacts IMMEDIATELY without blocking on TTS network latency
                 _emit(
                     {
                         "type": "reply",
@@ -235,10 +225,28 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                             for c in result.pending_confirmations
                         ],
                         "visual_artifacts": _serialize_artifacts(result.visual_artifacts),
-                        "audio_b64": audio_b64,
-                        "audio_mime": audio_mime,
+                        "audio_b64": None,
+                        "audio_mime": None,
+                        "tts_pending": tts_pending,
                     }
                 )
+
+                if tts_pending:
+                    try:
+                        _emit({"type": "tts_start", "agent": reply_agent})
+                        tts_res = await container.tts_provider.synthesize_async(result.reply, agent_name=reply_agent)
+                        if tts_res.audio_bytes:
+                            _emit(
+                                {
+                                    "type": "reply_audio",
+                                    "primary_agent": reply_agent,
+                                    "agents_used": result.agents_used,
+                                    "audio_b64": base64.b64encode(tts_res.audio_bytes).decode("ascii"),
+                                    "audio_mime": tts_res.mime_type,
+                                }
+                            )
+                    except Exception:
+                        logger.exception("Error sintetizando TTS para /api/chat")
             except Exception as exc:
                 logger.exception("Error en /api/chat SSE")
                 _emit({"type": "error", "message": str(exc)})

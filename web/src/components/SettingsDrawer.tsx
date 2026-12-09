@@ -205,13 +205,43 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
 
         {/* Models per agent */}
         <div className="glass-pill rounded-2xl p-4 space-y-3">
-          <div className="space-y-0.5">
+          <div className="space-y-1.5">
             <span className="text-xs uppercase tracking-wider text-slate-400 block">
               Modelos por Agente (Gemini bajo coste / Antigravity SDK)
             </span>
             <p className="text-[11px] text-slate-400">
-              Elige para cada agente modelos económicos de Gemini o <code className="text-cyan-300">gemini-4-hydrogen</code> vía Antigravity SDK.
+              <code className="text-emerald-300">gemini-3.1-flash-lite</code> responde en ~1-4s; <code className="text-amber-300">gemini-4-hydrogen</code> tarda ~12s/paso.
             </p>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const fastMap: Record<string, string> = {};
+                  for (const id of Object.keys(ROLE_PROFILES)) {
+                    fastMap[id] = "gemini-3.1-flash-lite";
+                  }
+                  setAgentModels(fastMap);
+                  setEngineerSdkModel("gemini-4-hydrogen");
+                }}
+                className="pressable py-1.5 px-2.5 rounded-xl border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] text-emerald-200 font-medium text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+              >
+                ⚡ Ultra rápido (Flash-Lite)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const proMap: Record<string, string> = {};
+                  for (const id of Object.keys(ROLE_PROFILES)) {
+                    proMap[id] = id === "orchestrator" || id === "engineer" ? "gemini-4-hydrogen" : "gemini-3.1-flash-lite";
+                  }
+                  setAgentModels(proMap);
+                  setEngineerSdkModel("gemini-4-hydrogen");
+                }}
+                className="pressable py-1.5 px-2.5 rounded-xl border border-violet-400/35 bg-violet-500/10 hover:bg-violet-500/20 text-[11px] text-violet-200 font-medium text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70"
+              >
+                🧠 Hydrogen en Ian + Valencia
+              </button>
+            </div>
           </div>
           <div className="space-y-2.5">
             {Object.values(ROLE_PROFILES).map((prof) => {

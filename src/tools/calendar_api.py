@@ -5,7 +5,10 @@ from __future__ import annotations
 import contextvars
 import json
 import re
+import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -108,15 +111,27 @@ class CalendarService:
         self.calendars = _parse_calendars(calendar_id, extra_calendars)
         self.timezone_name = timezone_name
         self._service: Any = None
+        self._thread_local = threading.local()
+        self._cache_lock = threading.Lock()
+        self._list_cache: dict[tuple[str, str, int, str], tuple[float, dict[str, Any]]] = {}
+        self._cache_ttl_sec: float = 15.0
 
         if self.use_mock:
             self._ensure_mock_seed()
 
+    def _invalidate_cache(self) -> None:
+        with self._cache_lock:
+            self._list_cache.clear()
+
     def _get_api_service(self) -> Any:
-        if self._service is None:
+        if self._service is not None:
+            return self._service
+        svc = getattr(self._thread_local, "service", None)
+        if svc is None:
             creds = load_google_credentials(self.credentials_path, self.token_path, CALENDAR_SCOPES)
-            self._service = build("calendar", "v3", credentials=creds, cache_discovery=False)
-        return self._service
+            svc = build("calendar", "v3", credentials=creds, cache_discovery=False)
+            self._thread_local.service = svc
+        return svc
 
     def _resolve_target_calendar(self, calendar_name_or_id: str = "") -> dict[str, str]:
         q = calendar_name_or_id.strip().lower()
@@ -238,7 +253,18 @@ class CalendarService:
                 "events": filtered[:max_results],
             }
 
-        service = self._get_api_service()
+        cache_key = (
+            window_start.isoformat(),
+            window_end.isoformat(),
+            int(max_results),
+            calendar_id.strip(),
+        )
+        now_mono = time.monotonic()
+        with self._cache_lock:
+            cached = self._list_cache.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) < self._cache_ttl_sec:
+                return dict(cached[1])
+
         merged: list[dict[str, Any]] = []
         warnings: list[str] = []
         target_cals = (
@@ -247,8 +273,9 @@ class CalendarService:
             else self.calendars
         ) or self.calendars
 
-        for cal in target_cals:
+        def _fetch_cal(cal: dict[str, str]) -> tuple[list[dict[str, Any]], str | None]:
             try:
+                service = self._get_api_service()
                 resp = (
                     service.events()
                     .list(
@@ -261,15 +288,25 @@ class CalendarService:
                     )
                     .execute()
                 )
-                merged.extend(self._normalize_google_event(i, cal) for i in resp.get("items", []))
+                return [self._normalize_google_event(i, cal) for i in resp.get("items", [])], None
             except HttpError as exc:
                 if exc.resp.status in {403, 404}:
-                    warnings.append(
+                    return [], (
                         f"Sin acceso a '{cal['name']}' ({cal['id']}): HTTP {exc.resp.status}. "
                         "Comparte el calendario con el client_email de la Service Account."
                     )
-                else:
-                    raise
+                raise
+
+        if len(target_cals) > 1:
+            with ThreadPoolExecutor(max_workers=min(4, len(target_cals))) as pool:
+                cal_results = list(pool.map(_fetch_cal, target_cals))
+        else:
+            cal_results = [_fetch_cal(target_cals[0])]
+
+        for evs, warn in cal_results:
+            merged.extend(evs)
+            if warn:
+                warnings.append(warn)
 
         merged.sort(key=lambda e: e["start"])
         result: dict[str, Any] = {
@@ -281,6 +318,8 @@ class CalendarService:
         }
         if warnings:
             result["warnings"] = warnings
+        with self._cache_lock:
+            self._list_cache[cache_key] = (time.monotonic(), dict(result))
         return result
 
     def check_availability(self, start_iso: str, end_iso: str, ignore_event_id: str = "") -> dict[str, Any]:
@@ -561,6 +600,7 @@ class CalendarService:
             "end": _build_google_time(end_iso, self.timezone_name, is_patch=False),
         }
         created = service.events().insert(calendarId=target_cal["id"], body=body).execute()
+        self._invalidate_cache()
         return {
             "status": "created",
             "mode": "google_calendar",
@@ -701,6 +741,7 @@ class CalendarService:
             "end": _build_google_time(proposed["end_iso"], self.timezone_name, is_patch=True),
         }
         updated = service.events().patch(calendarId=active_cal["id"], eventId=event_id, body=body).execute()
+        self._invalidate_cache()
         return {
             "status": "updated",
             "mode": "google_calendar",
@@ -743,6 +784,7 @@ class CalendarService:
 
         service = self._get_api_service()
         service.events().delete(calendarId=cal["id"], eventId=event_id).execute()
+        self._invalidate_cache()
         return {"status": "deleted", "mode": "google_calendar", "deleted_event": existing}
 
     def execute_pending_confirmation(

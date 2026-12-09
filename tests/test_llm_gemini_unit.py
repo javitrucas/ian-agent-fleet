@@ -107,7 +107,7 @@ def test_google_genai_client_retries_and_falls_back_on_503(monkeypatch) -> None:
         messages=[client.make_user_message("hola")],
     )
     assert res.text == "OK fallback"
-    assert calls == ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    assert calls == ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
 
 
 def test_google_genai_client_transcribes_audio(monkeypatch) -> None:
@@ -124,3 +124,17 @@ def test_google_genai_client_transcribes_audio(monkeypatch) -> None:
     transcript = client.transcribe_audio(audio_bytes=b"OggS\x00\x02", mime_type="audio/ogg")
     assert transcript == "Resume mis gastos de diciembre"
     assert captured["model"] == "gemini-3.1-flash-lite"
+
+
+def test_json_schema_strips_empty_enum_values() -> None:
+    from src.core.llm_gemini import _json_schema_to_genai
+
+    schema = _json_schema_to_genai(
+        {
+            "type": "object",
+            "properties": {
+                "scope": {"type": "string", "enum": ["", "global", "calendar"]},
+            },
+        }
+    )
+    assert schema.properties["scope"].enum == ["global", "calendar"]
