@@ -20,12 +20,13 @@ RUN apt-get update \
 RUN git config --global user.name "Agente Obsidian" \
     && git config --global user.email "agente@local.demo" \
     && git config --global init.defaultBranch main \
-    && git config --global --add safe.directory /app/vault_demo
+    && git config --global --add safe.directory /app/vault_demo \
+    && git config --global --add safe.directory /app/repo
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
 
 COPY src/ ./src/
 COPY tests/ ./tests/
