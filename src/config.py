@@ -80,6 +80,8 @@ class Settings:
     web_host: str = "0.0.0.0"
     web_port: int = 8000
     engineer_model: str = ""
+    engineer_api_key: str = ""
+    engineer_use_vertex: bool = False
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -136,6 +138,8 @@ class Settings:
             web_host=os.getenv("WEB_HOST", "0.0.0.0").strip() or "0.0.0.0",
             web_port=_as_int(os.getenv("WEB_PORT"), 8000),
             engineer_model=os.getenv("ENGINEER_MODEL", "").strip(),
+            engineer_api_key=os.getenv("ENGINEER_API_KEY", "").strip(),
+            engineer_use_vertex=_as_bool(os.getenv("ENGINEER_USE_VERTEX"), False),
         )
 
     def validate_for_runtime(self) -> None:

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import importlib.util
 import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -263,34 +266,39 @@ class RepoEngineerService:
         return out
 
     def list_available_models(self) -> dict[str, Any]:
-        """Report Gemini API models usable inside the bot vs host Antigravity/T3 models like Hydrogen High."""
+        """Report Gemini API models, Antigravity SDK availability, and configured engineer key."""
         api_models = list(AVAILABLE_GEMINI_MODELS)
-        if not self.settings.use_mock_llm and self.settings.gemini_api_key:
+        effective_key = self.settings.engineer_api_key or self.settings.gemini_api_key
+        if not self.settings.use_mock_llm and effective_key:
             try:
                 from google import genai
 
-                client = genai.Client(api_key=self.settings.gemini_api_key)
+                client = genai.Client(api_key=effective_key)
                 discovered = []
                 for m in client.models.list():
                     name = getattr(m, "name", "")
                     if "gemini" in name.lower():
                         clean_name = name.removeprefix("models/")
-                        if any(k in clean_name for k in ("2.5", "3.1", "flash", "pro")):
+                        if any(k in clean_name for k in ("2.5", "3.1", "4", "flash", "pro", "hydrogen")):
                             discovered.append(clean_name)
                 if discovered:
                     api_models = [{"id": m, "label": m} for m in discovered[:16]]
             except Exception as exc:
                 api_models.append({"id": "live_check_warning", "label": f"No se pudo consultar API en vivo: {exc}"})
 
+        sdk_installed = importlib.util.find_spec("google.antigravity") is not None
         return {
             "runtime_llm_mode": "mock" if self.settings.use_mock_llm else "google_genai_api",
             "active_engineer_model": self.settings.engineer_model or self.settings.specialist_model,
+            "engineer_api_key_configured": bool(self.settings.engineer_api_key),
+            "engineer_use_vertex": self.settings.engineer_use_vertex,
+            "antigravity_sdk_installed": sdk_installed,
+            "antigravity_sdk_default_model": "gemini-4-hydrogen",
             "gemini_api_models": api_models,
             "antigravity_host_note": (
-                "Hydrogen High (gemini-4-hydrogen) pertenece al entorno Antigravity / T3 Code del host "
-                "y no forma parte de la API pública de GEMINI_API_KEY dentro del contenedor Docker. "
-                "Dentro del bot puedes asignar a Valencia `gemini-2.5-pro` (máxima capacidad de diseño/código) "
-                "o `gemini-2.5-flash` desde .env (ENGINEER_MODEL) o en Configuración Web."
+                "Valencia incluye integración directa con el SDK `google-antigravity` (`run_antigravity_task`), "
+                "usando `ENGINEER_API_KEY` (si la configuras aparte en .env) o `GEMINI_API_KEY`, y compatible con "
+                "`ENGINEER_USE_VERTEX=true` + modelos de Antigravity como `gemini-4-hydrogen` (Hydrogen High) o `gemini-2.5-pro`."
             ),
         }
 
@@ -591,6 +599,147 @@ class RepoEngineerService:
             "note": f"Rollback disponible con: git reset --hard {before_sha}",
         }
 
+    def _run_antigravity_coro_sync(self, coro_fn: Any) -> dict[str, Any]:
+        """Execute an async Antigravity SDK coroutine cleanly from sync tool context."""
+        try:
+            asyncio.get_running_loop()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                return pool.submit(lambda: asyncio.run(coro_fn())).result(timeout=180)
+        except RuntimeError:
+            return asyncio.run(coro_fn())
+
+    def _execute_antigravity_sdk(
+        self,
+        *,
+        task: str,
+        model: str,
+        api_key: str,
+        use_vertex: bool,
+        allow_edits: bool,
+    ) -> dict[str, Any]:
+        """Spawn a scoped local Google Antigravity SDK Agent session inside `self.repo_path`."""
+        from google.antigravity import Agent, BuiltinTools, CapabilitiesConfig, LocalAgentConfig
+        from google.antigravity.hooks import policy
+
+        async def _run() -> dict[str, Any]:
+            if allow_edits:
+                caps = CapabilitiesConfig(disabled_tools=[BuiltinTools.GENERATE_IMAGE])
+                policies = [policy.allow_all()]
+            else:
+                caps = CapabilitiesConfig(
+                    disabled_tools=[
+                        BuiltinTools.CREATE_FILE,
+                        BuiltinTools.EDIT_FILE,
+                        BuiltinTools.RUN_COMMAND,
+                        BuiltinTools.GENERATE_IMAGE,
+                    ]
+                )
+                policies = [policy.confirm_run_command()]
+
+            sys_instructions = (
+                "Eres un subagente de ingeniería de Antigravity trabajando dentro del repositorio asignado.\n"
+                "REGLAS DE SEGURIDAD INQUEBRANTABLES:\n"
+                "- NUNCA leas, muestres ni modifiques archivos `.env`, `credentials/`, `data/`, `*.db`, `*.key`, `*.pem`.\n"
+                "- Trabaja únicamente dentro del workspace autorizado y responde en español con precisión técnica."
+            )
+
+            cfg_kwargs: dict[str, Any] = {
+                "system_instructions": sys_instructions,
+                "workspaces": [str(self.repo_path)],
+                "capabilities": caps,
+                "policies": policies,
+                "api_key": api_key,
+            }
+            if use_vertex:
+                cfg_kwargs["vertex"] = True
+            if model.strip():
+                cfg_kwargs["model"] = model.strip()
+
+            config = LocalAgentConfig(**cfg_kwargs)
+            text_parts: list[str] = []
+            async with Agent(config) as agent:
+                response = await agent.chat(task)
+                async for delta in response:
+                    text_parts.append(str(delta))
+
+            return {
+                "status": "ok",
+                "model": model or "gemini-4-hydrogen",
+                "mode": "implement_on_branch" if allow_edits else "read_only",
+                "reply": "".join(text_parts).strip() or "(Sin salida textual de Antigravity SDK)",
+            }
+
+        return self._run_antigravity_coro_sync(_run)
+
+    def run_antigravity_task(
+        self,
+        task: str,
+        mode: str = "read_only",
+        model: str = "",
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Delegate deep code analysis, refactoring, or branch-isolated implementation to Google Antigravity SDK."""
+        clean_task = (task or "").strip()
+        if not clean_task:
+            return {"status": "error", "message": "La tarea para Antigravity SDK no puede estar vacía."}
+
+        clean_mode = (mode or "read_only").strip().lower()
+        if clean_mode not in {"read_only", "implement_on_branch"}:
+            return {"status": "error", "message": "mode debe ser 'read_only' o 'implement_on_branch'."}
+
+        allow_edits = clean_mode == "implement_on_branch"
+        if allow_edits:
+            if not confirmed:
+                return {
+                    "status": "confirmation_required",
+                    "message": "Necesitas confirmación explícita (`confirmed=true`) para que Antigravity SDK edite código.",
+                }
+            if (self.repo_path / ".git").exists():
+                branch = self._current_git_branch()
+                if branch in _PROTECTED_BRANCHES:
+                    return {
+                        "status": "error",
+                        "message": f"Implementación bloqueada en rama protegida '{branch}'. Crea primero una rama con `create_feature_branch`.",
+                    }
+
+        effective_model = model.strip() or self.settings.engineer_model or "gemini-2.5-pro"
+        effective_key = self.settings.engineer_api_key or self.settings.gemini_api_key
+
+        if self.settings.use_mock_llm:
+            return {
+                "status": "ok",
+                "mode": clean_mode,
+                "model": effective_model,
+                "reply": f"[Mock Antigravity SDK · {clean_mode}] Tarea procesada sobre {self.repo_path.name}: {clean_task[:140]}",
+            }
+
+        if not effective_key:
+            return {
+                "status": "error",
+                "message": "Falta ENGINEER_API_KEY o GEMINI_API_KEY en .env para invocar google-antigravity SDK.",
+            }
+
+        if importlib.util.find_spec("google.antigravity") is None:
+            return {
+                "status": "error",
+                "message": "El paquete `google-antigravity` no está instalado en el entorno actual.",
+            }
+
+        try:
+            return self._execute_antigravity_sdk(
+                task=clean_task,
+                model=effective_model,
+                api_key=effective_key,
+                use_vertex=self.settings.engineer_use_vertex,
+                allow_edits=allow_edits,
+            )
+        except Exception as exc:
+            return {
+                "status": "error",
+                "model": effective_model,
+                "message": f"Error ejecutando Antigravity SDK: {exc}",
+            }
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose inspection, planning, and branch-isolated implementation tools."""
         return [
@@ -774,5 +923,27 @@ class RepoEngineerService:
                     },
                 },
                 func=self.merge_feature_to_main,
+            ),
+            ToolSpec(
+                name="run_antigravity_task",
+                description=(
+                    "Delega análisis complejos, refactors o programación multi-archivo al SDK oficial de Antigravity "
+                    "(`google-antigravity`). Usa mode='read_only' para analizar o 'implement_on_branch' (con confirmed=true en rama no-main) para programar."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task": {"type": "string", "description": "Instrucción técnica completa para el agente Antigravity."},
+                        "mode": {
+                            "type": "string",
+                            "enum": ["read_only", "implement_on_branch"],
+                            "description": "read_only para auditar/planificar; implement_on_branch para editar en una rama ya creada.",
+                        },
+                        "model": {"type": "string", "description": "Modelo opcional (ej: 'gemini-4-hydrogen', 'gemini-2.5-pro', 'gemini-2.5-flash')."},
+                        "confirmed": {"type": "boolean", "description": "Obligatorio true cuando mode='implement_on_branch'."},
+                    },
+                    "required": ["task"],
+                },
+                func=self.run_antigravity_task,
             ),
         ]
