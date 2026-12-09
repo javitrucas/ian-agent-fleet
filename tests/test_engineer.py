@@ -173,3 +173,70 @@ def test_engineer_proposes_plans_protects_main_and_edits_feature_branch(tmp_path
         assert "hola mundo" in (repo / "src" / "hello.py").read_text(encoding="utf-8")
     finally:
         container.db.close()
+
+
+def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Path) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-b", "main"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@local"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "add", "src/mod.py"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+
+    settings = _make_settings(tmp_path, repo)
+    # Simulate non-mock runtime with engineer_api_key configured
+    real_settings = Settings(
+        **{
+            **settings.__dict__,
+            "use_mock_llm": False,
+            "gemini_api_key": "fake-main-key",
+            "engineer_api_key": "fake-eng-key",
+            "engineer_model": "gemini-4-hydrogen",
+        }
+    )
+    container = build_app_container(real_settings)
+    try:
+        eng = container.engineer_service
+        info = eng.list_available_models()
+        assert info["engineer_api_key_configured"] is True
+        assert info["antigravity_sdk_installed"] is True
+
+        # Editing requires confirmation
+        need_conf = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=False)
+        assert need_conf["status"] == "confirmation_required"
+
+        # Editing on protected `main` is blocked
+        blocked_main = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=True)
+        assert blocked_main["status"] == "error"
+
+        captured: list[dict] = []
+
+        def _fake_sdk(**kwargs):
+            captured.append(kwargs)
+            return {
+                "status": "ok",
+                "model": kwargs["model"],
+                "mode": "implement_on_branch" if kwargs["allow_edits"] else "read_only",
+                "reply": "Refactor completado vía Antigravity SDK.",
+            }
+
+        monkeypatch.setattr(eng, "_execute_antigravity_sdk", _fake_sdk)
+
+        # Read-only analysis succeeds even on main
+        ro = eng.run_antigravity_task("Analiza mod.py", mode="read_only")
+        assert ro["status"] == "ok"
+        assert captured[-1]["allow_edits"] is False
+        assert captured[-1]["api_key"] == "fake-eng-key"
+        assert captured[-1]["model"] == "gemini-4-hydrogen"
+
+        # Implement succeeds once on a feature branch with confirmed=True
+        eng.create_feature_branch("feat/agy-refactor", confirmed=True)
+        impl = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=True)
+        assert impl["status"] == "ok"
+        assert captured[-1]["allow_edits"] is True
+    finally:
+        container.db.close()

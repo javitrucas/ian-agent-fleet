@@ -96,8 +96,8 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         skills=(
             "Inspección y explicación del repositorio",
             "Propuesta y planificación de features en Obsidian",
-            "Implementación en rama Git + tests pytest",
-            "Protección de main y secretos",
+            "SDK Antigravity + edición en rama aislada y pytest",
+            "Merge seguro a main con SHA de rollback",
         ),
     ),
     "graphics": AgentProfile(
