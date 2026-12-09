@@ -14,6 +14,7 @@ from typing import Any, Callable
 from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
 from src.agents.memory_agent import should_observe_turn
 from src.config import Settings
+from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.interfaces import (
@@ -378,7 +379,9 @@ class OrchestratorService:
         try:
             used_antigravity_ok = False
             active_orch_model = self.orchestrator_model
-            if not self.settings.use_mock_llm and is_antigravity_model(active_orch_model):
+            if not self.settings.use_mock_llm and (
+                is_agy_cli_model(active_orch_model) or is_antigravity_model(active_orch_model)
+            ):
                 hist_lines = [
                     f"{'Usuario' if m['role'] == 'user' else 'Ian'}: {m['content']}"
                     for m in history[:-1]
@@ -389,35 +392,59 @@ class OrchestratorService:
                     else cleaned_text
                 )
                 try:
-                    sdk_res = run_agent_via_antigravity_sdk(
-                        agent_name="orchestrator",
-                        model_name=active_orch_model,
-                        api_key=self.settings.gemini_api_key,
-                        use_vertex=False,
-                        workspace_path=self.settings.vault_path,
-                        system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
-                        prompt_text=prompt_text,
-                        tools=delegation_tools,
-                        session_id=session_id,
-                        turn_id=turn_id,
-                        db=self.db,
-                        on_event=on_event,
-                    )
+                    if is_agy_cli_model(active_orch_model):
+                        sdk_res = run_agent_via_agy_bridge(
+                            bridge_url=self.settings.agy_bridge_url,
+                            bridge_token=self.settings.agy_bridge_token,
+                            agent_name="orchestrator",
+                            model_name=active_orch_model,
+                            system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                            prompt_text=prompt_text,
+                            tools=delegation_tools,
+                            session_id=session_id,
+                            turn_id=turn_id,
+                            db=self.db,
+                            max_iterations=self.settings.max_tool_iterations,
+                            effort="low",
+                            on_event=on_event,
+                        )
+                    else:
+                        sdk_res = run_agent_via_antigravity_sdk(
+                            agent_name="orchestrator",
+                            model_name=active_orch_model,
+                            api_key=self.settings.gemini_api_key,
+                            use_vertex=False,
+                            workspace_path=self.settings.vault_path,
+                            system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                            prompt_text=prompt_text,
+                            tools=delegation_tools,
+                            session_id=session_id,
+                            turn_id=turn_id,
+                            db=self.db,
+                            on_event=on_event,
+                        )
                     orch_in += sdk_res["input_tokens"]
                     orch_out += sdk_res["output_tokens"]
                     final_reply = sdk_res["reply"]
                     used_antigravity_ok = True
                 except Exception as exc:
                     err_low = str(exc).lower()
-                    if "429" in err_low or "resource_exhausted" in err_low or "quota" in err_low:
+                    if (
+                        is_agy_cli_model(active_orch_model)
+                        or "429" in err_low
+                        or "resource_exhausted" in err_low
+                        or "quota" in err_low
+                    ):
                         fallback_m = (
                             self.settings.gemini_model
                             if not is_antigravity_model(self.settings.gemini_model)
+                            and not is_agy_cli_model(self.settings.gemini_model)
                             else "gemini-3.1-flash-lite"
                         ) or "gemini-3.1-flash-lite"
                         logger.warning(
-                            "Antigravity SDK (%s) sin cuota (429); cambiando automáticamente a %s para responder al instante.",
+                            "Orquestador (%s) no disponible (%s); cambiando automáticamente a %s.",
                             active_orch_model,
+                            exc,
                             fallback_m,
                         )
                         active_orch_model = fallback_m

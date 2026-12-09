@@ -23,6 +23,7 @@ from src.core.agent_catalog import (
     estimate_cost_usd,
     get_agent_profile,
 )
+from src.core.agy_bridge_client import check_agy_bridge_health
 from src.factory import AppContainer
 from src.tools.calendar_api import _get_tz, current_session_var
 
@@ -136,6 +137,11 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
         "engineer_use_vertex": engineer_use_vertex,
         "available_models": AVAILABLE_GEMINI_MODELS,
         "available_sdk_models": AVAILABLE_ENGINEER_SDK_MODELS,
+        "agy_bridge_status": check_agy_bridge_health(
+            container.settings.agy_bridge_url,
+            token=container.settings.agy_bridge_token,
+            timeout_sec=0.8,
+        ),
         "use_mock_google": container.settings.use_mock_google,
         "use_mock_llm": container.settings.use_mock_llm,
     }

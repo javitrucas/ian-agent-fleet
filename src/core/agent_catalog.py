@@ -140,22 +140,35 @@ MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
     "gemini-3.1-pro-preview-customtools": (1.25, 10.00),
     "gemini-pro-latest": (1.25, 10.00),
     "gemini-4-hydrogen": (0.50, 3.00),
+    "agy-cli/default": (0.0, 0.0),
+    "agy-cli/gemini-4-carbon-low": (0.0, 0.0),
+    "agy-cli/gemini-4-neon-low": (0.0, 0.0),
+    "agy-cli/gemini-4-hydrogen-low": (0.0, 0.0),
+    "agy-cli/gemini-4-hydrogen-high": (0.0, 0.0),
+    "agy-cli/gemini-4-neon-high": (0.0, 0.0),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
 }
 
 AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
-    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Ultra rápido · Bajo coste)"},
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Ultra rápido · AI Studio)"},
     {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Rápido y equilibrado)"},
+    {"id": "agy-cli/gemini-4-carbon-low", "label": "Antigravity Pro · Carbon Low (Rápido · Tu cuenta 97%)"},
+    {"id": "agy-cli/gemini-4-neon-low", "label": "Antigravity Pro · Neon Low (Equilibrado · Tu cuenta 97%)"},
+    {"id": "agy-cli/gemini-4-hydrogen-low", "label": "Antigravity Pro · Hydrogen Low (Potente · Tu cuenta 97%)"},
+    {"id": "agy-cli/default", "label": "Antigravity Pro · Default (`agy` cuenta Pro)"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación avanzada)"},
     {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Herramientas & Código)"},
     {"id": "gemini-pro-latest", "label": "Gemini Pro Latest"},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Muy potente, lento ~12s/paso · Antigravity SDK)"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio SDK · 20/día Free Tier)"},
 ]
 
 AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (Hydrogen High · Antigravity SDK)"},
+    {"id": "agy-cli/gemini-4-hydrogen-high", "label": "Antigravity Pro · Hydrogen High (`agy` cuenta Pro)"},
+    {"id": "agy-cli/gemini-4-neon-high", "label": "Antigravity Pro · Neon High (`agy` cuenta Pro)"},
+    {"id": "agy-cli/gemini-4-carbon-low", "label": "Antigravity Pro · Carbon Low (`agy` rápido)"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio Antigravity SDK)"},
     {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Especialista código)"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Razonamiento avanzado)"},
     {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Rápido)"},

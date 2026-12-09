@@ -172,6 +172,12 @@ export interface RuntimeSettingsResponse {
   engineer_use_vertex?: boolean;
   available_models: Array<{ id: string; label: string }>;
   available_sdk_models?: Array<{ id: string; label: string }>;
+  agy_bridge_status?: {
+    reachable: boolean;
+    agy_installed: boolean;
+    bridge_url: string;
+    message: string;
+  };
   use_mock_google: boolean;
   use_mock_llm: boolean;
 }

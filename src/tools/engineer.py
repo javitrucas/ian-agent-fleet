@@ -731,6 +731,37 @@ class RepoEngineerService:
                 "reply": f"[Mock Antigravity SDK · {clean_mode}] Tarea procesada sobre {self.repo_path.name}: {clean_task[:140]}",
             }
 
+        from src.core.agy_bridge_client import call_agy_bridge_prompt, is_agy_cli_model, normalize_agy_cli_model
+
+        if is_agy_cli_model(effective_model):
+            role_note = (
+                "SOLO LECTURA: analiza e informa sin editar archivos ni ejecutar comandos destructivos."
+                if not allow_edits
+                else "IMPLEMENTACIÓN EN RAMA ACTUAL: implementa el cambio pedido con tests en verde, sin tocar .env/credentials/data."
+            )
+            try:
+                cli_res = call_agy_bridge_prompt(
+                    bridge_url=self.settings.agy_bridge_url,
+                    token=self.settings.agy_bridge_token,
+                    prompt=f"{role_note}\n\nTAREA:\n{clean_task}",
+                    model=normalize_agy_cli_model(effective_model),
+                    effort="high" if allow_edits else "medium",
+                )
+                return {
+                    "status": "ok",
+                    "mode": clean_mode,
+                    "model": effective_model,
+                    "reply": cli_res.get("reply", ""),
+                    "input_tokens": cli_res.get("input_tokens", 0),
+                    "output_tokens": cli_res.get("output_tokens", 0),
+                }
+            except Exception as exc:
+                return {
+                    "status": "error",
+                    "model": effective_model,
+                    "message": str(exc),
+                }
+
         if not effective_key:
             return {
                 "status": "error",
