@@ -1,0 +1,586 @@
+"""Local FastAPI web server exposing Ian's SSE chat, audio, calendar, notes, finances, inspector, settings, and SPA."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from src.core.agent_catalog import (
+    AGENT_CATALOG,
+    AVAILABLE_GEMINI_MODELS,
+    catalog_as_dicts,
+    estimate_cost_usd,
+    get_agent_profile,
+)
+from src.factory import AppContainer
+from src.tools.calendar_api import _get_tz, current_session_var
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_WEB_SESSION = "web:local"
+_VALID_VOICE_POLICIES = {"match_input", "always", "never"}
+_VALID_THEMES = {"dark", "light"}
+
+
+class ChatRequest(BaseModel):
+    message: str
+    session_id: str = _DEFAULT_WEB_SESSION
+    speak: bool | None = None
+
+
+class ConfirmationActionRequest(BaseModel):
+    session_id: str = _DEFAULT_WEB_SESSION
+    approve: bool
+    allow_overlap: bool = False
+
+
+class QuickCalendarEventRequest(BaseModel):
+    title: str
+    start_iso: str
+    end_iso: str
+    description: str = ""
+    location: str = ""
+    calendar_id: str = ""
+    allow_overlap: bool = False
+    session_id: str = _DEFAULT_WEB_SESSION
+
+
+class RuntimeSettingsPatch(BaseModel):
+    theme: str | None = None
+    voice_reply_policy: str | None = None
+    tts_max_chars: int | None = None
+    max_history_messages: int | None = None
+    orchestrator_model: str | None = None
+    specialist_model: str | None = None
+    agent_models: dict[str, str] | None = None
+
+
+def _sse_line(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
+    saved = container.db.get_runtime_settings()
+    policy = str(saved.get("voice_reply_policy") or "match_input")
+    if policy not in _VALID_VOICE_POLICIES:
+        policy = "match_input"
+    theme = str(saved.get("theme") or "dark")
+    if theme not in _VALID_THEMES:
+        theme = "dark"
+
+    agent_models: dict[str, str] = {"orchestrator": container.orchestrator.orchestrator_model}
+    for key, spec in container.orchestrator.specialists.items():
+        agent_models[key] = spec.model_name
+
+    return {
+        "theme": theme,
+        "voice_reply_policy": policy,
+        "tts_max_chars": getattr(container.tts_provider, "max_chars", container.settings.tts_max_chars),
+        "max_history_messages": container.orchestrator.max_history_messages,
+        "orchestrator_model": container.orchestrator.orchestrator_model,
+        "specialist_model": str(saved.get("specialist_model") or container.settings.specialist_model),
+        "agent_models": agent_models,
+        "available_models": AVAILABLE_GEMINI_MODELS,
+        "use_mock_google": container.settings.use_mock_google,
+        "use_mock_llm": container.settings.use_mock_llm,
+    }
+
+
+def _should_speak(policy: str, input_was_voice: bool, explicit_speak: bool | None) -> bool:
+    if explicit_speak is False:
+        return False
+    if policy == "never":
+        return False
+    if policy == "always":
+        return True
+    if explicit_speak is True and input_was_voice:
+        return True
+    return bool(input_was_voice)
+
+
+def _serialize_artifacts(artifacts: list[Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "artifact_id": a.artifact_id,
+            "title": a.title,
+            "kind": a.kind,
+            "summary": a.summary,
+            "html": a.html,
+            "svg": a.svg,
+            "png_b64": a.png_b64,
+        }
+        for a in artifacts
+    ]
+
+
+def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -> FastAPI:
+    """Create a FastAPI app wired to the decoupled `AppContainer`."""
+    app = FastAPI(title="Ian — Personal Agent Fleet", version="3.0.0")
+    dist_dir = static_dir or (Path.cwd() / "web" / "dist")
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "model": container.orchestrator.orchestrator_model,
+            "mock_google": container.settings.use_mock_google,
+            "mock_llm": container.settings.use_mock_llm,
+            "timezone": container.settings.timezone,
+        }
+
+    @app.post("/api/chat")
+    async def chat_sse(req: ChatRequest) -> StreamingResponse:
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+        def _emit(ev: dict[str, Any]) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, ev)
+
+        async def _runner() -> None:
+            try:
+                _emit({"type": "thinking", "agent": "orchestrator"})
+                result = await asyncio.to_thread(
+                    container.orchestrator.handle_user_message,
+                    req.session_id,
+                    req.message,
+                    _emit,
+                )
+                runtime_cfg = await asyncio.to_thread(_effective_runtime_settings, container)
+                reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+                speak_now = _should_speak(runtime_cfg["voice_reply_policy"], False, req.speak)
+
+                audio_b64 = None
+                audio_mime = None
+                if speak_now and result.reply:
+                    try:
+                        _emit({"type": "tts_start", "agent": reply_agent})
+                        tts_res = await container.tts_provider.synthesize_async(result.reply, agent_name=reply_agent)
+                        if tts_res.audio_bytes:
+                            audio_b64 = base64.b64encode(tts_res.audio_bytes).decode("ascii")
+                            audio_mime = tts_res.mime_type
+                    except Exception:
+                        logger.exception("Error sintetizando TTS para /api/chat")
+
+                _emit(
+                    {
+                        "type": "reply",
+                        "reply": result.reply,
+                        "agents_used": result.agents_used,
+                        "primary_agent": reply_agent,
+                        "tools_executed": [
+                            {"agent": t.agent_name, "tool": t.tool_name, "status": t.status}
+                            for t in result.tools_executed
+                        ],
+                        "pending_confirmations": [
+                            {
+                                "confirmation_id": c.confirmation_id,
+                                "action_type": c.action_type,
+                                "summary_text": c.summary_text,
+                            }
+                            for c in result.pending_confirmations
+                        ],
+                        "visual_artifacts": _serialize_artifacts(result.visual_artifacts),
+                        "audio_b64": audio_b64,
+                        "audio_mime": audio_mime,
+                    }
+                )
+            except Exception as exc:
+                logger.exception("Error en /api/chat SSE")
+                _emit({"type": "error", "message": str(exc)})
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        async def _stream():
+            task = asyncio.create_task(_runner())
+            try:
+                while True:
+                    item = await queue.get()
+                    if item is None:
+                        break
+                    yield _sse_line(item)
+            finally:
+                if not task.done():
+                    task.cancel()
+
+        return StreamingResponse(_stream(), media_type="text/event-stream")
+
+    @app.post("/api/chat/audio")
+    async def chat_audio(
+        audio: UploadFile = File(...),
+        session_id: str = Form(_DEFAULT_WEB_SESSION),
+        speak: bool | None = Form(None),
+    ) -> dict[str, Any]:
+        raw_bytes = await audio.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Audio vacío.")
+        mime_type = (audio.content_type or "audio/webm").split(";")[0].strip()
+
+        transcript, result = await asyncio.to_thread(
+            container.orchestrator.handle_user_audio,
+            session_id,
+            raw_bytes,
+            mime_type,
+        )
+
+        runtime_cfg = await asyncio.to_thread(_effective_runtime_settings, container)
+        reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+        speak_now = _should_speak(runtime_cfg["voice_reply_policy"], True, speak)
+
+        audio_b64 = None
+        audio_mime = None
+        if speak_now and result.reply:
+            try:
+                tts_res = await container.tts_provider.synthesize_async(result.reply, agent_name=reply_agent)
+                if tts_res.audio_bytes:
+                    audio_b64 = base64.b64encode(tts_res.audio_bytes).decode("ascii")
+                    audio_mime = tts_res.mime_type
+            except Exception:
+                logger.exception("Error sintetizando TTS para /api/chat/audio")
+
+        return {
+            "transcript": transcript,
+            "reply": result.reply,
+            "agents_used": result.agents_used,
+            "primary_agent": reply_agent,
+            "pending_confirmations": [
+                {
+                    "confirmation_id": c.confirmation_id,
+                    "action_type": c.action_type,
+                    "summary_text": c.summary_text,
+                }
+                for c in result.pending_confirmations
+            ],
+            "visual_artifacts": _serialize_artifacts(result.visual_artifacts),
+            "audio_b64": audio_b64,
+            "audio_mime": audio_mime,
+        }
+
+    @app.get("/api/chat/history")
+    async def get_chat_history(
+        session_id: str = Query(_DEFAULT_WEB_SESSION),
+        limit: int = Query(80, ge=1, le=200),
+    ) -> dict[str, Any]:
+        active_limit = container.orchestrator.max_history_messages
+        messages = await asyncio.to_thread(container.db.get_chat_history, session_id, limit, active_limit)
+        return {
+            "session_id": session_id,
+            "max_history_messages": active_limit,
+            "count": len(messages),
+            "messages": messages,
+        }
+
+    @app.delete("/api/chat/history")
+    async def clear_chat_history(session_id: str = Query(_DEFAULT_WEB_SESSION)) -> dict[str, Any]:
+        deleted = await asyncio.to_thread(container.db.clear_session_messages, session_id)
+        return {"status": "cleared", "deleted": deleted, "session_id": session_id}
+
+    @app.post("/api/confirmations/{confirmation_id}")
+    async def resolve_confirmation(confirmation_id: int, req: ConfirmationActionRequest) -> dict[str, Any]:
+        res = await asyncio.to_thread(
+            container.orchestrator.resolve_confirmation,
+            session_id=req.session_id,
+            confirmation_id=confirmation_id,
+            approve=req.approve,
+            allow_overlap=req.allow_overlap,
+        )
+        return {
+            "reply": res.reply,
+            "pending_confirmations": [
+                {
+                    "confirmation_id": c.confirmation_id,
+                    "action_type": c.action_type,
+                    "summary_text": c.summary_text,
+                }
+                for c in res.pending_confirmations
+            ],
+        }
+
+    @app.get("/api/calendar")
+    async def get_calendar(
+        days: int = Query(14, ge=1, le=400),
+        start: str = Query(""),
+        end: str = Query(""),
+        max_results: int = Query(250, ge=1, le=500),
+        session_id: str = Query(_DEFAULT_WEB_SESSION),
+    ) -> dict[str, Any]:
+        tz = _get_tz(container.settings.timezone)
+        now = datetime.now(tz)
+        start_iso = start.strip() or now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        end_iso = end.strip() or (now + timedelta(days=days)).isoformat()
+        data = await asyncio.to_thread(
+            container.calendar_service.list_events,
+            start_iso,
+            end_iso,
+            max_results,
+        )
+        pending = await asyncio.to_thread(container.db.get_latest_pending_confirmation, session_id)
+        data["pending_confirmation"] = (
+            {
+                "confirmation_id": pending["id"],
+                "action_type": pending["action_type"],
+                "summary_text": pending["summary_text"],
+            }
+            if pending
+            else None
+        )
+        return data
+
+    @app.post("/api/calendar/events")
+    async def create_calendar_event(req: QuickCalendarEventRequest) -> dict[str, Any]:
+        def _create() -> dict[str, Any]:
+            tok = current_session_var.set(req.session_id)
+            try:
+                return container.calendar_service.create_event(
+                    title=req.title,
+                    start_iso=req.start_iso,
+                    end_iso=req.end_iso,
+                    description=req.description,
+                    location=req.location,
+                    calendar_id=req.calendar_id,
+                    allow_overlap=req.allow_overlap,
+                )
+            finally:
+                current_session_var.reset(tok)
+
+        return await asyncio.to_thread(_create)
+
+    @app.get("/api/notes")
+    async def get_notes(folder: str = Query("")) -> dict[str, Any]:
+        listed = await asyncio.to_thread(container.vault_service.list_notes, folder)
+        return {
+            **listed,
+            "folders": ["00_Inbox", "01_Proyectos", "02_Areas", "03_Diario"],
+        }
+
+    @app.get("/api/notes/content")
+    async def get_note_content(path: str = Query(...)) -> dict[str, Any]:
+        try:
+            note = await asyncio.to_thread(container.vault_service.read_note, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if note.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Nota no encontrada.")
+        return note
+
+    @app.get("/api/finances")
+    async def get_finances(month: str = Query("")) -> dict[str, Any]:
+        return await asyncio.to_thread(container.finance_service.get_dashboard_analytics, month)
+
+    @app.get("/api/memory")
+    async def get_memory() -> dict[str, Any]:
+        return await asyncio.to_thread(container.memory_store.list_active_preferences)
+
+    @app.get("/api/agents")
+    async def list_agents() -> dict[str, Any]:
+        agents_out = []
+        for profile_dict in catalog_as_dicts():
+            aid = profile_dict["id"]
+            if aid == "orchestrator":
+                model_name = container.orchestrator.orchestrator_model
+            elif aid in container.orchestrator.specialists:
+                model_name = container.orchestrator.specialists[aid].model_name
+            else:
+                model_name = container.settings.specialist_model
+            agents_out.append({**profile_dict, "model": model_name})
+        return {"agents": agents_out}
+
+    @app.get("/api/agents/{agent_name}")
+    async def get_agent_detail(agent_name: str) -> dict[str, Any]:
+        key = agent_name.strip().lower()
+        if key not in AGENT_CATALOG:
+            raise HTTPException(status_code=404, detail=f"Agente desconocido: {agent_name}")
+
+        profile = get_agent_profile(key)
+        metrics = await asyncio.to_thread(container.db.get_agent_metrics, key, 12)
+        prefs_all = await asyncio.to_thread(container.memory_store.list_active_preferences)
+        scoped_prefs = [
+            p for p in prefs_all.get("preferences", []) if p.get("scope") in {"global", key}
+        ]
+
+        if key == "orchestrator":
+            model_name = container.orchestrator.orchestrator_model
+            description = "Coordina la flota, gestiona la memoria de conversación y delega en los especialistas."
+            tools_meta = [
+                {"name": t.name, "description": t.description}
+                for t in container.orchestrator._build_delegation_tools(
+                    session_id=_DEFAULT_WEB_SESSION,
+                    turn_id="inspect",
+                    collected_agents=[],
+                    collected_tools=[],
+                    collected_confirmations=[],
+                    token_acc={"in": 0, "out": 0},
+                )
+            ]
+        else:
+            spec = container.orchestrator.specialists.get(key)
+            model_name = spec.model_name if spec else container.settings.specialist_model
+            description = spec.description if spec else f"{profile.name} - {profile.profession}"
+            tools_meta = [{"name": t.name, "description": t.description} for t in (spec.tools if spec else [])]
+
+        total_cost = sum(
+            estimate_cost_usd(m["model_name"], int(m["input_tokens"]), int(m["output_tokens"]))
+            for m in metrics["by_model"]
+        )
+
+        return {
+            "id": profile.id,
+            "name": profile.name,
+            "profession": profile.profession,
+            "color": profile.color,
+            "voice": profile.voice,
+            "rate": profile.rate,
+            "pitch": profile.pitch,
+            "model": model_name,
+            "description": description,
+            "skills": list(profile.skills),
+            "tools": tools_meta,
+            "learned_preferences": scoped_prefs,
+            "metrics": {
+                "runs_count": metrics["runs_count"],
+                "input_tokens": metrics["input_tokens"],
+                "output_tokens": metrics["output_tokens"],
+                "estimated_cost_usd": round(total_cost, 6),
+                "by_model": metrics["by_model"],
+                "recent_runs": metrics["recent_runs"],
+                "recent_tools": metrics["recent_tools"],
+            },
+        }
+
+    @app.get("/api/backend/overview")
+    async def get_backend_overview() -> dict[str, Any]:
+        raw = await asyncio.to_thread(container.db.get_backend_overview, 30)
+        prefs = await asyncio.to_thread(container.memory_store.list_active_preferences)
+
+        agent_summary: list[dict[str, Any]] = []
+        total_in = 0
+        total_out = 0
+        total_cost = 0.0
+        for row in raw["by_agent_model"]:
+            aid = row["agent_name"]
+            prof = get_agent_profile(aid)
+            inp = int(row["input_tokens"])
+            out = int(row["output_tokens"])
+            cost = estimate_cost_usd(row["model_name"], inp, out)
+            total_in += inp
+            total_out += out
+            total_cost += cost
+            agent_summary.append(
+                {
+                    **row,
+                    "display_name": prof.name,
+                    "profession": prof.profession,
+                    "color": prof.color,
+                    "estimated_cost_usd": cost,
+                }
+            )
+
+        return {
+            "services": {
+                "llm_mode": "MockLLM ($0)" if container.settings.use_mock_llm else "Google GenAI",
+                "google_mode": "Simulador" if container.settings.use_mock_google else "Google API Real",
+                "telegram_configured": bool(container.settings.telegram_bot_token),
+                "timezone": container.settings.timezone,
+                "vault_path": str(container.settings.vault_path),
+            },
+            "totals": {
+                "input_tokens": total_in,
+                "output_tokens": total_out,
+                "estimated_cost_usd": round(total_cost, 6),
+                "total_messages": raw["total_messages"],
+            },
+            "by_agent_model": agent_summary,
+            "recent_runs": raw["recent_runs"],
+            "recent_tools": raw["recent_tools"],
+            "preferences": prefs.get("preferences", []),
+        }
+
+    @app.get("/api/settings")
+    async def get_settings() -> dict[str, Any]:
+        return await asyncio.to_thread(_effective_runtime_settings, container)
+
+    @app.patch("/api/settings")
+    async def patch_settings(patch: RuntimeSettingsPatch) -> dict[str, Any]:
+        updates: dict[str, Any] = {}
+        if patch.theme is not None:
+            if patch.theme not in _VALID_THEMES:
+                raise HTTPException(status_code=400, detail="Tema inválido (usa 'dark' o 'light').")
+            updates["theme"] = patch.theme
+
+        if patch.voice_reply_policy is not None:
+            if patch.voice_reply_policy not in _VALID_VOICE_POLICIES:
+                raise HTTPException(status_code=400, detail="Política de voz inválida.")
+            updates["voice_reply_policy"] = patch.voice_reply_policy
+
+        if patch.tts_max_chars is not None:
+            val = max(100, min(2000, int(patch.tts_max_chars)))
+            updates["tts_max_chars"] = val
+            if hasattr(container.tts_provider, "max_chars"):
+                setattr(container.tts_provider, "max_chars", val)
+
+        if patch.max_history_messages is not None:
+            val = max(2, min(50, int(patch.max_history_messages)))
+            updates["max_history_messages"] = val
+            container.orchestrator.max_history_messages = val
+
+        if patch.orchestrator_model is not None and patch.orchestrator_model.strip():
+            m = patch.orchestrator_model.strip()
+            updates["orchestrator_model"] = m
+            container.orchestrator.orchestrator_model = m
+
+        if patch.specialist_model is not None and patch.specialist_model.strip():
+            m = patch.specialist_model.strip()
+            updates["specialist_model"] = m
+            for spec in container.orchestrator.specialists.values():
+                spec.model_name = m
+
+        if patch.agent_models is not None:
+            saved_map = container.db.get_runtime_settings().get("agent_models", {})
+            merged_map = dict(saved_map) if isinstance(saved_map, dict) else {}
+            for aid, m in patch.agent_models.items():
+                clean_m = m.strip()
+                if not clean_m:
+                    continue
+                if aid == "orchestrator":
+                    container.orchestrator.orchestrator_model = clean_m
+                    updates["orchestrator_model"] = clean_m
+                    merged_map["orchestrator"] = clean_m
+                elif aid in container.orchestrator.specialists:
+                    container.orchestrator.specialists[aid].model_name = clean_m
+                    merged_map[aid] = clean_m
+            updates["agent_models"] = merged_map
+
+        if updates:
+            await asyncio.to_thread(container.db.set_runtime_settings, updates)
+        return await asyncio.to_thread(_effective_runtime_settings, container)
+
+    # Serve built Vite SPA if present
+    assets_dir = dist_dir / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/{full_path:path}")
+    async def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Endpoint no encontrado.")
+        index_file = dist_dir / "index.html"
+        if index_file.exists():
+            return FileResponse(str(index_file))
+        return HTMLResponse(
+            "<html><body style='background:#06080D;color:#E5E7EB;font-family:sans-serif;padding:40px'>"
+            "<h2>Ian Web UI aún no compilada</h2>"
+            "<p>Ejecuta <code>npm run build</code> dentro de <code>web/</code> o levanta con Docker.</p>"
+            "</body></html>",
+            status_code=200,
+        )
+
+    return app

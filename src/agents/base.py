@@ -1,0 +1,172 @@
+"""Base runner for specialist agents with bounded tool execution and SQLite logging."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from src.config import Settings
+from src.core.database import Database
+from src.core.interfaces import (
+    AgentExecutionResult,
+    LLMClient,
+    PendingConfirmationInfo,
+    ToolExecutionRecord,
+    ToolSpec,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class SpecialistAgent:
+    """Executes a bounded tool-calling loop for a single specialized agent."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        description: str,
+        system_prompt_builder: Callable[[], str],
+        model_name: str,
+        tools: list[ToolSpec],
+        llm_client: LLMClient,
+        db: Database,
+        settings: Settings,
+    ) -> None:
+        self.name = name
+        self.description = description
+        self.system_prompt_builder = system_prompt_builder
+        self.model_name = model_name
+        self.tools = tools
+        self._tool_map = {t.name: t for t in tools}
+        self.llm_client = llm_client
+        self.db = db
+        self.settings = settings
+
+    def run(
+        self,
+        *,
+        session_id: str,
+        turn_id: str,
+        task: str,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> AgentExecutionResult:
+        """Execute the specialist task with tool calls logged to SQLite."""
+        messages: list[Any] = [self.llm_client.make_user_message(task)]
+        tools_executed: list[ToolExecutionRecord] = []
+        pending_confirmations: list[PendingConfirmationInfo] = []
+        total_in = 0
+        total_out = 0
+        final_text = ""
+
+        system_prompt = self.system_prompt_builder()
+
+        for step in range(self.settings.max_tool_iterations):
+            turn_res = self.llm_client.generate(
+                model=self.model_name,
+                system_instruction=system_prompt,
+                messages=messages,
+                tools=self.tools,
+                max_output_tokens=self.settings.max_output_tokens,
+                thinking_budget=self.settings.thinking_budget,
+            )
+            total_in += turn_res.input_tokens
+            total_out += turn_res.output_tokens
+
+            if not turn_res.function_calls:
+                final_text = turn_res.text or "Tarea completada."
+                break
+
+            messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
+
+            tool_results: list[dict[str, Any]] = []
+            for call in turn_res.function_calls:
+                if on_event is not None:
+                    on_event({"type": "tool_call", "agent": self.name, "tool": call.name})
+                tool = self._tool_map.get(call.name)
+                if not tool:
+                    payload = {"status": "error", "message": f"Herramienta desconocida: {call.name}"}
+                    status = "error"
+                else:
+                    try:
+                        raw_result = tool.func(**call.args)
+                        payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
+                        status = str(payload.get("status", "ok"))
+                    except Exception as exc:
+                        logger.exception("Error ejecutando herramienta %s en %s", call.name, self.name)
+                        payload = {"status": "error", "message": str(exc)}
+                        status = "error"
+
+                if on_event is not None:
+                    on_event({"type": "tool_result", "agent": self.name, "tool": call.name, "status": status})
+
+                if payload.get("status") == "confirmation_required" and "confirmation_id" in payload:
+                    conf_id = int(payload["confirmation_id"])
+                    row = self.db.get_pending_confirmation(conf_id, session_id=session_id)
+                    pending_confirmations.append(
+                        PendingConfirmationInfo(
+                            confirmation_id=conf_id,
+                            action_type=row["action_type"] if row else call.name,
+                            summary_text=row["summary_text"] if row else payload.get("message", ""),
+                        )
+                    )
+
+                preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
+                self.db.log_tool_call(
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    agent_name=self.name,
+                    tool_name=call.name,
+                    arguments=call.args,
+                    result_preview=preview,
+                    status=status,
+                )
+                tools_executed.append(
+                    ToolExecutionRecord(
+                        agent_name=self.name,
+                        tool_name=call.name,
+                        arguments=call.args,
+                        result_preview=preview,
+                        status=status,
+                    )
+                )
+                tool_results.append(payload)
+
+            messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
+        else:
+            final_text = (
+                "Alcancé el límite máximo de pasos para esta consulta. "
+                "Aquí tienes lo que pude recopilar hasta ahora."
+            )
+
+        self.db.log_agent_run(
+            session_id=session_id,
+            turn_id=turn_id,
+            agent_name=self.name,
+            model_name=self.model_name,
+            input_tokens=total_in,
+            output_tokens=total_out,
+            summary=final_text,
+        )
+
+        return AgentExecutionResult(
+            reply=final_text,
+            agents_used=[self.name],
+            tools_executed=tools_executed,
+            pending_confirmations=pending_confirmations,
+            input_tokens=total_in,
+            output_tokens=total_out,
+        )
+
+
+def current_datetime_context(timezone_name: str) -> str:
+    """Return formatted local date/time string for agent prompts."""
+    try:
+        tz = ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        tz = timezone.utc
+    now = datetime.now(tz)
+    return f"Fecha y hora actual ({timezone_name}): {now.strftime('%Y-%m-%d %H:%M')} (ISO: {now.isoformat()})"

@@ -1,0 +1,712 @@
+"""Google Calendar tools with multi-calendar support, mock mode, overlap check, and explicit confirmation."""
+
+from __future__ import annotations
+
+import contextvars
+import json
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+
+from src.core.database import Database
+from src.core.interfaces import ToolSpec
+from src.tools.google_auth import load_google_credentials
+
+CALENDAR_SCOPES = ("https://www.googleapis.com/auth/calendar",)
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+# Bound per-turn so tools can store pending confirmations for the active session
+current_session_var: contextvars.ContextVar[str] = contextvars.ContextVar("calendar_session_id", default="default")
+
+
+def _get_tz(tz_name: str):
+    try:
+        return ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        return timezone.utc
+
+
+def _is_date_only(dt_str: str) -> bool:
+    return bool(_DATE_ONLY_RE.match(dt_str.strip()))
+
+
+def _parse_iso(dt_str: str, tz_name: str) -> datetime:
+    cleaned = dt_str.strip()
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    dt = datetime.fromisoformat(cleaned)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_get_tz(tz_name))
+    return dt
+
+
+def _build_google_time(dt_str: str, tz_name: str, *, is_patch: bool = False) -> dict[str, Any]:
+    """Build Google Calendar start/end dict preserving all-day vs dateTime events."""
+    cleaned = dt_str.strip()
+    if _is_date_only(cleaned):
+        payload: dict[str, Any] = {"date": cleaned}
+        if is_patch:
+            payload["dateTime"] = None
+        return payload
+    payload = {"dateTime": _parse_iso(cleaned, tz_name).isoformat(), "timeZone": tz_name}
+    if is_patch:
+        payload["date"] = None
+    return payload
+
+
+def _overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> bool:
+    return a_start < b_end and b_start < a_end
+
+
+def _parse_calendars(primary_id: str, extra_raw: str) -> list[dict[str, str]]:
+    calendars: list[dict[str, str]] = [{"name": "Principal", "id": primary_id}]
+    seen = {primary_id}
+    for entry in (extra_raw or "").split(","):
+        item = entry.strip()
+        if not item:
+            continue
+        if "=" in item:
+            name, cal_id = item.split("=", 1)
+            name = name.strip() or cal_id.strip()
+            cal_id = cal_id.strip()
+        else:
+            cal_id = item
+            name = item
+        if cal_id and cal_id not in seen:
+            calendars.append({"name": name, "id": cal_id})
+            seen.add(cal_id)
+    return calendars
+
+
+class CalendarService:
+    """Google Calendar API v3 (single or multi-calendar) + realistic simulator (`USE_MOCK_GOOGLE=true`)."""
+
+    def __init__(
+        self,
+        *,
+        use_mock: bool,
+        db: Database,
+        data_dir: Path,
+        credentials_path: Path,
+        token_path: Path,
+        calendar_id: str = "primary",
+        extra_calendars: str = "",
+        timezone_name: str = "Europe/Madrid",
+    ) -> None:
+        self.use_mock = use_mock
+        self.db = db
+        self.mock_file = Path(data_dir) / "mock_calendar.json"
+        self.credentials_path = credentials_path
+        self.token_path = token_path
+        self.calendar_id = calendar_id
+        self.calendars = _parse_calendars(calendar_id, extra_calendars)
+        self.timezone_name = timezone_name
+        self._service: Any = None
+
+        if self.use_mock:
+            self._ensure_mock_seed()
+
+    def _get_api_service(self) -> Any:
+        if self._service is None:
+            creds = load_google_credentials(self.credentials_path, self.token_path, CALENDAR_SCOPES)
+            self._service = build("calendar", "v3", credentials=creds, cache_discovery=False)
+        return self._service
+
+    def _resolve_target_calendar(self, calendar_name_or_id: str = "") -> dict[str, str]:
+        q = calendar_name_or_id.strip().lower()
+        if not q:
+            return self.calendars[0]
+        for cal in self.calendars:
+            if q == cal["id"].lower() or q == cal["name"].lower() or q in cal["name"].lower():
+                return cal
+        return self.calendars[0]
+
+    def _ensure_mock_seed(self) -> None:
+        self.mock_file.parent.mkdir(parents=True, exist_ok=True)
+        if self.mock_file.exists():
+            return
+        tz = _get_tz(self.timezone_name)
+        now = datetime.now(tz).replace(minute=0, second=0, microsecond=0)
+        today = now.replace(hour=9)
+        tomorrow = today + timedelta(days=1)
+        day_after = today + timedelta(days=2)
+
+        seed_events = [
+            {
+                "id": "evt_demo_001",
+                "title": "Daily arquitectura flota de agentes",
+                "start": today.replace(hour=10, minute=0).isoformat(),
+                "end": today.replace(hour=10, minute=30).isoformat(),
+                "description": "Revisión de avances de la iteración 1.",
+                "location": "Videollamada",
+                "calendar_name": "Principal",
+                "calendar_id": self.calendar_id,
+            },
+            {
+                "id": "evt_demo_002",
+                "title": "Comida con Marta",
+                "start": today.replace(hour=14, minute=0).isoformat(),
+                "end": today.replace(hour=15, minute=15).isoformat(),
+                "description": "Restaurante La Plaza.",
+                "location": "Centro",
+                "calendar_name": "Principal",
+                "calendar_id": self.calendar_id,
+            },
+            {
+                "id": "evt_demo_003",
+                "title": "Entrenamiento fuerza",
+                "start": tomorrow.replace(hour=18, minute=30).isoformat(),
+                "end": tomorrow.replace(hour=19, minute=45).isoformat(),
+                "description": "Rutina torso-pierna.",
+                "location": "Gimnasio",
+                "calendar_name": "Principal",
+                "calendar_id": self.calendar_id,
+            },
+            {
+                "id": "evt_demo_004",
+                "title": "Revisión mensual de finanzas personales",
+                "start": day_after.replace(hour=11, minute=0).isoformat(),
+                "end": day_after.replace(hour=12, minute=0).isoformat(),
+                "description": "Revisar hoja de gastos y objetivos de ahorro.",
+                "location": "Casa",
+                "calendar_name": "Principal",
+                "calendar_id": self.calendar_id,
+            },
+        ]
+        self.mock_file.write_text(json.dumps(seed_events, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _load_mock_events(self) -> list[dict[str, Any]]:
+        self._ensure_mock_seed()
+        return json.loads(self.mock_file.read_text(encoding="utf-8"))
+
+    def _save_mock_events(self, events: list[dict[str, Any]]) -> None:
+        self.mock_file.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _normalize_google_event(self, item: dict[str, Any], cal: dict[str, str]) -> dict[str, Any]:
+        start = item.get("start", {}).get("dateTime") or item.get("start", {}).get("date", "")
+        end = item.get("end", {}).get("dateTime") or item.get("end", {}).get("date", "")
+        return {
+            "id": item.get("id", ""),
+            "title": item.get("summary", "(Sin título)"),
+            "start": start,
+            "end": end,
+            "description": item.get("description", ""),
+            "location": item.get("location", ""),
+            "calendar_name": cal["name"],
+            "calendar_id": cal["id"],
+        }
+
+    def list_events(
+        self,
+        start_iso: str = "",
+        end_iso: str = "",
+        max_results: int = 20,
+        calendar_id: str = "",
+    ) -> dict[str, Any]:
+        """List calendar events across all configured calendars (or a specific calendar_id)."""
+        tz = _get_tz(self.timezone_name)
+        now = datetime.now(tz)
+        window_start = _parse_iso(start_iso, self.timezone_name) if start_iso.strip() else now - timedelta(hours=12)
+        window_end = _parse_iso(end_iso, self.timezone_name) if end_iso.strip() else now + timedelta(days=7)
+
+        if self.use_mock:
+            events = self._load_mock_events()
+            filtered = []
+            for ev in events:
+                if calendar_id.strip() and ev.get("calendar_id") != calendar_id.strip():
+                    continue
+                ev_start = _parse_iso(ev["start"], self.timezone_name)
+                ev_end = _parse_iso(ev["end"], self.timezone_name)
+                if _overlaps(ev_start, ev_end, window_start, window_end):
+                    filtered.append(ev)
+            filtered.sort(key=lambda e: e["start"])
+            return {
+                "mode": "mock",
+                "timezone": self.timezone_name,
+                "calendars": self.calendars,
+                "count": len(filtered[:max_results]),
+                "events": filtered[:max_results],
+            }
+
+        service = self._get_api_service()
+        merged: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        target_cals = (
+            [c for c in self.calendars if calendar_id.strip() in {c["id"], c["name"]}]
+            if calendar_id.strip()
+            else self.calendars
+        ) or self.calendars
+
+        for cal in target_cals:
+            try:
+                resp = (
+                    service.events()
+                    .list(
+                        calendarId=cal["id"],
+                        timeMin=window_start.isoformat(),
+                        timeMax=window_end.isoformat(),
+                        maxResults=max_results,
+                        singleEvents=True,
+                        orderBy="startTime",
+                    )
+                    .execute()
+                )
+                merged.extend(self._normalize_google_event(i, cal) for i in resp.get("items", []))
+            except HttpError as exc:
+                if exc.resp.status in {403, 404}:
+                    warnings.append(
+                        f"Sin acceso a '{cal['name']}' ({cal['id']}): HTTP {exc.resp.status}. "
+                        "Comparte el calendario con el client_email de la Service Account."
+                    )
+                else:
+                    raise
+
+        merged.sort(key=lambda e: e["start"])
+        result: dict[str, Any] = {
+            "mode": "google_calendar",
+            "timezone": self.timezone_name,
+            "calendars": self.calendars,
+            "count": len(merged[:max_results]),
+            "events": merged[:max_results],
+        }
+        if warnings:
+            result["warnings"] = warnings
+        return result
+
+    def check_availability(self, start_iso: str, end_iso: str, ignore_event_id: str = "") -> dict[str, Any]:
+        """Check whether `[start_iso, end_iso]` has any overlapping events across all calendars."""
+        req_start = _parse_iso(start_iso, self.timezone_name)
+        req_end = _parse_iso(end_iso, self.timezone_name)
+        if req_end <= req_start:
+            return {"available": False, "error": "La hora de fin debe ser posterior a la hora de inicio.", "conflicts": []}
+
+        listed = self.list_events(
+            start_iso=(req_start - timedelta(days=1)).isoformat(),
+            end_iso=(req_end + timedelta(days=1)).isoformat(),
+            max_results=100,
+        )
+        conflicts = []
+        timed_conflicts = []
+        multiday_conflicts = []
+        for ev in listed["events"]:
+            if ignore_event_id and ev["id"] == ignore_event_id:
+                continue
+            ev_start = _parse_iso(ev["start"], self.timezone_name)
+            ev_end = _parse_iso(ev["end"], self.timezone_name)
+            if _overlaps(req_start, req_end, ev_start, ev_end):
+                conflicts.append(ev)
+                if _is_date_only(ev["start"]) or (ev_end - ev_start) >= timedelta(hours=24):
+                    multiday_conflicts.append(ev)
+                else:
+                    timed_conflicts.append(ev)
+
+        return {
+            "available": len(conflicts) == 0,
+            "requested_start": req_start.isoformat(),
+            "requested_end": req_end.isoformat(),
+            "conflicts": conflicts,
+            "timed_conflicts": timed_conflicts,
+            "multiday_or_allday_conflicts": multiday_conflicts,
+        }
+
+    def create_event(
+        self,
+        title: str,
+        start_iso: str,
+        end_iso: str,
+        description: str = "",
+        location: str = "",
+        calendar_name: str = "",
+        allow_overlap: bool = False,
+    ) -> dict[str, Any]:
+        """Create a new calendar event after checking overlaps (unless `allow_overlap=True`)."""
+        req_start = _parse_iso(start_iso, self.timezone_name)
+        req_end = _parse_iso(end_iso, self.timezone_name)
+        if req_end <= req_start:
+            return {"status": "error", "message": "La hora de fin debe ser posterior a la hora de inicio."}
+
+        if not allow_overlap:
+            availability = self.check_availability(start_iso, end_iso)
+            if availability.get("error"):
+                return {"status": "error", "message": availability["error"]}
+            if not availability["available"]:
+                return {
+                    "status": "conflict_detected",
+                    "message": (
+                        "Hay solapamientos en esa franja horaria. Pregunta al usuario si quiere crearlo igual "
+                        "o si ya confirmó ignorar el solapamiento vuelve a llamar con allow_overlap=true."
+                    ),
+                    "conflicts": availability["conflicts"],
+                }
+
+        target_cal = self._resolve_target_calendar(calendar_name)
+
+        if self.use_mock:
+            events = self._load_mock_events()
+            new_event = {
+                "id": f"evt_{uuid.uuid4().hex[:8]}",
+                "title": title.strip(),
+                "start": start_iso.strip() if _is_date_only(start_iso) else req_start.isoformat(),
+                "end": end_iso.strip() if _is_date_only(end_iso) else req_end.isoformat(),
+                "description": description.strip(),
+                "location": location.strip(),
+                "calendar_name": target_cal["name"],
+                "calendar_id": target_cal["id"],
+            }
+            events.append(new_event)
+            self._save_mock_events(events)
+            return {"status": "created", "mode": "mock", "event": new_event}
+
+        service = self._get_api_service()
+        body = {
+            "summary": title.strip(),
+            "description": description.strip(),
+            "location": location.strip(),
+            "start": _build_google_time(start_iso, self.timezone_name, is_patch=False),
+            "end": _build_google_time(end_iso, self.timezone_name, is_patch=False),
+        }
+        created = service.events().insert(calendarId=target_cal["id"], body=body).execute()
+        return {
+            "status": "created",
+            "mode": "google_calendar",
+            "event": self._normalize_google_event(created, target_cal),
+        }
+
+    def _get_event_by_id(self, event_id: str, calendar_id: str = "") -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+        if self.use_mock:
+            for ev in self._load_mock_events():
+                if ev["id"] == event_id:
+                    return ev, {"name": ev.get("calendar_name", "Principal"), "id": ev.get("calendar_id", self.calendar_id)}
+            return None, None
+
+        service = self._get_api_service()
+        candidates = [c for c in self.calendars if not calendar_id or c["id"] == calendar_id]
+        for cal in candidates:
+            try:
+                item = service.events().get(calendarId=cal["id"], eventId=event_id).execute()
+                return self._normalize_google_event(item, cal), cal
+            except Exception:
+                continue
+        return None, None
+
+    def update_event(
+        self,
+        event_id: str,
+        title: str = "",
+        start_iso: str = "",
+        end_iso: str = "",
+        description: str = "",
+        location: str = "",
+        calendar_id: str = "",
+        target_calendar: str = "",
+        confirmed: bool = False,
+        allow_overlap: bool = False,
+    ) -> dict[str, Any]:
+        """Update an existing event (including moving across calendars). Requires explicit confirmation first."""
+        existing, cal = self._get_event_by_id(event_id, calendar_id=calendar_id)
+        if not existing or not cal:
+            return {"status": "not_found", "event_id": event_id}
+
+        dest_cal = self._resolve_target_calendar(target_calendar) if target_calendar.strip() else cal
+
+        proposed = {
+            "event_id": event_id,
+            "calendar_id": cal["id"],
+            "target_calendar": dest_cal["id"] if dest_cal["id"] != cal["id"] else "",
+            "title": title.strip() or existing["title"],
+            "start_iso": start_iso.strip() or existing["start"],
+            "end_iso": end_iso.strip() or existing["end"],
+            "description": description.strip() if description else existing.get("description", ""),
+            "location": location.strip() if location else existing.get("location", ""),
+            "allow_overlap": allow_overlap,
+        }
+
+        if not confirmed:
+            session_id = current_session_var.get()
+            move_note = f", mover a '{dest_cal['name']}'" if dest_cal["id"] != cal["id"] else ""
+            summary = (
+                f"Modificar evento '{existing['title']}' ({cal['name']} / {existing['id']}): "
+                f"nuevo título='{proposed['title']}', "
+                f"{proposed['start_iso']} -> {proposed['end_iso']}{move_note}"
+            )
+            conf_id = self.db.create_pending_confirmation(
+                session_id=session_id,
+                action_type="update_event",
+                payload=proposed,
+                summary_text=summary,
+            )
+            return {
+                "status": "confirmation_required",
+                "confirmation_id": conf_id,
+                "existing_event": existing,
+                "proposed_changes": proposed,
+                "message": (
+                    "Se requiere confirmación explícita del usuario en Telegram antes de modificar este evento. "
+                    "Muestra los detalles y pide confirmación."
+                ),
+            }
+
+        if not allow_overlap:
+            availability = self.check_availability(
+                proposed["start_iso"], proposed["end_iso"], ignore_event_id=event_id
+            )
+            if availability.get("error"):
+                return {"status": "error", "message": availability["error"]}
+            if not availability["available"]:
+                return {
+                    "status": "conflict_detected",
+                    "message": (
+                        "El nuevo horario solapa con otro evento existente. "
+                        "Si el usuario quiere moverlo igual, llama con allow_overlap=true."
+                    ),
+                    "conflicts": availability["conflicts"],
+                }
+
+        if self.use_mock:
+            events = self._load_mock_events()
+            updated_ev = None
+            for ev in events:
+                if ev["id"] == event_id:
+                    ev["title"] = proposed["title"]
+                    ev["start"] = (
+                        proposed["start_iso"]
+                        if _is_date_only(proposed["start_iso"])
+                        else _parse_iso(proposed["start_iso"], self.timezone_name).isoformat()
+                    )
+                    ev["end"] = (
+                        proposed["end_iso"]
+                        if _is_date_only(proposed["end_iso"])
+                        else _parse_iso(proposed["end_iso"], self.timezone_name).isoformat()
+                    )
+                    ev["description"] = proposed["description"]
+                    ev["location"] = proposed["location"]
+                    ev["calendar_id"] = dest_cal["id"]
+                    ev["calendar_name"] = dest_cal["name"]
+                    updated_ev = ev
+                    break
+            self._save_mock_events(events)
+            return {"status": "updated", "mode": "mock", "event": updated_ev}
+
+        service = self._get_api_service()
+        active_cal = cal
+        if dest_cal["id"] != cal["id"]:
+            moved = (
+                service.events()
+                .move(calendarId=cal["id"], eventId=event_id, destination=dest_cal["id"])
+                .execute()
+            )
+            event_id = moved.get("id", event_id)
+            active_cal = dest_cal
+
+        body = {
+            "summary": proposed["title"],
+            "description": proposed["description"],
+            "location": proposed["location"],
+            "start": _build_google_time(proposed["start_iso"], self.timezone_name, is_patch=True),
+            "end": _build_google_time(proposed["end_iso"], self.timezone_name, is_patch=True),
+        }
+        updated = service.events().patch(calendarId=active_cal["id"], eventId=event_id, body=body).execute()
+        return {
+            "status": "updated",
+            "mode": "google_calendar",
+            "event": self._normalize_google_event(updated, active_cal),
+        }
+
+    def delete_event(self, event_id: str, calendar_id: str = "", confirmed: bool = False) -> dict[str, Any]:
+        """Delete an existing event. Requires explicit user confirmation first."""
+        existing, cal = self._get_event_by_id(event_id, calendar_id=calendar_id)
+        if not existing or not cal:
+            return {"status": "not_found", "event_id": event_id}
+
+        if not confirmed:
+            session_id = current_session_var.get()
+            summary = (
+                f"Eliminar evento '{existing['title']}' ({cal['name']}, "
+                f"{existing['start']} - {existing['end']}, ID: {event_id})"
+            )
+            conf_id = self.db.create_pending_confirmation(
+                session_id=session_id,
+                action_type="delete_event",
+                payload={"event_id": event_id, "calendar_id": cal["id"]},
+                summary_text=summary,
+            )
+            return {
+                "status": "confirmation_required",
+                "confirmation_id": conf_id,
+                "existing_event": existing,
+                "message": (
+                    "Se requiere confirmación explícita del usuario en Telegram antes de eliminar este evento. "
+                    "Muestra los detalles y pide confirmación."
+                ),
+            }
+
+        if self.use_mock:
+            events = self._load_mock_events()
+            remaining = [ev for ev in events if ev["id"] != event_id]
+            self._save_mock_events(remaining)
+            return {"status": "deleted", "mode": "mock", "deleted_event": existing}
+
+        service = self._get_api_service()
+        service.events().delete(calendarId=cal["id"], eventId=event_id).execute()
+        return {"status": "deleted", "mode": "google_calendar", "deleted_event": existing}
+
+    def execute_pending_confirmation(
+        self,
+        confirmation_id: int,
+        session_id: str,
+        *,
+        allow_overlap: bool = False,
+    ) -> dict[str, Any]:
+        """Execute a stored confirmation request once explicitly approved by the user."""
+        row = self.db.get_pending_confirmation(confirmation_id, session_id=session_id)
+        if not row:
+            return {"status": "not_found", "message": "No existe esa solicitud de confirmación."}
+        if row["status"] != "pending":
+            return {"status": "already_resolved", "message": f"La solicitud ya estaba en estado '{row['status']}'."}
+
+        payload = dict(row["payload"])
+        if row["action_type"] == "delete_event":
+            result = self.delete_event(
+                event_id=payload["event_id"],
+                calendar_id=payload.get("calendar_id", ""),
+                confirmed=True,
+            )
+        elif row["action_type"] == "update_event":
+            if allow_overlap:
+                payload["allow_overlap"] = True
+            result = self.update_event(**payload, confirmed=True)
+        else:
+            return {"status": "error", "message": f"Acción desconocida: {row['action_type']}"}
+
+        if result.get("status") in {"deleted", "updated"}:
+            self.db.resolve_pending_confirmation(confirmation_id, "confirmed")
+        return result
+
+    def cancel_pending_confirmation(self, confirmation_id: int, session_id: str) -> dict[str, Any]:
+        """Cancel a stored confirmation request."""
+        row = self.db.get_pending_confirmation(confirmation_id, session_id=session_id)
+        if not row:
+            return {"status": "not_found", "message": "No existe esa solicitud de confirmación."}
+        if row["status"] != "pending":
+            return {"status": "already_resolved", "message": f"La solicitud ya estaba en estado '{row['status']}'."}
+        self.db.resolve_pending_confirmation(confirmation_id, "cancelled")
+        return {"status": "cancelled", "summary_text": row["summary_text"]}
+
+    def build_tools(self) -> list[ToolSpec]:
+        """Expose the 5 Calendar tools as provider-agnostic ToolSpecs."""
+        return [
+            ToolSpec(
+                name="list_events",
+                description="Lista eventos de todos los calendarios configurados en un rango ISO (por defecto los próximos 7 días).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "start_iso": {"type": "string", "description": "Fecha/hora inicio ISO-8601 local (sin 'Z')."},
+                        "end_iso": {"type": "string", "description": "Fecha/hora fin ISO-8601 local (sin 'Z')."},
+                        "max_results": {"type": "integer", "description": "Máximo de eventos a devolver (por defecto 20)."},
+                        "calendar_id": {"type": "string", "description": "ID o nombre de calendario opcional para filtrar."},
+                    },
+                },
+                func=self.list_events,
+            ),
+            ToolSpec(
+                name="check_availability",
+                description="Comprueba en todos los calendarios si una franja horaria [start_iso, end_iso] está libre o tiene solapamientos.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "start_iso": {"type": "string", "description": "Inicio en formato ISO-8601 local (sin 'Z')."},
+                        "end_iso": {"type": "string", "description": "Fin en formato ISO-8601 local (sin 'Z')."},
+                    },
+                    "required": ["start_iso", "end_iso"],
+                },
+                func=self.check_availability,
+            ),
+            ToolSpec(
+                name="create_event",
+                description=(
+                    "Crea un nuevo evento tras comprobar solapamientos en todos los calendarios. "
+                    "Si el usuario pide explícitamente ignorar un solapamiento, pasa allow_overlap=true."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Título del evento."},
+                        "start_iso": {"type": "string", "description": "Inicio ISO-8601 local (sin 'Z') o AAAA-MM-DD si es todo el día."},
+                        "end_iso": {"type": "string", "description": "Fin ISO-8601 local (sin 'Z') o AAAA-MM-DD si es todo el día."},
+                        "description": {"type": "string", "description": "Descripción opcional."},
+                        "location": {"type": "string", "description": "Ubicación opcional."},
+                        "calendar_name": {"type": "string", "description": "Calendario destino opcional (ej. 'Nuestra Calendario')."},
+                        "allow_overlap": {
+                            "type": "boolean",
+                            "description": "True solo si el usuario confirmó explícitamente crear el evento aunque haya solapamiento.",
+                        },
+                    },
+                    "required": ["title", "start_iso", "end_iso"],
+                },
+                func=self.create_event,
+            ),
+            ToolSpec(
+                name="update_event",
+                description=(
+                    "Modifica un evento existente. OBLIGATORIO: deja confirmed=false salvo que el usuario "
+                    "ya haya confirmado explícitamente la modificación. Usa allow_overlap=true si el usuario dice que no importa el solapamiento."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "event_id": {"type": "string", "description": "ID del evento a modificar."},
+                        "title": {"type": "string", "description": "Nuevo título opcional."},
+                        "start_iso": {"type": "string", "description": "Nuevo inicio ISO-8601 local o AAAA-MM-DD."},
+                        "end_iso": {"type": "string", "description": "Nuevo fin ISO-8601 local o AAAA-MM-DD."},
+                        "description": {"type": "string", "description": "Nueva descripción opcional."},
+                        "location": {"type": "string", "description": "Nueva ubicación opcional."},
+                        "calendar_id": {"type": "string", "description": "ID del calendario actual al que pertenece el evento."},
+                        "target_calendar": {
+                            "type": "string",
+                            "description": "Calendario destino opcional si hay que mover el evento a otro calendario (ej. 'Nuestra Calendario').",
+                        },
+                        "confirmed": {
+                            "type": "boolean",
+                            "description": "False para generar confirmación; true solo si el usuario ya confirmó.",
+                        },
+                        "allow_overlap": {
+                            "type": "boolean",
+                            "description": "True solo si el usuario pidió ignorar solapamientos.",
+                        },
+                    },
+                    "required": ["event_id"],
+                },
+                func=self.update_event,
+            ),
+            ToolSpec(
+                name="delete_event",
+                description=(
+                    "Elimina un evento existente. OBLIGATORIO: deja confirmed=false salvo que el usuario "
+                    "haya confirmado explícitamente en el chat su eliminación."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "event_id": {"type": "string", "description": "ID del evento a eliminar."},
+                        "calendar_id": {"type": "string", "description": "ID del calendario actual al que pertenece el evento."},
+                        "target_calendar": {
+                            "type": "string",
+                            "description": "Calendario destino opcional si hay que mover el evento a otro calendario (ej. 'Nuestra Calendario').",
+                        },
+                        "confirmed": {
+                            "type": "boolean",
+                            "description": "Debe ser false inicialmente para pedir confirmación al usuario.",
+                        },
+                    },
+                    "required": ["event_id"],
+                },
+                func=self.delete_event,
+            ),
+        ]

@@ -1,0 +1,151 @@
+"""Centralized configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from dotenv import load_dotenv
+
+
+def _as_bool(value: str | None, default: bool = False) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on", "si", "sí"}
+
+
+def _as_int(value: str | None, default: int) -> int:
+    if value is None or not value.strip():
+        return default
+    return int(value.strip())
+
+
+def _resolve_container_or_local_path(raw: str, default_rel: str) -> Path:
+    """Resolve `/app/...` container paths to local project paths when running natively on Windows."""
+    cleaned = (raw or default_rel).strip()
+    if os.name == "nt" and cleaned.startswith("/app/") and not Path("/app").exists():
+        return Path.cwd() / cleaned.removeprefix("/app/")
+    return Path(cleaned)
+
+
+def _resolve_repo_path(raw: str) -> Path:
+    """Resolve repository path inside container (`/app/repo` or `/app`) or local cwd."""
+    if raw and raw.strip():
+        return Path(raw.strip())
+    if Path("/app/repo").exists():
+        return Path("/app/repo")
+    if Path("/app/src").exists() and os.name != "nt":
+        return Path("/app")
+    return Path.cwd()
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Application settings loaded from `.env` and environment variables."""
+
+    telegram_bot_token: str
+    telegram_allowed_user_id: int
+
+    gemini_api_key: str
+    gemini_model: str
+    orchestrator_model: str
+    specialist_model: str
+
+    max_output_tokens: int
+    max_history_messages: int
+    max_tool_iterations: int
+    thinking_budget: int
+
+    use_mock_google: bool
+    use_mock_llm: bool
+
+    google_credentials_path: Path
+    google_token_path: Path
+    google_calendar_id: str
+    expenses_sheet_id: str
+    expenses_sheet_range: str
+    timezone: str
+
+    vault_path: Path
+    db_path: Path
+    git_user_name: str
+    git_user_email: str
+    log_level: str
+    google_extra_calendars: str = ""
+    tts_mode: str = "auto"
+    tts_voice: str = "es-ES-AlvaroNeural"
+    tts_max_chars: int = 600
+    repo_path: Path = Path(".")
+    web_enabled: bool = True
+    web_host: str = "0.0.0.0"
+    web_port: int = 8000
+
+    @classmethod
+    def from_env(cls, env_file: str | Path | None = None) -> "Settings":
+        """Load settings from optional `.env` file and process environment."""
+        if env_file is not None:
+            load_dotenv(dotenv_path=env_file, override=False)
+        else:
+            load_dotenv(override=False)
+
+        default_model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
+
+        return cls(
+            telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+            telegram_allowed_user_id=_as_int(os.getenv("TELEGRAM_ALLOWED_USER_ID"), 0),
+            gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+            gemini_model=default_model,
+            orchestrator_model=os.getenv("ORCHESTRATOR_MODEL", default_model).strip() or default_model,
+            specialist_model=os.getenv("SPECIALIST_MODEL", default_model).strip() or default_model,
+            max_output_tokens=_as_int(os.getenv("MAX_OUTPUT_TOKENS"), 1024),
+            max_history_messages=_as_int(os.getenv("MAX_HISTORY_MESSAGES"), 12),
+            max_tool_iterations=_as_int(os.getenv("MAX_TOOL_ITERATIONS"), 6),
+            thinking_budget=_as_int(os.getenv("THINKING_BUDGET"), 0),
+            use_mock_google=_as_bool(os.getenv("USE_MOCK_GOOGLE"), True),
+            use_mock_llm=_as_bool(os.getenv("USE_MOCK_LLM"), False),
+            google_credentials_path=_resolve_container_or_local_path(
+                os.getenv("GOOGLE_CREDENTIALS_PATH", "/app/credentials/service_account.json"),
+                "credentials/service_account.json",
+            ),
+            google_token_path=_resolve_container_or_local_path(
+                os.getenv("GOOGLE_TOKEN_PATH", "/app/data/google_token.json"),
+                "data/google_token.json",
+            ),
+            google_calendar_id=os.getenv("GOOGLE_CALENDAR_ID", "primary").strip() or "primary",
+            google_extra_calendars=os.getenv("GOOGLE_EXTRA_CALENDARS", "").strip(),
+            expenses_sheet_id=os.getenv("EXPENSES_SHEET_ID", "").strip(),
+            expenses_sheet_range=os.getenv("EXPENSES_SHEET_RANGE", "Gastos!A1:F200").strip() or "Gastos!A1:F200",
+            timezone=os.getenv("TIMEZONE", "Europe/Madrid").strip() or "Europe/Madrid",
+            vault_path=_resolve_container_or_local_path(
+                os.getenv("VAULT_PATH", "/app/vault_demo"),
+                "vault_demo",
+            ),
+            db_path=_resolve_container_or_local_path(
+                os.getenv("DB_PATH", "/app/data/demo.db"),
+                "data/demo.db",
+            ),
+            git_user_name=os.getenv("GIT_USER_NAME", "Agente Obsidian").strip() or "Agente Obsidian",
+            git_user_email=os.getenv("GIT_USER_EMAIL", "agente@local.demo").strip() or "agente@local.demo",
+            log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO",
+            tts_mode=(os.getenv("TTS_MODE", "auto").strip().lower() or "auto"),
+            tts_voice=os.getenv("TTS_VOICE", "es-ES-AlvaroNeural").strip() or "es-ES-AlvaroNeural",
+            tts_max_chars=_as_int(os.getenv("TTS_MAX_CHARS"), 600),
+            repo_path=_resolve_repo_path(os.getenv("REPO_PATH", "")),
+            web_enabled=_as_bool(os.getenv("WEB_ENABLED"), True),
+            web_host=os.getenv("WEB_HOST", "0.0.0.0").strip() or "0.0.0.0",
+            web_port=_as_int(os.getenv("WEB_PORT"), 8000),
+        )
+
+    def validate_for_runtime(self) -> None:
+        """Verify mandatory runtime credentials are configured."""
+        if not self.telegram_bot_token:
+            raise ValueError("TELEGRAM_BOT_TOKEN es obligatorio en .env.")
+        if self.telegram_allowed_user_id <= 0:
+            raise ValueError("TELEGRAM_ALLOWED_USER_ID debe ser un ID numérico válido de Telegram.")
+        if not self.use_mock_llm and not self.gemini_api_key:
+            raise ValueError(
+                "GEMINI_API_KEY es obligatorio cuando USE_MOCK_LLM=false. "
+                "Para probar sin gastar tokens ni API key, activa USE_MOCK_LLM=true."
+            )
+        if not self.use_mock_google and not self.expenses_sheet_id:
+            raise ValueError("EXPENSES_SHEET_ID es obligatorio cuando USE_MOCK_GOOGLE=false.")

@@ -1,0 +1,160 @@
+"""Application composition root (channel-agnostic for Telegram and future Web API)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from src.agents.calendar_agent import build_calendar_agent
+from src.agents.engineer import build_engineer_agent
+from src.agents.finance_agent import build_finance_agent
+from src.agents.graphic_agent import build_graphics_agent
+from src.agents.librarian import build_librarian_agent
+from src.agents.memory_agent import build_memory_agent
+from src.agents.orchestrator import OrchestratorService
+from src.config import Settings
+from src.core.database import Database
+from src.core.interfaces import LLMClient
+from src.core.llm_gemini import GoogleGenAIClient
+from src.core.llm_mock import MockLLMClient
+from src.core.memory import PreferenceMemoryStore
+from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
+from src.tools.calendar_api import CalendarService
+from src.tools.engineer import RepoEngineerService
+from src.tools.finance_api import FinanceService
+from src.tools.graphics import GraphicsService
+from src.tools.obsidian import ObsidianVaultService
+
+
+@dataclass
+class AppContainer:
+    """Holds initialized runtime services for the agent fleet."""
+
+    settings: Settings
+    db: Database
+    vault_service: ObsidianVaultService
+    memory_store: PreferenceMemoryStore
+    calendar_service: CalendarService
+    finance_service: FinanceService
+    engineer_service: RepoEngineerService
+    graphics_service: GraphicsService
+    orchestrator: OrchestratorService
+    tts_provider: TTSProvider
+
+
+def build_llm_client(settings: Settings) -> LLMClient:
+    """Instantiate the configured LLM client (Google GenAI or zero-cost Mock)."""
+    if settings.use_mock_llm:
+        return MockLLMClient()
+    return GoogleGenAIClient(api_key=settings.gemini_api_key)
+
+
+def build_tts_provider(settings: Settings) -> TTSProvider:
+    """Instantiate the configured TTS provider (Edge TTS or Mock)."""
+    if settings.use_mock_llm:
+        return MockTTSProvider(max_chars=settings.tts_max_chars)
+    return EdgeTTSProvider(voice=settings.tts_voice, max_chars=settings.tts_max_chars)
+
+
+def build_app_container(settings: Settings) -> AppContainer:
+    """Initialize DB, Obsidian vault (with Git init), tools, specialists, and orchestrator."""
+    db = Database(settings.db_path)
+
+    vault_service = ObsidianVaultService(
+        vault_path=settings.vault_path,
+        git_user_name=settings.git_user_name,
+        git_user_email=settings.git_user_email,
+    )
+    vault_service.initialize_vault()
+    memory_store = PreferenceMemoryStore(db=db, vault_service=vault_service)
+
+    calendar_service = CalendarService(
+        use_mock=settings.use_mock_google,
+        db=db,
+        data_dir=settings.db_path.parent,
+        credentials_path=settings.google_credentials_path,
+        token_path=settings.google_token_path,
+        calendar_id=settings.google_calendar_id,
+        extra_calendars=settings.google_extra_calendars,
+        timezone_name=settings.timezone,
+    )
+
+    finance_service = FinanceService(
+        use_mock=settings.use_mock_google,
+        sheet_id=settings.expenses_sheet_id,
+        sheet_range=settings.expenses_sheet_range,
+        credentials_path=settings.google_credentials_path,
+        token_path=settings.google_token_path,
+    )
+    engineer_service = RepoEngineerService(
+        repo_path=settings.repo_path,
+        db=db,
+        settings=settings,
+    )
+    graphics_service = GraphicsService()
+
+    llm_client = build_llm_client(settings)
+
+    librarian = build_librarian_agent(
+        vault_service=vault_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
+    calendar_agent = build_calendar_agent(
+        calendar_service=calendar_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
+    finance_agent = build_finance_agent(
+        finance_service=finance_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
+    memory_agent = build_memory_agent(
+        memory_store=memory_store, llm_client=llm_client, db=db, settings=settings
+    )
+    engineer_agent = build_engineer_agent(
+        engineer_service=engineer_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
+    graphics_agent = build_graphics_agent(
+        graphics_service=graphics_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
+
+    orchestrator = OrchestratorService(
+        llm_client=llm_client,
+        db=db,
+        settings=settings,
+        librarian=librarian,
+        calendar_agent=calendar_agent,
+        finance_agent=finance_agent,
+        calendar_service=calendar_service,
+        memory_agent=memory_agent,
+        memory_store=memory_store,
+        engineer_agent=engineer_agent,
+        graphics_agent=graphics_agent,
+    )
+
+    tts_provider = build_tts_provider(settings)
+
+    # Apply persisted runtime overrides from SQLite if present
+    saved = db.get_runtime_settings()
+    if isinstance(saved.get("orchestrator_model"), str) and saved["orchestrator_model"].strip():
+        orchestrator.orchestrator_model = saved["orchestrator_model"].strip()
+    if isinstance(saved.get("max_history_messages"), int) and saved["max_history_messages"] >= 2:
+        orchestrator.max_history_messages = int(saved["max_history_messages"])
+    if isinstance(saved.get("agent_models"), dict):
+        for agent_key, model_val in saved["agent_models"].items():
+            if isinstance(model_val, str) and model_val.strip():
+                if agent_key == "orchestrator":
+                    orchestrator.orchestrator_model = model_val.strip()
+                elif agent_key in orchestrator.specialists:
+                    orchestrator.specialists[agent_key].model_name = model_val.strip()
+    if isinstance(saved.get("tts_max_chars"), int) and saved["tts_max_chars"] >= 100:
+        if hasattr(tts_provider, "max_chars"):
+            setattr(tts_provider, "max_chars", int(saved["tts_max_chars"]))
+
+    return AppContainer(
+        settings=settings,
+        db=db,
+        vault_service=vault_service,
+        memory_store=memory_store,
+        calendar_service=calendar_service,
+        finance_service=finance_service,
+        engineer_service=engineer_service,
+        graphics_service=graphics_service,
+        orchestrator=orchestrator,
+        tts_provider=tts_provider,
+    )

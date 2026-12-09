@@ -1,0 +1,517 @@
+"""Decoupled Orchestrator coordinating the 3 specialist agents and conversation state."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import uuid
+from typing import Any, Callable
+
+from src.agents.base import SpecialistAgent, current_datetime_context
+from src.agents.memory_agent import should_observe_turn
+from src.config import Settings
+from src.core.database import Database
+from src.core.interfaces import (
+    AgentExecutionResult,
+    LLMClient,
+    PendingConfirmationInfo,
+    ToolExecutionRecord,
+    ToolSpec,
+    VisualArtifact,
+)
+from src.core.memory import PreferenceMemoryStore
+from src.tools.calendar_api import CalendarService, current_session_var
+from src.tools.graphics import current_artifacts_var
+
+logger = logging.getLogger(__name__)
+
+_CONFIRM_RE = re.compile(r"^(s[ií]|confirmo|confirmar|adelante|ok|vale|de acuerdo|hazlo|acepto)[\s!.]*$", re.IGNORECASE)
+_CANCEL_RE = re.compile(r"^(no|cancela|cancelar|anula|anular|olv[ií]dalo|mejor no)[\s!.]*$", re.IGNORECASE)
+_FORCE_OVERLAP_RE = re.compile(
+    r"^(no importa que se solapen?|da igual que se solape|ignora(r)? (el )?solapamiento|forzar|adelante con solapamiento)[\s!.]*$",
+    re.IGNORECASE,
+)
+
+
+class OrchestratorService:
+    """Channel-agnostic Orchestrator entry point (reusable by Telegram now and REST API in v2)."""
+
+    def __init__(
+        self,
+        *,
+        llm_client: LLMClient,
+        db: Database,
+        settings: Settings,
+        librarian: SpecialistAgent,
+        calendar_agent: SpecialistAgent,
+        finance_agent: SpecialistAgent,
+        calendar_service: CalendarService,
+        memory_agent: SpecialistAgent | None = None,
+        memory_store: PreferenceMemoryStore | None = None,
+        engineer_agent: SpecialistAgent | None = None,
+        graphics_agent: SpecialistAgent | None = None,
+    ) -> None:
+        self.llm_client = llm_client
+        self.db = db
+        self.settings = settings
+        self.librarian = librarian
+        self.calendar_agent = calendar_agent
+        self.finance_agent = finance_agent
+        self.calendar_service = calendar_service
+        self.memory_agent = memory_agent
+        self.memory_store = memory_store
+        self.engineer_agent = engineer_agent
+        self.graphics_agent = graphics_agent
+        self.orchestrator_model: str = settings.orchestrator_model
+        self.max_history_messages: int = settings.max_history_messages
+
+    @property
+    def specialists(self) -> dict[str, SpecialistAgent]:
+        mapping: dict[str, SpecialistAgent] = {
+            "librarian": self.librarian,
+            "calendar": self.calendar_agent,
+            "finance": self.finance_agent,
+        }
+        if self.memory_agent is not None:
+            mapping["memory"] = self.memory_agent
+        if self.engineer_agent is not None:
+            mapping["engineer"] = self.engineer_agent
+        if self.graphics_agent is not None:
+            mapping["graphics"] = self.graphics_agent
+        return mapping
+
+    def _build_orchestrator_prompt(self) -> str:
+        prefs_block = self.memory_store.get_prompt_block("orchestrator") if self.memory_store else ""
+        memory_desc = (
+            "4. `delegate_to_memory` (Maia - Memoria): Cuando el usuario indique explícitamente una preferencia, regla o corrección "
+            "de comportamiento duradera (ej. 'a partir de ahora prefiero...', 'recuerda que...').\n"
+            if self.memory_agent
+            else ""
+        )
+        engineer_desc = (
+            "5. `delegate_to_engineer` (Valencia - Ingeniero): Para preguntas sobre el repositorio, código fuente, arquitectura, tests, "
+            "Docker, configuración o últimas actualizaciones realizadas en este proyecto (solo lectura).\n"
+            if self.engineer_agent
+            else ""
+        )
+        graphics_desc = (
+            "6. `delegate_to_graphics` (Natalia - Grafista): Para crear gráficas, diagramas o tablas visuales interactivas "
+            "(siempre que el usuario pida una gráfica, comparativa visual, evolución o tabla visual enriquecida, pásale los datos reales).\n"
+            if self.graphics_agent
+            else ""
+        )
+        return (
+            "Eres **Ian**, el Orquestador de una flota personal de agentes.\n"
+            f"{current_datetime_context(self.settings.timezone)}\n\n"
+            "Tienes subagentes especializados:\n"
+            "1. `delegate_to_librarian` (Aitor - Bibliotecario): Notas, conocimiento personal y el vault de Obsidian.\n"
+            "2. `delegate_to_calendar` (Claudia - Secretaria): Agenda, huecos, agendar, modificar o borrar eventos.\n"
+            "3. `delegate_to_finance` (Jaime - Economista): Consultar y resumir gastos/ingresos/ahorro en Google Sheets (solo lectura).\n"
+            f"{memory_desc}{engineer_desc}{graphics_desc}\n"
+            "Instrucciones:\n"
+            "- Si la petición requiere uno o varios especialistas, delega en ellos pasando una tarea clara y autocontenida.\n"
+            "- Formatea tus respuestas usando **Markdown limpio** (negritas, listas y **tablas Markdown** siempre que compares varias filas, gastos o eventos).\n"
+            "- Cuando el usuario pida gráficas o visualizaciones de datos, recaba los datos si hace falta (p. ej. vía Jaime o Claudia) y delega en `delegate_to_graphics`.\n"
+            "- Si un especialista indica que falta confirmación del usuario (p. ej. para modificar o eliminar un evento), "
+            "traslada esa petición de confirmación con total claridad.\n"
+            "- Responde siempre en español, de forma útil, directa y sin inventar datos."
+            f"{prefs_block}"
+        )
+
+    def _build_delegation_tools(
+        self,
+        *,
+        session_id: str,
+        turn_id: str,
+        collected_agents: list[str],
+        collected_tools: list[ToolExecutionRecord],
+        collected_confirmations: list[PendingConfirmationInfo],
+        token_acc: dict[str, int],
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> list[ToolSpec]:
+        def _run_specialist(agent: SpecialistAgent, task: str) -> dict[str, Any]:
+            if on_event is not None:
+                on_event({"type": "agent_start", "agent": agent.name})
+                on_event({"type": "agent", "agent": agent.name})
+            res = agent.run(session_id=session_id, turn_id=turn_id, task=task, on_event=on_event)
+            for name in res.agents_used:
+                if name not in collected_agents:
+                    collected_agents.append(name)
+            collected_tools.extend(res.tools_executed)
+            collected_confirmations.extend(res.pending_confirmations)
+            token_acc["in"] += res.input_tokens
+            token_acc["out"] += res.output_tokens
+            if on_event is not None:
+                on_event({"type": "agent_done", "agent": agent.name})
+            return {
+                "agent": agent.name,
+                "reply": res.reply,
+                "pending_confirmations": [
+                    {"confirmation_id": c.confirmation_id, "summary": c.summary_text}
+                    for c in res.pending_confirmations
+                ],
+            }
+
+        tools = [
+            ToolSpec(
+                name="delegate_to_librarian",
+                description="Delega tareas de búsqueda, lectura, síntesis, creación o edición de notas en Obsidian.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task": {"type": "string", "description": "Instrucción clara para el Agente Bibliotecario."}
+                    },
+                    "required": ["task"],
+                },
+                func=lambda task: _run_specialist(self.librarian, task),
+            ),
+            ToolSpec(
+                name="delegate_to_calendar",
+                description="Delega tareas de consulta, disponibilidad, creación, modificación o eliminación de eventos.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task": {"type": "string", "description": "Instrucción clara para el Agente Calendario."}
+                    },
+                    "required": ["task"],
+                },
+                func=lambda task: _run_specialist(self.calendar_agent, task),
+            ),
+            ToolSpec(
+                name="delegate_to_finance",
+                description="Delega consultas y resúmenes de gastos, ingresos y ahorro desde Google Sheets (solo lectura).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task": {"type": "string", "description": "Instrucción clara para el Agente Finanzas."}
+                    },
+                    "required": ["task"],
+                },
+                func=lambda task: _run_specialist(self.finance_agent, task),
+            ),
+        ]
+        if self.memory_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_memory",
+                    description="Guarda o actualiza preferencias duraderas del usuario para que los agentes aprendan de su estilo.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Preferencia o corrección detectada a memorizar."}
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task: _run_specialist(self.memory_agent, task),
+                )
+            )
+        if self.engineer_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_engineer",
+                    description="Consulta código, arquitectura, tests, Docker y últimas actualizaciones del repositorio (solo lectura).",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Pregunta técnica sobre el repositorio o actualizaciones."}
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task: _run_specialist(self.engineer_agent, task),
+                )
+            )
+        if self.graphics_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_graphics",
+                    description="Delega en Natalia (Grafista) para generar gráficas, diagramas o tablas interactivas HTML/SVG y PNG.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Datos y tipo de gráfica o tabla visual que debe diseñar Natalia."}
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task: _run_specialist(self.graphics_agent, task),
+                )
+            )
+        return tools
+
+    def resolve_confirmation(
+        self,
+        *,
+        session_id: str,
+        confirmation_id: int,
+        approve: bool,
+        allow_overlap: bool = False,
+    ) -> AgentExecutionResult:
+        """Execute or cancel a pending confirmation (callable from Telegram buttons or text)."""
+        turn_id = uuid.uuid4().hex[:12]
+        pending_out: list[PendingConfirmationInfo] = []
+        if approve:
+            result = self.calendar_service.execute_pending_confirmation(
+                confirmation_id, session_id=session_id, allow_overlap=allow_overlap
+            )
+            status = result.get("status", "ok")
+            if status in {"deleted", "updated"}:
+                reply = f"✅ Acción confirmada y ejecutada ({status}):\n```json\n{json.dumps(result, ensure_ascii=False, indent=2)}\n```"
+            elif status == "conflict_detected":
+                conflicts = ", ".join(c.get("title", "?") for c in result.get("conflicts", []))
+                reply = (
+                    f"⚠️ Solapamiento detectado con: {conflicts}.\n"
+                    "¿Quieres que lo ejecute de todas formas ignorando el solapamiento?"
+                )
+                row = self.db.get_pending_confirmation(confirmation_id, session_id=session_id)
+                if row and row["status"] == "pending":
+                    pending_out.append(
+                        PendingConfirmationInfo(
+                            confirmation_id=confirmation_id,
+                            action_type="force_overlap",
+                            summary_text=row["summary_text"],
+                        )
+                    )
+            else:
+                reply = f"⚠️ No se pudo ejecutar la acción confirmada: {result.get('message', status)}"
+        else:
+            result = self.calendar_service.cancel_pending_confirmation(confirmation_id, session_id=session_id)
+            reply = f"❌ Acción cancelada: {result.get('summary_text', result.get('message', ''))}"
+
+        self.db.log_tool_call(
+            session_id=session_id,
+            turn_id=turn_id,
+            agent_name="calendar",
+            tool_name="resolve_confirmation",
+            arguments={"confirmation_id": confirmation_id, "approve": approve, "allow_overlap": allow_overlap},
+            result_preview=reply[:500],
+            status=result.get("status", "ok"),
+        )
+        self.db.add_message(session_id, "assistant", reply)
+        return AgentExecutionResult(reply=reply, agents_used=["calendar"], pending_confirmations=pending_out)
+
+    def handle_user_message(
+        self,
+        session_id: str,
+        user_text: str,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> AgentExecutionResult:
+        """Process a user message end-to-end and return structured agent response."""
+        cleaned_text = user_text.strip()
+        if not cleaned_text:
+            return AgentExecutionResult(reply="Envíame un mensaje con lo que necesites.")
+
+        self.db.add_message(session_id, "user", cleaned_text)
+
+        # Check if user is directly confirming, forcing overlap, or cancelling the active pending confirmation
+        pending = self.db.get_latest_pending_confirmation(session_id)
+        if pending is not None:
+            if _FORCE_OVERLAP_RE.match(cleaned_text):
+                return self.resolve_confirmation(
+                    session_id=session_id, confirmation_id=int(pending["id"]), approve=True, allow_overlap=True
+                )
+            if _CONFIRM_RE.match(cleaned_text):
+                return self.resolve_confirmation(
+                    session_id=session_id, confirmation_id=int(pending["id"]), approve=True
+                )
+            if _CANCEL_RE.match(cleaned_text):
+                return self.resolve_confirmation(
+                    session_id=session_id, confirmation_id=int(pending["id"]), approve=False
+                )
+            # Any new request supersedes older pending confirmations so stale ones don't hijack later "confirmo"
+            self.db.cancel_all_pending_confirmations(session_id)
+
+        turn_id = uuid.uuid4().hex[:12]
+        history = self.db.get_recent_messages(session_id, limit=self.max_history_messages)
+
+        messages: list[Any] = []
+        for msg in history:
+            if msg["role"] == "user":
+                messages.append(self.llm_client.make_user_message(msg["content"]))
+            else:
+                messages.append(self.llm_client.make_model_message(msg["content"]))
+
+        collected_agents: list[str] = ["orchestrator"]
+        collected_tools: list[ToolExecutionRecord] = []
+        collected_confirmations: list[PendingConfirmationInfo] = []
+        collected_artifacts: list[VisualArtifact] = []
+        token_acc = {"in": 0, "out": 0}
+        orch_in = 0
+        orch_out = 0
+        final_reply = ""
+
+        delegation_tools = self._build_delegation_tools(
+            session_id=session_id,
+            turn_id=turn_id,
+            collected_agents=collected_agents,
+            collected_tools=collected_tools,
+            collected_confirmations=collected_confirmations,
+            token_acc=token_acc,
+            on_event=on_event,
+        )
+        tool_map = {t.name: t for t in delegation_tools}
+
+        token_ctx = current_session_var.set(session_id)
+        artifacts_ctx = current_artifacts_var.set(collected_artifacts)
+        try:
+            for _ in range(self.settings.max_tool_iterations):
+                turn_res = self.llm_client.generate(
+                    model=self.orchestrator_model,
+                    system_instruction=self._build_orchestrator_prompt(),
+                    messages=messages,
+                    tools=delegation_tools,
+                    max_output_tokens=self.settings.max_output_tokens,
+                    thinking_budget=self.settings.thinking_budget,
+                )
+                orch_in += turn_res.input_tokens
+                orch_out += turn_res.output_tokens
+
+                if not turn_res.function_calls:
+                    final_reply = turn_res.text or "Listo."
+                    break
+
+                # Announce simultaneous multi-agent batch if multiple specialists are called in one turn
+                if on_event is not None:
+                    batch_specialists = []
+                    for c in turn_res.function_calls:
+                        if c.name.startswith("delegate_to_"):
+                            target_name = c.name.removeprefix("delegate_to_")
+                            if target_name not in batch_specialists:
+                                batch_specialists.append(target_name)
+                    if len(batch_specialists) > 1:
+                        on_event({"type": "agent_batch", "agents": batch_specialists})
+
+                messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
+                tool_results: list[dict[str, Any]] = []
+
+                for call in turn_res.function_calls:
+                    tool = tool_map.get(call.name)
+                    if not tool:
+                        payload = {"status": "error", "message": f"Subagente desconocido: {call.name}"}
+                        status = "error"
+                    else:
+                        try:
+                            payload = tool.func(**call.args)
+                            status = "ok"
+                        except Exception as exc:
+                            logger.exception("Error delegando en %s", call.name)
+                            payload = {"status": "error", "message": str(exc)}
+                            status = "error"
+
+                    preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
+                    self.db.log_tool_call(
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        agent_name="orchestrator",
+                        tool_name=call.name,
+                        arguments=call.args,
+                        result_preview=preview,
+                        status=status,
+                    )
+                    collected_tools.append(
+                        ToolExecutionRecord(
+                            agent_name="orchestrator",
+                            tool_name=call.name,
+                            arguments=call.args,
+                            result_preview=preview,
+                            status=status,
+                        )
+                    )
+                    tool_results.append(payload)
+
+                messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
+            else:
+                final_reply = "Se alcanzó el máximo de pasos de coordinación para esta solicitud."
+        finally:
+            current_artifacts_var.reset(artifacts_ctx)
+            current_session_var.reset(token_ctx)
+
+        self.db.log_agent_run(
+            session_id=session_id,
+            turn_id=turn_id,
+            agent_name="orchestrator",
+            model_name=self.orchestrator_model,
+            input_tokens=orch_in,
+            output_tokens=orch_out,
+            summary=final_reply,
+        )
+        self.db.add_message(session_id, "assistant", final_reply)
+
+        if (
+            self.memory_agent is not None
+            and "memory" not in collected_agents
+            and not self.settings.use_mock_llm
+            and should_observe_turn(cleaned_text)
+        ):
+            self._spawn_memory_observer(session_id=session_id, user_text=cleaned_text, assistant_reply=final_reply)
+
+        return AgentExecutionResult(
+            reply=final_reply,
+            agents_used=collected_agents,
+            tools_executed=collected_tools,
+            pending_confirmations=collected_confirmations,
+            visual_artifacts=collected_artifacts,
+            input_tokens=orch_in + token_acc["in"],
+            output_tokens=orch_out + token_acc["out"],
+        )
+
+    def handle_user_audio(
+        self,
+        session_id: str,
+        audio_bytes: bytes,
+        mime_type: str = "audio/ogg",
+        caption: str = "",
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> tuple[str, AgentExecutionResult]:
+        """Transcribe audio via STT and route the resulting request through the Orchestrator."""
+        if on_event is not None:
+            on_event({"type": "stt"})
+        transcript = self.llm_client.transcribe_audio(
+            audio_bytes=audio_bytes,
+            mime_type=mime_type,
+            model=self.orchestrator_model,
+        ).strip()
+
+        if not transcript or transcript == "[SIN_VOZ]":
+            return "", AgentExecutionResult(
+                reply="No he detectado voz inteligible en ese audio. ¿Puedes repetirlo?"
+            )
+
+        combined = f"{transcript}\n({caption.strip()})" if caption.strip() else transcript
+        result = self.handle_user_message(session_id, combined, on_event=on_event)
+        return transcript, result
+
+    def _spawn_memory_observer(self, *, session_id: str, user_text: str, assistant_reply: str) -> None:
+        """Run the Memory Agent asynchronously after a turn containing preference cues."""
+        if self.memory_agent is None:
+            return
+
+        def _worker() -> None:
+            try:
+                task = (
+                    "Analiza este intercambio reciente del usuario y decide si contiene alguna preferencia "
+                    "o corrección duradera que guardar o actualizar en memoria:\n\n"
+                    f"Usuario: {user_text}\n"
+                    f"Asistente: {assistant_reply[:500]}"
+                )
+                self.memory_agent.run(session_id=session_id, turn_id=f"mem_{uuid.uuid4().hex[:8]}", task=task)
+            except Exception:
+                logger.exception("Error en observador asíncrono de memoria")
+
+        threading.Thread(target=_worker, daemon=True, name="memory-observer").start()
+
+    def learn_from_recent_chat(self, session_id: str, limit: int = 12) -> AgentExecutionResult:
+        """Explicitly analyze recent messages in SQLite to extract/update learned preferences."""
+        if self.memory_agent is None:
+            return AgentExecutionResult(reply="El Agente de Memoria no está habilitado.")
+        recent = self.db.get_recent_messages(session_id, limit=limit)
+        if not recent:
+            return AgentExecutionResult(reply="No hay mensajes recientes para analizar.")
+        transcript = "\n".join(f"{m['role'].upper()}: {m['content'][:400]}" for m in recent)
+        task = (
+            "Revisa esta conversación reciente y guarda o actualiza las preferencias duraderas del usuario "
+            "(formato, rangos por defecto, criterios de finanzas/calendario/notas). "
+            "Si ya existe una regla previa sobre el mismo tema, actualízala con el mismo `pref_key`:\n\n"
+            f"{transcript}"
+        )
+        return self.memory_agent.run(session_id=session_id, turn_id=f"learn_{uuid.uuid4().hex[:8]}", task=task)

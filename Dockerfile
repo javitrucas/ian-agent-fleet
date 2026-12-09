@@ -1,0 +1,37 @@
+FROM node:22-slim AS web-builder
+
+WORKDIR /web
+COPY web/package*.json ./
+RUN npm install
+COPY web/ ./
+RUN npm run build
+
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates ffmpeg libcairo2 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Configuración global de Git para respaldos automáticos del vault de Obsidian
+RUN git config --global user.name "Agente Obsidian" \
+    && git config --global user.email "agente@local.demo" \
+    && git config --global init.defaultBranch main \
+    && git config --global --add safe.directory /app/vault_demo
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY src/ ./src/
+COPY tests/ ./tests/
+COPY --from=web-builder /web/dist ./web/dist
+COPY README.md requirements.txt requirements-dev.txt docker-compose.yml Dockerfile ./
+
+RUN mkdir -p /app/vault_demo /app/data /app/credentials
+
+CMD ["python", "-m", "src.main"]

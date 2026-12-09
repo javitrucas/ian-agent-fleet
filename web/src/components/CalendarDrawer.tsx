@@ -1,0 +1,680 @@
+import React, { useMemo, useState } from "react";
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  MapPin,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { CalendarEventItem, CalendarResponse } from "../types";
+
+export type CalendarViewMode = "day" | "week" | "month" | "year";
+
+interface CalendarDrawerProps {
+  open: boolean;
+  loading: boolean;
+  data: CalendarResponse | null;
+  viewMode: CalendarViewMode;
+  anchorDate: Date;
+  onChangeView: (view: CalendarViewMode, nextDate?: Date) => void;
+  onClose: () => void;
+  onRefresh: () => void;
+  onResolveConfirmation: (id: number, approve: boolean, allowOverlap?: boolean) => void;
+  onQuickCreateEvent: (payload: {
+    title: string;
+    start_iso: string;
+    end_iso: string;
+    description: string;
+    calendar_id: string;
+  }) => Promise<void>;
+  onAskClaudiaDelete: (ev: CalendarEventItem) => void;
+}
+
+const WEEKDAYS_SHORT = ["L", "M", "X", "J", "V", "S", "D"];
+const MONTHS_ES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getMonday(d: Date): Date {
+  const copy = new Date(d);
+  const diff = (copy.getDay() + 6) % 7;
+  copy.setDate(copy.getDate() - diff);
+  copy.setHours(0, 0, 0, 0);
+  return copy;
+}
+
+function formatTimeRange(start: string, end: string): string {
+  if (start.length === 10) return "Todo el día";
+  return `${start.slice(11, 16)} - ${end.slice(11, 16)}`;
+}
+
+function calendarColor(calName?: string): string {
+  if (!calName) return "#38BDF8";
+  if (calName.toLowerCase().includes("nuestra")) return "#60A5FA";
+  return "#34D399";
+}
+
+export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
+  open,
+  loading,
+  data,
+  viewMode,
+  anchorDate,
+  onChangeView,
+  onClose,
+  onRefresh,
+  onResolveConfirmation,
+  onQuickCreateEvent,
+  onAskClaudiaDelete,
+}) => {
+  const [selectedDayIso, setSelectedDayIso] = useState<string>(() => toIsoDate(anchorDate));
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newStartTime, setNewStartTime] = useState("10:00");
+  const [newEndTime, setNewEndTime] = useState("11:00");
+  const [newDesc, setNewDesc] = useState("");
+  const [newCalId, setNewCalId] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, CalendarEventItem[]>();
+    for (const ev of data?.events || []) {
+      const sIso = ev.start.slice(0, 10);
+      const list = map.get(sIso) || [];
+      list.push(ev);
+      map.set(sIso, list);
+    }
+    return map;
+  }, [data]);
+
+  if (!open) return null;
+
+  const todayIso = toIsoDate(new Date());
+
+  const stepPeriod = (delta: number) => {
+    const d = new Date(anchorDate);
+    if (viewMode === "day") d.setDate(d.getDate() + delta);
+    else if (viewMode === "week") d.setDate(d.getDate() + delta * 7);
+    else if (viewMode === "month") d.setMonth(d.getMonth() + delta);
+    else d.setFullYear(d.getFullYear() + delta);
+    setSelectedDayIso(toIsoDate(d));
+    onChangeView(viewMode, d);
+  };
+
+  const goToday = () => {
+    const now = new Date();
+    setSelectedDayIso(toIsoDate(now));
+    onChangeView(viewMode, now);
+  };
+
+  const monthCells = (() => {
+    const first = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
+    const startGrid = getMonday(first);
+    const cells: Date[] = [];
+    for (let i = 0; i < 42; i++) {
+      const c = new Date(startGrid);
+      c.setDate(startGrid.getDate() + i);
+      cells.push(c);
+    }
+    return cells;
+  })();
+
+  const weekDays = (() => {
+    const mon = getMonday(anchorDate);
+    return Array.from({ length: 7 }, (_, i) => {
+      const c = new Date(mon);
+      c.setDate(mon.getDate() + i);
+      return c;
+    });
+  })();
+
+  const headingLabel = (() => {
+    if (viewMode === "year") return String(anchorDate.getFullYear());
+    if (viewMode === "month") return `${MONTHS_ES[anchorDate.getMonth()]} ${anchorDate.getFullYear()}`;
+    if (viewMode === "week") {
+      const wStart = weekDays[0];
+      const wEnd = weekDays[6];
+      return `${wStart.getDate()} ${MONTHS_ES[wStart.getMonth()].slice(0, 3)} - ${wEnd.getDate()} ${MONTHS_ES[wEnd.getMonth()].slice(0, 3)} ${wEnd.getFullYear()}`;
+    }
+    return new Intl.DateTimeFormat("es-ES", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(anchorDate);
+  })();
+
+  const selectedDayEvents = eventsByDay.get(selectedDayIso) || [];
+
+  const submitCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onQuickCreateEvent({
+        title: newTitle.trim(),
+        start_iso: `${selectedDayIso}T${newStartTime}:00`,
+        end_iso: `${selectedDayIso}T${newEndTime}:00`,
+        description: newDesc.trim(),
+        calendar_id: newCalId || data?.calendars?.[0]?.id || "",
+      });
+      setNewTitle("");
+      setNewDesc("");
+      setShowCreateForm(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <aside className="fixed inset-y-0 right-0 z-40 w-full max-w-4xl glass-drawer flex flex-col shadow-2xl">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-white/10">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
+            <CalendarIcon className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-white">Calendario · Claudia</h2>
+            <p className="text-xs text-slate-400">
+              {data?.mode === "mock" ? "Simulador" : "Google Calendar en vivo"} · {data?.timezone || "Europe/Dublin"}
+            </p>
+          </div>
+        </div>
+
+        {/* View switcher + Navigation */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="glass-pill rounded-xl p-0.5 flex text-xs">
+            {(
+              [
+                { id: "day", label: "Día" },
+                { id: "week", label: "Semana" },
+                { id: "month", label: "Mes" },
+                { id: "year", label: "Año" },
+              ] as const
+            ).map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => onChangeView(v.id, anchorDate)}
+                className={`px-2.5 py-1 rounded-lg transition ${
+                  viewMode === v.id ? "bg-sky-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={goToday}
+            className="glass-pill px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:text-white"
+          >
+            Hoy
+          </button>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => stepPeriod(-1)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-medium text-slate-200 min-w-[130px] text-center capitalize">
+              {headingLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => stepPeriod(1)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowCreateForm((v) => !v)}
+            className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200 text-xs flex items-center gap-1 hover:bg-sky-500/30 transition"
+          >
+            <Plus className="w-3.5 h-3.5" /> Nuevo
+          </button>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            title="Actualizar"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            title="Cerrar"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Pending confirmation banner */}
+      {data?.pending_confirmation && (
+        <div className="mx-6 mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-100">
+            <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <span>{data.pending_confirmation.summary_text}</span>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                onResolveConfirmation(
+                  data.pending_confirmation!.confirmation_id,
+                  true,
+                  data.pending_confirmation!.action_type === "force_overlap",
+                )
+              }
+              className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs"
+            >
+              Confirmar
+            </button>
+            <button
+              type="button"
+              onClick={() => onResolveConfirmation(data.pending_confirmation!.confirmation_id, false, false)}
+              className="px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Create Event Form */}
+      {showCreateForm && (
+        <form onSubmit={submitCreate} className="mx-6 mt-4 glass-pill rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2.5">
+          <input
+            type="text"
+            required
+            placeholder={`Título del evento (${selectedDayIso})`}
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            className="sm:col-span-2 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400/50"
+          />
+          <input
+            type="time"
+            value={newStartTime}
+            onChange={(e) => setNewStartTime(e.target.value)}
+            className="bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-tabular"
+          />
+          <input
+            type="time"
+            value={newEndTime}
+            onChange={(e) => setNewEndTime(e.target.value)}
+            className="bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-tabular"
+          />
+          {data?.calendars && data.calendars.length > 0 && (
+            <select
+              value={newCalId || data.calendars[0].id}
+              onChange={(e) => setNewCalId(e.target.value)}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200"
+            >
+              {data.calendars.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 px-3 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/40 text-sky-100 text-xs font-medium"
+            >
+              {saving ? "Guardando..." : "Crear"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-white/5 text-slate-400 text-xs"
+            >
+              Cerrar
+            </button>
+          </div>
+          <input
+            type="text"
+            placeholder="Nota o descripción opcional..."
+            value={newDesc}
+            onChange={(e) => setNewDesc(e.target.value)}
+            className="sm:col-span-6 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
+          />
+        </form>
+      )}
+
+      {/* Main calendar canvas + side event/day inspector */}
+      <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-5 min-h-0">
+        <div className="lg:col-span-2 flex flex-col min-h-0">
+          {/* MONTH VIEW */}
+          {viewMode === "month" && (
+            <div className="flex-1 flex flex-col">
+              <div className="grid grid-cols-7 gap-1 mb-1">
+                {WEEKDAYS_SHORT.map((w) => (
+                  <div key={w} className="text-[11px] font-medium text-slate-400 text-center py-1">
+                    {w}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 gap-1.5 flex-1">
+                {monthCells.map((cell) => {
+                  const iso = toIsoDate(cell);
+                  const inMonth = cell.getMonth() === anchorDate.getMonth();
+                  const isToday = iso === todayIso;
+                  const isSelected = iso === selectedDayIso;
+                  const dayEvents = eventsByDay.get(iso) || [];
+
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDayIso(iso);
+                        setSelectedEvent(dayEvents[0] || null);
+                      }}
+                      className={`min-h-[74px] rounded-xl p-1.5 text-left flex flex-col gap-1 border transition ${
+                        isSelected
+                          ? "border-sky-400/60 bg-sky-500/12"
+                          : isToday
+                            ? "border-cyan-400/35 bg-cyan-500/5"
+                            : "border-white/8 bg-white/[0.02] hover:border-white/20"
+                      } ${inMonth ? "" : "opacity-40"}`}
+                    >
+                      <span
+                        className={`text-[11px] font-mono-tabular px-1.5 py-0.5 rounded-md w-fit ${
+                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-slate-300"
+                        }`}
+                      >
+                        {cell.getDate()}
+                      </span>
+
+                      <div className="space-y-0.5 w-full overflow-hidden">
+                        {dayEvents.slice(0, 2).map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="text-[10px] px-1.5 py-0.5 rounded truncate text-slate-100"
+                            style={{
+                              backgroundColor: `${calendarColor(ev.calendar_name)}24`,
+                              borderLeft: `2px solid ${calendarColor(ev.calendar_name)}`,
+                            }}
+                          >
+                            {ev.title}
+                          </div>
+                        ))}
+                        {dayEvents.length > 2 && (
+                          <span className="text-[9px] text-slate-400 pl-1">+{dayEvents.length - 2} más</span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* WEEK VIEW */}
+          {viewMode === "week" && (
+            <div className="grid grid-cols-1 sm:grid-cols-7 gap-2">
+              {weekDays.map((day) => {
+                const iso = toIsoDate(day);
+                const dayEvs = eventsByDay.get(iso) || [];
+                const isSelected = iso === selectedDayIso;
+                const isToday = iso === todayIso;
+                return (
+                  <div
+                    key={iso}
+                    onClick={() => setSelectedDayIso(iso)}
+                    className={`rounded-2xl p-2.5 border min-h-[240px] cursor-pointer transition flex flex-col gap-2 ${
+                      isSelected
+                        ? "border-sky-400/60 bg-sky-500/10"
+                        : "border-white/10 bg-white/[0.02] hover:border-white/20"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                      <span className="text-[11px] uppercase text-slate-400">
+                        {new Intl.DateTimeFormat("es-ES", { weekday: "short" }).format(day)}
+                      </span>
+                      <span
+                        className={`text-xs font-mono-tabular px-1.5 py-0.5 rounded ${
+                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-slate-200"
+                        }`}
+                      >
+                        {day.getDate()}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {dayEvs.length === 0 ? (
+                        <p className="text-[10px] text-slate-600">Libre</p>
+                      ) : (
+                        dayEvs.map((ev) => (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedDayIso(iso);
+                              setSelectedEvent(ev);
+                            }}
+                            className="w-full text-left p-1.5 rounded-lg text-[11px] text-slate-100 hover:brightness-110 transition"
+                            style={{
+                              backgroundColor: `${calendarColor(ev.calendar_name)}22`,
+                              borderLeft: `2px solid ${calendarColor(ev.calendar_name)}`,
+                            }}
+                          >
+                            <div className="font-mono-tabular text-[9px] text-slate-300">
+                              {formatTimeRange(ev.start, ev.end)}
+                            </div>
+                            <div className="font-medium truncate">{ev.title}</div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* DAY VIEW */}
+          {viewMode === "day" && (
+            <div className="space-y-2.5">
+              {(eventsByDay.get(toIsoDate(anchorDate)) || []).length === 0 ? (
+                <div className="glass-pill rounded-2xl p-8 text-center text-sm text-slate-400">
+                  Sin eventos para este día. Pulsa «Nuevo» para agendar algo.
+                </div>
+              ) : (
+                (eventsByDay.get(toIsoDate(anchorDate)) || []).map((ev) => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => setSelectedEvent(ev)}
+                    className={`w-full text-left glass-pill rounded-2xl p-4 flex items-start justify-between gap-3 transition ${
+                      selectedEvent?.id === ev.id ? "border-sky-400/50 bg-sky-500/10" : "hover:border-white/20"
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: calendarColor(ev.calendar_name) }}
+                        />
+                        <span className="text-sm font-semibold text-white">{ev.title}</span>
+                      </div>
+                      <div className="text-xs font-mono-tabular text-sky-300 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
+                        {formatTimeRange(ev.start, ev.end)}
+                      </div>
+                      {ev.location && (
+                        <div className="text-xs text-slate-400 flex items-center gap-1">
+                          <MapPin className="w-3 h-3" /> {ev.location}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300">
+                      {ev.calendar_name || "Calendario"}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* YEAR VIEW */}
+          {viewMode === "year" && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {MONTHS_ES.map((mName, mIdx) => {
+                const y = anchorDate.getFullYear();
+                const first = new Date(y, mIdx, 1);
+                const daysInMonth = new Date(y, mIdx + 1, 0).getDate();
+                const startOffset = (first.getDay() + 6) % 7;
+                return (
+                  <div
+                    key={mName}
+                    onClick={() => onChangeView("month", new Date(y, mIdx, 1))}
+                    className="glass-pill rounded-2xl p-3 cursor-pointer hover:border-sky-400/40 transition"
+                  >
+                    <div className="text-xs font-semibold text-slate-200 mb-2">{mName}</div>
+                    <div className="grid grid-cols-7 gap-0.5 text-[9px] text-center">
+                      {Array.from({ length: startOffset }).map((_, k) => (
+                        <span key={`e-${k}`} />
+                      ))}
+                      {Array.from({ length: daysInMonth }, (_, dIdx) => {
+                        const dayNum = dIdx + 1;
+                        const iso = `${y}-${String(mIdx + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+                        const count = (eventsByDay.get(iso) || []).length;
+                        return (
+                          <span
+                            key={iso}
+                            className={`rounded py-0.5 font-mono-tabular ${
+                              count >= 3
+                                ? "bg-sky-400 text-slate-950 font-bold"
+                                : count > 0
+                                  ? "bg-sky-500/35 text-sky-100"
+                                  : "text-slate-500"
+                            }`}
+                          >
+                            {dayNum}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Right Detail Panel: Selected Day & Selected Event */}
+        <div className="glass-pill rounded-2xl p-4 flex flex-col gap-4 h-fit">
+          <div>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs uppercase tracking-wider text-slate-400">Día seleccionado</h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateForm(true)}
+                className="text-[11px] text-sky-300 hover:text-sky-200"
+              >
+                + Añadir evento
+              </button>
+            </div>
+            <p className="text-sm font-semibold text-white mt-1 capitalize">
+              {new Intl.DateTimeFormat("es-ES", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              }).format(new Date(`${selectedDayIso}T12:00:00`))}
+            </p>
+          </div>
+
+          <div className="space-y-2 max-h-60 overflow-y-auto">
+            {selectedDayEvents.length === 0 ? (
+              <p className="text-xs text-slate-500">No hay eventos en esta fecha.</p>
+            ) : (
+              selectedDayEvents.map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => setSelectedEvent(ev)}
+                  className={`w-full text-left rounded-xl p-2.5 border transition text-xs ${
+                    selectedEvent?.id === ev.id
+                      ? "border-sky-400/50 bg-sky-500/15"
+                      : "border-white/10 bg-white/[0.02] hover:border-white/25"
+                  }`}
+                >
+                  <div className="font-mono-tabular text-[11px] text-sky-300">
+                    {formatTimeRange(ev.start, ev.end)}
+                  </div>
+                  <div className="font-medium text-white mt-0.5">{ev.title}</div>
+                  {ev.calendar_name && <div className="text-[10px] text-slate-400 mt-0.5">{ev.calendar_name}</div>}
+                </button>
+              ))
+            )}
+          </div>
+
+          {selectedEvent && (
+            <div className="border-t border-white/10 pt-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <h4 className="text-sm font-semibold text-white">{selectedEvent.title}</h4>
+                <button
+                  type="button"
+                  onClick={() => onAskClaudiaDelete(selectedEvent)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 text-[11px]"
+                  title="Solicitar eliminación con confirmación"
+                >
+                  <Trash2 className="w-3 h-3" /> Borrar
+                </button>
+              </div>
+              <p className="text-xs font-mono-tabular text-sky-300">
+                {formatTimeRange(selectedEvent.start, selectedEvent.end)} · {selectedEvent.calendar_name}
+              </p>
+              {selectedEvent.location && (
+                <p className="text-xs text-slate-400">Ubicación: {selectedEvent.location}</p>
+              )}
+              {selectedEvent.description && (
+                <p className="text-xs text-slate-300 whitespace-pre-wrap">{selectedEvent.description}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+};

@@ -1,0 +1,438 @@
+"""Telegram long-polling interface strictly restricted to TELEGRAM_ALLOWED_USER_ID."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import logging
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+from src.agents.orchestrator import OrchestratorService
+from src.config import Settings
+from src.core.database import Database
+from src.core.interfaces import PendingConfirmationInfo
+from src.core.tts import TTSProvider
+
+logger = logging.getLogger(__name__)
+
+_TELEGRAM_MSG_LIMIT = 4000
+_MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+
+def _split_text(text: str, limit: int = _TELEGRAM_MSG_LIMIT) -> list[str]:
+    if len(text) <= limit:
+        return [text]
+    chunks: list[str] = []
+    remaining = text
+    while remaining:
+        if len(remaining) <= limit:
+            chunks.append(remaining)
+            break
+        cut = remaining.rfind("\n", 0, limit)
+        if cut <= 0:
+            cut = limit
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:].lstrip("\n")
+    return chunks
+
+
+def _build_confirmation_keyboard(pending: list[PendingConfirmationInfo]) -> InlineKeyboardMarkup | None:
+    if not pending:
+        return None
+    conf = pending[-1]
+    if conf.action_type == "force_overlap":
+        return InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("⚠️ Ignorar solapamiento", callback_data=f"conf:force:{conf.confirmation_id}"),
+                    InlineKeyboardButton("❌ Cancelar", callback_data=f"conf:no:{conf.confirmation_id}"),
+                ]
+            ]
+        )
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("✅ Confirmar", callback_data=f"conf:yes:{conf.confirmation_id}"),
+                InlineKeyboardButton("❌ Cancelar", callback_data=f"conf:no:{conf.confirmation_id}"),
+            ]
+        ]
+    )
+
+
+class TelegramBotAdapter:
+    """Thin Telegram adapter delegating all intelligence to `OrchestratorService`."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        orchestrator: OrchestratorService,
+        db: Database,
+        tts_provider: TTSProvider | None = None,
+    ) -> None:
+        self.settings = settings
+        self.orchestrator = orchestrator
+        self.db = db
+        self.tts_provider = tts_provider
+
+    def _is_authorized(self, update: Update) -> bool:
+        user = update.effective_user
+        if user is None:
+            return False
+        if user.id != self.settings.telegram_allowed_user_id:
+            logger.warning("Mensaje ignorado de usuario no autorizado: user_id=%s", user.id)
+            return False
+        return True
+
+    def _session_id(self, update: Update) -> str:
+        user = update.effective_user
+        return f"telegram:{user.id}" if user else "telegram:unknown"
+
+    async def _send_reply(
+        self,
+        update: Update,
+        text: str,
+        reply_markup: InlineKeyboardMarkup | None = None,
+    ) -> None:
+        chunks = _split_text(text)
+        target_msg = update.effective_message
+        if target_msg is None:
+            return
+        for idx, chunk in enumerate(chunks):
+            markup = reply_markup if idx == len(chunks) - 1 else None
+            await target_msg.reply_text(chunk, reply_markup=markup)
+
+    async def _effective_tts_mode(self, session_id: str) -> str:
+        override = await asyncio.to_thread(self.db.get_session_tts_mode, session_id)
+        if override in {"auto", "on", "off"}:
+            return override
+        return self.settings.tts_mode if self.settings.tts_mode in {"auto", "on", "off"} else "auto"
+
+    async def _maybe_send_tts(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        *,
+        session_id: str,
+        reply_text: str,
+        input_was_voice: bool,
+        agent_name: str | None = None,
+    ) -> None:
+        if self.tts_provider is None:
+            return
+        mode = await self._effective_tts_mode(session_id)
+        if mode == "off" or (mode == "auto" and not input_was_voice):
+            return
+
+        target_msg = update.effective_message
+        if target_msg is None:
+            return
+
+        try:
+            await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.RECORD_VOICE)
+            tts_res = await self.tts_provider.synthesize_async(reply_text, agent_name=agent_name)
+            if not tts_res.audio_bytes:
+                return
+            bio = io.BytesIO(tts_res.audio_bytes)
+            bio.name = tts_res.filename
+            if tts_res.is_voice_note:
+                await target_msg.reply_voice(voice=bio)
+            else:
+                await target_msg.reply_audio(audio=bio, title="Respuesta del Asistente")
+        except Exception:
+            logger.exception("Error sintetizando o enviando respuesta de voz TTS")
+
+    async def _send_visual_artifacts(self, update: Update, artifacts: list) -> None:
+        target_msg = update.effective_message
+        if target_msg is None or not artifacts:
+            return
+        for art in artifacts:
+            try:
+                if getattr(art, "png_b64", None):
+                    bio = io.BytesIO(base64.b64decode(art.png_b64))
+                    bio.name = f"{art.artifact_id}.png"
+                    caption = f"{art.title}\n{art.summary}".strip()[:1000]
+                    await target_msg.reply_photo(photo=bio, caption=caption or None)
+                elif getattr(art, "svg", None):
+                    bio = io.BytesIO(art.svg.encode("utf-8"))
+                    bio.name = f"{art.artifact_id}.svg"
+                    await target_msg.reply_document(document=bio, caption=art.title[:1000])
+            except Exception:
+                logger.exception("Error enviando artefacto visual a Telegram")
+
+    async def cmd_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        msg = (
+            "🤖 *Flota de Agentes Personales lista*\n\n"
+            "Soy tu Orquestador. Puedo delegar en:\n"
+            "• 📚 *Bibliotecario (Obsidian):* buscar, sintetizar, crear y actualizar notas con backup Git.\n"
+            "• 📅 *Calendario:* ver eventos, comprobar huecos, agendar y editar/borrar con confirmación.\n"
+            "• 💰 *Finanzas:* consultar y resumir gastos (solo lectura).\n"
+            "• 🧠 *Memoria:* aprende tus preferencias en `02_Areas/Preferencias_Agentes.md`.\n"
+            "• 🛠️ *Ingeniero:* responde sobre el código, arquitectura y últimas actualizaciones del repo.\n\n"
+            "Comandos: /help, /status, /memoria, /aprender, /voz, /clear"
+        )
+        await update.effective_message.reply_text(msg, parse_mode="Markdown")
+
+    async def cmd_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        msg = (
+            "Ejemplos de lo que puedes pedirme:\n"
+            "• \"¿Qué tengo en mi calendario esta semana?\"\n"
+            "• \"Agenda una reunión mañana de 16:00 a 17:00\"\n"
+            "• \"Elimina el evento de comida con Marta\"\n"
+            "• \"Resume mis gastos de este mes por categoría\"\n"
+            "• \"Guarda una idea en el proyecto de Agentes sobre usar SQLite\"\n"
+            "• \"¿Qué notas tengo sobre Finanzas?\"\n"
+            "• \"¿Qué archivos tiene el repositorio y cuáles fueron los últimos cambios?\"\n\n"
+            "/status — Ver modelo activo, modo simulador y últimas ejecuciones.\n"
+            "/memoria — Ver preferencias aprendidas activas.\n"
+            "/aprender — Analizar el chat reciente y guardar nuevas preferencias.\n"
+            "/voz [auto|on|off] — Configurar respuestas en audio (TTS).\n"
+            "/clear — Reiniciar el contexto conversacional manteniendo el log en SQLite."
+        )
+        await self._send_reply(update, msg)
+
+    async def cmd_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        session_id = self._session_id(update)
+        activity = await asyncio.to_thread(self.db.get_recent_activity, session_id, 5)
+        llm_mode = "MockLLM ($0)" if self.settings.use_mock_llm else f"Google GenAI ({self.settings.orchestrator_model})"
+        google_mode = "Simulador (USE_MOCK_GOOGLE=true)" if self.settings.use_mock_google else "Google API Real"
+
+        lines = [
+            f"Estado del sistema:",
+            f"• LLM: {llm_mode}",
+            f"• Google Calendar/Sheets: {google_mode}",
+            f"• Tokens acumulados sesión: {activity['total_input_tokens']} in / {activity['total_output_tokens']} out",
+            "",
+            "Últimas herramientas ejecutadas:",
+        ]
+        if not activity["tool_calls"]:
+            lines.append("• (ninguna todavía)")
+        else:
+            for item in activity["tool_calls"]:
+                lines.append(f"• [{item['agent_name']}] {item['tool_name']} -> {item['status']}")
+        await self._send_reply(update, "\n".join(lines))
+
+    async def cmd_clear(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        session_id = self._session_id(update)
+        deleted = await asyncio.to_thread(self.db.clear_session_messages, session_id)
+        await self._send_reply(update, f"Contexto de conversación limpiado ({deleted} mensajes archivados).")
+
+    async def cmd_memoria(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        if self.orchestrator.memory_store is None:
+            await self._send_reply(update, "Memoria de preferencias no disponible.")
+            return
+        data = await asyncio.to_thread(self.orchestrator.memory_store.list_active_preferences)
+        prefs = data.get("preferences", [])
+        if not prefs:
+            await self._send_reply(
+                update,
+                "Todavía no hay preferencias aprendidas activas.\n"
+                "Dime tus preferencias hablando normal o usa /aprender para revisar el chat reciente.",
+            )
+            return
+        lines = ["🧠 Preferencias activas aprendidas (sincronizadas en `02_Areas/Preferencias_Agentes.md`):"]
+        for p in prefs:
+            lines.append(f"• [{p['scope']}:{p['pref_key']}] {p['rule_text']}")
+        await self._send_reply(update, "\n".join(lines))
+
+    async def cmd_aprender(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        session_id = self._session_id(update)
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.TYPING)
+        res = await asyncio.to_thread(self.orchestrator.learn_from_recent_chat, session_id)
+        await self._send_reply(update, f"🧠 Revisión de aprendizaje completada:\n{res.reply}")
+
+    async def cmd_voz(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        session_id = self._session_id(update)
+        args = getattr(context, "args", None) or []
+        if not args:
+            current = await self._effective_tts_mode(session_id)
+            await self._send_reply(
+                update,
+                f"🔊 Modo de voz (TTS) actual: **{current}** (voz: `{self.settings.tts_voice}`).\n"
+                "Usa `/voz auto` (audio solo si mandas voz), `/voz on` (siempre) o `/voz off` (desactivado).",
+            )
+            return
+
+        requested = args[0].strip().lower()
+        if requested not in {"auto", "on", "off"}:
+            await self._send_reply(update, "Valor no válido. Usa: `/voz auto`, `/voz on` o `/voz off`.")
+            return
+        await asyncio.to_thread(self.db.set_session_tts_mode, session_id, requested)
+        await self._send_reply(update, f"🔊 Modo de voz (TTS) actualizado a: **{requested}**.")
+
+    async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        if not update.message or not update.message.text:
+            return
+
+        session_id = self._session_id(update)
+        user_text = update.message.text
+
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.TYPING)
+
+        try:
+            result = await asyncio.to_thread(self.orchestrator.handle_user_message, session_id, user_text)
+        except Exception as exc:
+            logger.exception("Error procesando mensaje en Orquestador")
+            await self._send_reply(update, f"⚠️ Error interno procesando tu petición: {exc}")
+            return
+
+        keyboard = _build_confirmation_keyboard(result.pending_confirmations)
+        await self._send_reply(update, result.reply, reply_markup=keyboard)
+        await self._send_visual_artifacts(update, getattr(result, "visual_artifacts", []))
+        primary_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+        await self._maybe_send_tts(
+            update,
+            context,
+            session_id=session_id,
+            reply_text=result.reply,
+            input_was_voice=False,
+            agent_name=primary_agent,
+        )
+
+    async def handle_voice_or_audio(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        if not update.message:
+            return
+
+        voice_or_audio = update.message.voice or update.message.audio
+        if voice_or_audio is None:
+            return
+
+        file_size = getattr(voice_or_audio, "file_size", None) or 0
+        if file_size > _MAX_AUDIO_BYTES:
+            await self._send_reply(update, "⚠️ El audio supera el límite de 15 MB.")
+            return
+
+        mime_type = getattr(voice_or_audio, "mime_type", None) or "audio/ogg"
+        caption = update.message.caption or ""
+        session_id = self._session_id(update)
+
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.TYPING)
+
+        try:
+            tg_file = await context.bot.get_file(voice_or_audio.file_id)
+            raw_bytes = bytes(await tg_file.download_as_bytearray())
+            transcript, result = await asyncio.to_thread(
+                self.orchestrator.handle_user_audio,
+                session_id,
+                raw_bytes,
+                mime_type,
+                caption,
+            )
+        except Exception as exc:
+            logger.exception("Error procesando audio en STT/Orquestador")
+            await self._send_reply(update, f"⚠️ Error procesando el audio: {exc}")
+            return
+
+        keyboard = _build_confirmation_keyboard(result.pending_confirmations)
+        if transcript:
+            full_reply = f"🎙️ «{transcript}»\n\n{result.reply}"
+        else:
+            full_reply = result.reply
+        await self._send_reply(update, full_reply, reply_markup=keyboard)
+        await self._send_visual_artifacts(update, getattr(result, "visual_artifacts", []))
+        primary_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+        await self._maybe_send_tts(
+            update,
+            context,
+            session_id=session_id,
+            reply_text=result.reply,
+            input_was_voice=True,
+            agent_name=primary_agent,
+        )
+
+    async def handle_confirmation_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        query = update.callback_query
+        if not query or not query.data:
+            return
+        await query.answer()
+
+        parts = query.data.split(":")
+        if len(parts) != 3 or parts[0] != "conf":
+            return
+
+        approve = parts[1] in {"yes", "force"}
+        allow_overlap = parts[1] == "force"
+        try:
+            confirmation_id = int(parts[2])
+        except ValueError:
+            return
+
+        session_id = self._session_id(update)
+        result = await asyncio.to_thread(
+            self.orchestrator.resolve_confirmation,
+            session_id=session_id,
+            confirmation_id=confirmation_id,
+            approve=approve,
+            allow_overlap=allow_overlap,
+        )
+        await query.edit_message_reply_markup(reply_markup=None)
+        keyboard = _build_confirmation_keyboard(result.pending_confirmations)
+        await self._send_reply(update, result.reply, reply_markup=keyboard)
+        await self._send_visual_artifacts(update, getattr(result, "visual_artifacts", []))
+        primary_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+        await self._maybe_send_tts(
+            update,
+            context,
+            session_id=session_id,
+            reply_text=result.reply,
+            input_was_voice=False,
+            agent_name=primary_agent,
+        )
+
+    def build_application(self) -> Application:
+        """Build and configure the async Telegram Application."""
+        application = Application.builder().token(self.settings.telegram_bot_token).build()
+
+        application.add_handler(CommandHandler("start", self.cmd_start))
+        application.add_handler(CommandHandler("help", self.cmd_help))
+        application.add_handler(CommandHandler("status", self.cmd_status))
+        application.add_handler(CommandHandler("memoria", self.cmd_memoria))
+        application.add_handler(CommandHandler("aprender", self.cmd_aprender))
+        application.add_handler(CommandHandler("voz", self.cmd_voz))
+        application.add_handler(CommandHandler("clear", self.cmd_clear))
+        application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))
+        application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.handle_voice_or_audio))
+        application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message))
+        return application
+
+    def run(self) -> None:
+        """Start Telegram bot in blocking long-polling mode (no open ports)."""
+        application = self.build_application()
+        logger.info(
+            "Bot de Telegram iniciado en long-polling (usuario permitido=%s, mock_google=%s, mock_llm=%s)",
+            self.settings.telegram_allowed_user_id,
+            self.settings.use_mock_google,
+            self.settings.use_mock_llm,
+        )
+        application.run_polling(allowed_updates=Update.ALL_TYPES)

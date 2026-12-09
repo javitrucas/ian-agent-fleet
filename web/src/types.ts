@@ -1,0 +1,248 @@
+export type AvatarState = "idle" | "listening" | "thinking" | "speaking" | "error";
+
+export type AgentId =
+  | "orchestrator"
+  | "calendar"
+  | "librarian"
+  | "finance"
+  | "engineer"
+  | "graphics"
+  | "memory"
+  | "stt";
+
+export type DrawerKind = "calendar" | "notes" | "finances" | "backend" | "settings" | null;
+
+export type ThemeMode = "dark" | "light";
+export type VoiceReplyPolicy = "match_input" | "always" | "never";
+
+export interface PendingConfirmation {
+  confirmation_id: number;
+  action_type: string;
+  summary_text: string;
+}
+
+export interface VisualArtifactItem {
+  artifact_id: string;
+  title: string;
+  kind: string;
+  summary: string;
+  html: string;
+  svg: string;
+  png_b64?: string | null;
+}
+
+export interface ChatMessageRecord {
+  id: number | string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+  in_active_context: boolean;
+  agent_id?: string;
+  agents_used?: string[];
+  visual_artifacts?: VisualArtifactItem[];
+  audio_b64?: string | null;
+  audio_mime?: string | null;
+  is_voice?: boolean;
+}
+
+export interface ChatHistoryResponse {
+  session_id: string;
+  max_history_messages: number;
+  count: number;
+  messages: ChatMessageRecord[];
+}
+
+export interface AgentDetailResponse {
+  id: string;
+  name: string;
+  profession: string;
+  color: string;
+  voice: string;
+  rate: string;
+  pitch: string;
+  model: string;
+  description: string;
+  skills: string[];
+  tools: Array<{ name: string; description: string }>;
+  learned_preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
+  metrics: {
+    runs_count: number;
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: number;
+    by_model: Array<{ model_name: string; runs_count: number; input_tokens: number; output_tokens: number }>;
+    recent_runs: Array<{ model_name: string; input_tokens: number; output_tokens: number; summary: string; created_at: string }>;
+    recent_tools: Array<{ tool_name: string; status: string; result_preview: string; created_at: string }>;
+  };
+}
+
+export interface BackendOverviewResponse {
+  services: {
+    llm_mode: string;
+    google_mode: string;
+    telegram_configured: boolean;
+    timezone: string;
+    vault_path: string;
+  };
+  totals: {
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: number;
+    total_messages: number;
+  };
+  by_agent_model: Array<{
+    agent_name: string;
+    display_name: string;
+    profession: string;
+    color: string;
+    model_name: string;
+    runs_count: number;
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: number;
+  }>;
+  recent_runs: Array<{
+    agent_name: string;
+    model_name: string;
+    input_tokens: number;
+    output_tokens: number;
+    summary: string;
+    created_at: string;
+  }>;
+  recent_tools: Array<{
+    agent_name: string;
+    tool_name: string;
+    status: string;
+    result_preview: string;
+    created_at: string;
+  }>;
+  preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
+}
+
+export interface RuntimeSettingsResponse {
+  theme: ThemeMode;
+  voice_reply_policy: VoiceReplyPolicy;
+  tts_max_chars: number;
+  max_history_messages: number;
+  orchestrator_model: string;
+  specialist_model: string;
+  agent_models: Record<string, string>;
+  available_models: Array<{ id: string; label: string }>;
+  use_mock_google: boolean;
+  use_mock_llm: boolean;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  description?: string;
+  location?: string;
+  calendar_name?: string;
+  calendar_id?: string;
+}
+
+export interface CalendarResponse {
+  mode: string;
+  timezone: string;
+  calendars?: Array<{ id: string; name: string }>;
+  count: number;
+  events: CalendarEventItem[];
+  pending_confirmation?: PendingConfirmation | null;
+}
+
+export interface NoteMetaItem {
+  path: string;
+  tags: string[];
+  updated: string;
+  summary: string;
+}
+
+export interface NotesListResponse {
+  folder: string;
+  count: number;
+  notes: NoteMetaItem[];
+  folders: string[];
+}
+
+export interface NoteDetailResponse {
+  status: string;
+  path: string;
+  frontmatter: Record<string, unknown>;
+  content: string;
+}
+
+export interface SankeyNode {
+  id: string;
+  label: string;
+  column: number;
+}
+
+export interface SankeyLink {
+  source: string;
+  target: string;
+  value: number;
+}
+
+export interface DailyTimelinePoint {
+  day: number;
+  daily_spend: number;
+  cumulative_spend: number | null;
+  hist_avg_cumulative: number;
+}
+
+export interface CategoryComparisonItem {
+  category: string;
+  macro_group: string;
+  month_total: number;
+  hist_avg: number;
+  diff_eur: number;
+  pct_of_total: number;
+}
+
+export interface WeeklyRhythmBucket {
+  label: string;
+  total: number;
+  count: number;
+  pct: number;
+  avg_ticket: number;
+}
+
+export interface FinancesDashboardResponse {
+  mode: string;
+  selected_month: string;
+  available_months: string[];
+  kpis: {
+    total_income: number;
+    total_consumption: number;
+    total_investment: number;
+    net_savings: number;
+    savings_rate_pct: number;
+    daily_avg: number;
+    hist_avg_income: number;
+    hist_avg_consumption: number;
+    hist_avg_daily: number;
+  };
+  sankey: {
+    nodes: SankeyNode[];
+    links: SankeyLink[];
+  };
+  daily_timeline: DailyTimelinePoint[];
+  category_comparison: CategoryComparisonItem[];
+  weekly_rhythm: {
+    weekday: WeeklyRhythmBucket;
+    weekend: WeeklyRhythmBucket;
+    no_spend_days: number;
+    spend_days: number;
+    total_days: number;
+  };
+  recent_transactions: Array<{
+    fecha: string;
+    concepto: string;
+    categoria: string;
+    importe: number;
+    tipo: string;
+    metodo: string;
+  }>;
+}

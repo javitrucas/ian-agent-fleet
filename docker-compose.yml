@@ -1,0 +1,17 @@
+services:
+  agent-fleet:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: personal-agent-fleet:latest
+    container_name: personal-agent-fleet
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./vault_demo:/app/vault_demo
+      - ./data:/app/data
+      - ./credentials:/app/credentials:ro
+      - ./:/app/repo:ro
+    restart: unless-stopped

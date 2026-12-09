@@ -1,0 +1,1204 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  LayoutGrid,
+  MessageSquare,
+  Phone,
+  PhoneOff,
+  Send,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { AgentInspectorModal } from "./components/AgentInspectorModal";
+import { AgentTitle } from "./components/AgentTitle";
+import { BackendDrawer } from "./components/BackendDrawer";
+import { CalendarDrawer, type CalendarViewMode } from "./components/CalendarDrawer";
+import { FinancesDrawer } from "./components/FinancesDrawer";
+import { IanFace, ROLE_PROFILES, type ProcessStep } from "./components/IanFace";
+import { NotesDrawer } from "./components/NotesDrawer";
+import { SettingsDrawer } from "./components/SettingsDrawer";
+import { VisualArtifactModal } from "./components/VisualArtifactModal";
+import type {
+  AgentDetailResponse,
+  AvatarState,
+  BackendOverviewResponse,
+  CalendarEventItem,
+  CalendarResponse,
+  ChatHistoryResponse,
+  ChatMessageRecord,
+  DrawerKind,
+  FinancesDashboardResponse,
+  NoteDetailResponse,
+  NotesListResponse,
+  PendingConfirmation,
+  RuntimeSettingsResponse,
+  VisualArtifactItem,
+} from "./types";
+
+const WEB_SESSION_ID = "web:local";
+
+function toIsoStartEnd(view: CalendarViewMode, anchor: Date): { start: string; end: string } {
+  const y = anchor.getFullYear();
+  const m = anchor.getMonth();
+  const d = anchor.getDate();
+
+  if (view === "day") {
+    const s = new Date(y, m, d, 0, 0, 0);
+    const e = new Date(y, m, d, 23, 59, 59);
+    return { start: s.toISOString(), end: e.toISOString() };
+  }
+  if (view === "week") {
+    const diff = (anchor.getDay() + 6) % 7;
+    const s = new Date(y, m, d - diff, 0, 0, 0);
+    const e = new Date(s);
+    e.setDate(s.getDate() + 6);
+    e.setHours(23, 59, 59, 999);
+    return { start: s.toISOString(), end: e.toISOString() };
+  }
+  if (view === "year") {
+    const s = new Date(y, 0, 1, 0, 0, 0);
+    const e = new Date(y, 11, 31, 23, 59, 59);
+    return { start: s.toISOString(), end: e.toISOString() };
+  }
+  // Month view (pad to cover 6-week calendar grid)
+  const s = new Date(y, m, 1 - 7, 0, 0, 0);
+  const e = new Date(y, m + 1, 7, 23, 59, 59);
+  return { start: s.toISOString(), end: e.toISOString() };
+}
+
+export function App() {
+  const [avatarState, setAvatarState] = useState<AvatarState>("idle");
+  const [activeAgents, setActiveAgents] = useState<string[]>([]);
+  const [activeToolLabel, setActiveToolLabel] = useState<string | null>(null);
+  const [processSteps, setProcessSteps] = useState<ProcessStep[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lastFailedText, setLastFailedText] = useState<string | null>(null);
+
+  const [inputText, setInputText] = useState("");
+  const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
+  const [maxHistoryContext, setMaxHistoryContext] = useState(12);
+  const [chatExpanded, setChatExpanded] = useState(false);
+  const [pendingConfs, setPendingConfs] = useState<PendingConfirmation[]>([]);
+
+  const [openDrawer, setOpenDrawer] = useState<DrawerKind>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Settings & theme
+  const [runtimeSettings, setRuntimeSettings] = useState<RuntimeSettingsResponse | null>(null);
+
+  // Modals (Agent Inspector & Natalia Visual Popup)
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectedAgent, setInspectedAgent] = useState<AgentDetailResponse | null>(null);
+  const [activeVisual, setActiveVisual] = useState<VisualArtifactItem | null>(null);
+
+  // Drawer states
+  const [calendarData, setCalendarData] = useState<CalendarResponse | null>(null);
+  const [calendarLoading, setCalendarLoading] = useState(false);
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>("month");
+  const [calendarAnchor, setCalendarAnchor] = useState<Date>(() => new Date());
+
+  const [notesList, setNotesList] = useState<NotesListResponse | null>(null);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [activeFolder, setActiveFolder] = useState("");
+  const [selectedNote, setSelectedNote] = useState<NoteDetailResponse | null>(null);
+
+  const [financesData, setFinancesData] = useState<FinancesDashboardResponse | null>(null);
+  const [financesLoading, setFinancesLoading] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState("");
+
+  const [backendData, setBackendData] = useState<BackendOverviewResponse | null>(null);
+  const [backendLoading, setBackendLoading] = useState(false);
+
+  // Live Call Mode (VAD continuous hands-free conversation)
+  const [callActive, setCallActive] = useState(false);
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [callSpeakingDetected, setCallSpeakingDetected] = useState(false);
+
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const speakingTimeoutRef = useRef<number | null>(null);
+
+  // Call refs
+  const callActiveRef = useRef(false);
+  callActiveRef.current = callActive;
+  const avatarStateRef = useRef(avatarState);
+  avatarStateRef.current = avatarState;
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const vadRafRef = useRef<number>(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const speechStartedAtRef = useRef<number | null>(null);
+  const lastVoiceAtRef = useRef<number>(0);
+  const callBusySendingRef = useRef(false);
+
+  // Apply theme CSS attribute
+  useEffect(() => {
+    const theme = runtimeSettings?.theme || "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [runtimeSettings?.theme]);
+
+  // Initial load: settings + persisted conversation history
+  const fetchChatHistory = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(WEB_SESSION_ID)}&limit=80`);
+      if (res.ok) {
+        const data: ChatHistoryResponse = await res.json();
+        setMessages(data.messages || []);
+        setMaxHistoryContext(data.max_history_messages || 12);
+      }
+    } catch {
+      // ignore initial offline error
+    }
+  }, []);
+
+  const fetchSettings = useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings");
+      if (res.ok) {
+        const cfg: RuntimeSettingsResponse = await res.json();
+        setRuntimeSettings(cfg);
+        setMaxHistoryContext(cfg.max_history_messages);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSettings();
+    fetchChatHistory();
+  }, [fetchSettings, fetchChatHistory]);
+
+  // Auto-scroll conversation panel
+  useEffect(() => {
+    if (chatExpanded && chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [messages, chatExpanded]);
+
+  const stopAudioPlayback = useCallback((resumeCallIfActive = true) => {
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+      audioPlayerRef.current = null;
+    }
+    if (speakingTimeoutRef.current) {
+      window.clearTimeout(speakingTimeoutRef.current);
+      speakingTimeoutRef.current = null;
+    }
+    if (resumeCallIfActive && callActiveRef.current) {
+      setAvatarState("listening");
+    } else if (avatarStateRef.current === "speaking") {
+      setAvatarState("idle");
+      setActiveAgents([]);
+    }
+  }, []);
+
+  // Close drawer / dropdown / modals on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (avatarStateRef.current === "speaking") {
+          stopAudioPlayback(true);
+          return;
+        }
+        setMenuOpen(false);
+        setOpenDrawer(null);
+        setInspectorOpen(false);
+        setActiveVisual(null);
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [stopAudioPlayback]);
+
+  const playReplyVoice = useCallback(
+    (
+      replyText: string,
+      audioB64?: string | null,
+      audioMime?: string | null,
+      replyAgents?: string[],
+    ) => {
+      stopAudioPlayback(false);
+      const specialists = (replyAgents || []).filter((a) => a && a !== "orchestrator");
+      setActiveAgents(specialists.length > 0 ? specialists : ["orchestrator"]);
+
+      const finish = () => {
+        if (callActiveRef.current) {
+          setAvatarState("listening");
+          setActiveAgents([]);
+        } else {
+          setAvatarState("idle");
+          setActiveAgents([]);
+        }
+      };
+
+      if (audioB64 && audioMime) {
+        const audio = new Audio(`data:${audioMime};base64,${audioB64}`);
+        audioPlayerRef.current = audio;
+        setAvatarState("speaking");
+        audio.onended = finish;
+        audio.onerror = finish;
+        audio.play().catch(finish);
+        return;
+      }
+
+      // Text-only reply (or voice disabled): brief expressive settle unless text-only keeps idle cleanly
+      if (runtimeSettings?.voice_reply_policy === "always") {
+        setAvatarState("speaking");
+        const durationMs = Math.min(4500, Math.max(1200, replyText.length * 22));
+        speakingTimeoutRef.current = window.setTimeout(finish, durationMs);
+      } else {
+        // Keep specialist visible momentarily then settle
+        setAvatarState("speaking");
+        speakingTimeoutRef.current = window.setTimeout(finish, 1800);
+      }
+    },
+    [runtimeSettings?.voice_reply_policy, stopAudioPlayback],
+  );
+
+  // Drawer data fetchers
+  const fetchCalendar = useCallback(
+    async (view = calendarView, anchor = calendarAnchor) => {
+      setCalendarLoading(true);
+      try {
+        const { start, end } = toIsoStartEnd(view, anchor);
+        const res = await fetch(
+          `/api/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(
+            end,
+          )}&max_results=250&session_id=${encodeURIComponent(WEB_SESSION_ID)}`,
+        );
+        if (res.ok) setCalendarData(await res.json());
+      } finally {
+        setCalendarLoading(false);
+      }
+    },
+    [calendarView, calendarAnchor],
+  );
+
+  const fetchNotes = useCallback(
+    async (folder = activeFolder) => {
+      setNotesLoading(true);
+      try {
+        const res = await fetch(`/api/notes?folder=${encodeURIComponent(folder)}`);
+        if (res.ok) {
+          const list: NotesListResponse = await res.json();
+          setNotesList(list);
+          if (list.notes.length > 0 && !selectedNote) {
+            const detailRes = await fetch(`/api/notes/content?path=${encodeURIComponent(list.notes[0].path)}`);
+            if (detailRes.ok) setSelectedNote(await detailRes.json());
+          }
+        }
+      } finally {
+        setNotesLoading(false);
+      }
+    },
+    [activeFolder, selectedNote],
+  );
+
+  const selectNote = useCallback(async (path: string) => {
+    const res = await fetch(`/api/notes/content?path=${encodeURIComponent(path)}`);
+    if (res.ok) setSelectedNote(await res.json());
+  }, []);
+
+  const fetchFinances = useCallback(
+    async (month = selectedMonth) => {
+      setFinancesLoading(true);
+      try {
+        const res = await fetch(`/api/finances?month=${encodeURIComponent(month)}`);
+        if (res.ok) {
+          const payload: FinancesDashboardResponse = await res.json();
+          setFinancesData(payload);
+          if (!selectedMonth && payload.selected_month) {
+            setSelectedMonth(payload.selected_month);
+          }
+        }
+      } finally {
+        setFinancesLoading(false);
+      }
+    },
+    [selectedMonth],
+  );
+
+  const fetchBackend = useCallback(async () => {
+    setBackendLoading(true);
+    try {
+      const res = await fetch("/api/backend/overview");
+      if (res.ok) setBackendData(await res.json());
+    } finally {
+      setBackendLoading(false);
+    }
+  }, []);
+
+  const openAgentInspector = useCallback(async (agentId: string) => {
+    setInspectorOpen(true);
+    setInspectorLoading(true);
+    setInspectedAgent(null);
+    try {
+      const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`);
+      if (res.ok) setInspectedAgent(await res.json());
+    } finally {
+      setInspectorLoading(false);
+    }
+  }, []);
+
+  const toggleDrawer = (kind: Exclude<DrawerKind, null>) => {
+    setMenuOpen(false);
+    if (openDrawer === kind) {
+      setOpenDrawer(null);
+      return;
+    }
+    setOpenDrawer(kind);
+    if (kind === "calendar") fetchCalendar(calendarView, calendarAnchor);
+    if (kind === "notes") fetchNotes(activeFolder);
+    if (kind === "finances") fetchFinances(selectedMonth);
+    if (kind === "backend") fetchBackend();
+    if (kind === "settings") fetchSettings();
+  };
+
+  const handleSaveSettings = async (patch: Partial<RuntimeSettingsResponse>) => {
+    const res = await fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const updated: RuntimeSettingsResponse = await res.json();
+      setRuntimeSettings(updated);
+      setMaxHistoryContext(updated.max_history_messages);
+      fetchChatHistory();
+    }
+  };
+
+  const handleClearHistory = async () => {
+    await fetch(`/api/chat/history?session_id=${encodeURIComponent(WEB_SESSION_ID)}`, { method: "DELETE" });
+    setMessages([]);
+    setPendingConfs([]);
+    if (openDrawer === "backend") fetchBackend();
+  };
+
+  const handleResolveConfirmation = async (id: number, approve: boolean, allowOverlap = false) => {
+    setAvatarState("thinking");
+    setActiveAgents(["calendar"]);
+    setActiveToolLabel("Claudia procesando confirmación...");
+    try {
+      const res = await fetch(`/api/confirmations/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: WEB_SESSION_ID, approve, allow_overlap: allowOverlap }),
+      });
+      const data = await res.json();
+      setPendingConfs(data.pending_confirmations || []);
+      await fetchChatHistory();
+      playReplyVoice(data.reply, null, null, ["calendar"]);
+      if (openDrawer === "calendar") fetchCalendar(calendarView, calendarAnchor);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Error resolviendo confirmación");
+      setAvatarState("error");
+    }
+  };
+
+  const sendTextMessage = async (overrideText?: string) => {
+    const text = (overrideText ?? inputText).trim();
+    if (!text || avatarState === "thinking") return;
+
+    stopAudioPlayback(false);
+    if (!overrideText) setInputText("");
+    setErrorMsg(null);
+    setLastFailedText(null);
+    setPendingConfs([]);
+    setProcessSteps([{ id: "init", label: "Ian analizando petición", status: "active" }]);
+    setActiveToolLabel("Ian analizando petición...");
+    setAvatarState("thinking");
+    setActiveAgents(["orchestrator"]);
+    setChatExpanded(true);
+
+    // Optimistic user message
+    const tempUserId = `tmp-u-${Date.now()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: tempUserId,
+        role: "user",
+        content: text,
+        created_at: new Date().toISOString(),
+        in_active_context: true,
+      },
+    ]);
+
+    const seenSpecialists: string[] = [];
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: text,
+          session_id: WEB_SESSION_ID,
+          speak: null, // Backend applies runtime voice_reply_policy ("match_input" -> text only)
+        }),
+      });
+      if (!response.ok || !response.body) throw new Error("No se pudo conectar con el servidor de Ian.");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+
+        for (const raw of events) {
+          if (!raw.startsWith("data: ")) continue;
+          const payload = JSON.parse(raw.slice(6));
+
+          if (payload.type === "agent_batch" && Array.isArray(payload.agents)) {
+            for (const a of payload.agents) {
+              if (!seenSpecialists.includes(a)) seenSpecialists.push(a);
+            }
+            setActiveAgents([...seenSpecialists]);
+          } else if (payload.type === "agent_start" || payload.type === "agent") {
+            const ag = payload.agent as string;
+            if (ag && ag !== "orchestrator" && !seenSpecialists.includes(ag)) {
+              seenSpecialists.push(ag);
+            }
+            setActiveAgents(seenSpecialists.length > 0 ? [...seenSpecialists] : ["orchestrator"]);
+            const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
+            const label = prof ? `${prof.name} (${prof.profession}) trabajando` : ag;
+            setActiveToolLabel(label);
+            setProcessSteps((prev) => [
+              ...prev.map((s) => (s.status === "active" ? { ...s, status: "done" as const } : s)),
+              { id: `${ag}-${Date.now()}`, label, agent: ag, status: "active" },
+            ]);
+          } else if (payload.type === "tool_call") {
+            const prof = ROLE_PROFILES[payload.agent as keyof typeof ROLE_PROFILES];
+            const toolText = `${prof ? prof.name : payload.agent}: ${payload.tool}`;
+            setActiveToolLabel(toolText);
+            setProcessSteps((prev) => [
+              ...prev.map((s) => (s.status === "active" ? { ...s, status: "done" as const } : s)),
+              { id: `tool-${Date.now()}`, label: toolText, agent: payload.agent, status: "active" },
+            ]);
+          } else if (payload.type === "tts_start") {
+            setActiveToolLabel("Sintetizando respuesta de voz...");
+          } else if (payload.type === "reply") {
+            setActiveToolLabel(null);
+            setProcessSteps([]);
+            setPendingConfs(payload.pending_confirmations || []);
+
+            const artifacts: VisualArtifactItem[] = Array.isArray(payload.visual_artifacts)
+              ? payload.visual_artifacts
+              : [];
+            const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
+            const primaryAgent = payload.primary_agent || "orchestrator";
+
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `tmp-a-${Date.now()}`,
+                role: "assistant",
+                content: payload.reply,
+                created_at: new Date().toISOString(),
+                in_active_context: true,
+                agent_id: primaryAgent,
+                agents_used: usedAgents,
+                visual_artifacts: artifacts,
+                audio_b64: payload.audio_b64,
+                audio_mime: payload.audio_mime,
+              },
+            ]);
+
+            if (artifacts.length > 0) {
+              setActiveVisual(artifacts[0]);
+            }
+
+            playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
+
+            if (openDrawer === "calendar") fetchCalendar(calendarView, calendarAnchor);
+            if (openDrawer === "notes") fetchNotes(activeFolder);
+            if (openDrawer === "finances") fetchFinances(selectedMonth);
+            if (openDrawer === "backend") fetchBackend();
+          } else if (payload.type === "error") {
+            throw new Error(payload.message || "Error interno procesando la petición.");
+          }
+        }
+      }
+    } catch (err) {
+      setActiveToolLabel(null);
+      setActiveAgents([]);
+      setProcessSteps([]);
+      setLastFailedText(text);
+      setErrorMsg(err instanceof Error ? err.message : "Error inesperado de conexión.");
+      setAvatarState("error");
+    }
+  };
+
+  // Send captured audio turn to /api/chat/audio
+  const submitAudioBlob = useCallback(
+    async (blob: Blob) => {
+      if (blob.size < 800 || callBusySendingRef.current) {
+        if (callActiveRef.current) setAvatarState("listening");
+        return;
+      }
+      callBusySendingRef.current = true;
+      setErrorMsg(null);
+      setActiveToolLabel("Transcribiendo audio y consultando a Ian...");
+      setAvatarState("thinking");
+      setActiveAgents(["orchestrator"]);
+      setChatExpanded(true);
+
+      try {
+        const form = new FormData();
+        form.append("audio", blob, "call_turn.webm");
+        form.append("session_id", WEB_SESSION_ID);
+
+        const res = await fetch("/api/chat/audio", { method: "POST", body: form });
+        if (!res.ok) throw new Error("Error procesando el turno de audio.");
+        const data = await res.json();
+
+        setActiveToolLabel(null);
+        setPendingConfs(data.pending_confirmations || []);
+        const artifacts: VisualArtifactItem[] = Array.isArray(data.visual_artifacts) ? data.visual_artifacts : [];
+        const usedAgents: string[] = Array.isArray(data.agents_used) ? data.agents_used : [];
+        const primaryAgent = data.primary_agent || "orchestrator";
+
+        setMessages((prev) => [
+          ...prev,
+          ...(data.transcript
+            ? [
+                {
+                  id: `tmp-vu-${Date.now()}`,
+                  role: "user" as const,
+                  content: data.transcript,
+                  created_at: new Date().toISOString(),
+                  in_active_context: true,
+                  is_voice: true,
+                },
+              ]
+            : []),
+          {
+            id: `tmp-va-${Date.now() + 1}`,
+            role: "assistant" as const,
+            content: data.reply,
+            created_at: new Date().toISOString(),
+            in_active_context: true,
+            agent_id: primaryAgent,
+            agents_used: usedAgents,
+            visual_artifacts: artifacts,
+            audio_b64: data.audio_b64,
+            audio_mime: data.audio_mime,
+            is_voice: true,
+          },
+        ]);
+
+        if (artifacts.length > 0) setActiveVisual(artifacts[0]);
+        playReplyVoice(data.reply, data.audio_b64, data.audio_mime, usedAgents);
+
+        if (openDrawer === "calendar") fetchCalendar(calendarView, calendarAnchor);
+        if (openDrawer === "notes") fetchNotes(activeFolder);
+        if (openDrawer === "finances") fetchFinances(selectedMonth);
+        if (openDrawer === "backend") fetchBackend();
+      } catch (err) {
+        setActiveToolLabel(null);
+        setActiveAgents([]);
+        setErrorMsg(err instanceof Error ? err.message : "Error de audio");
+        setAvatarState("error");
+      } finally {
+        callBusySendingRef.current = false;
+      }
+    },
+    [
+      activeFolder,
+      calendarAnchor,
+      calendarView,
+      fetchBackend,
+      fetchCalendar,
+      fetchFinances,
+      fetchNotes,
+      openDrawer,
+      playReplyVoice,
+      selectedMonth,
+    ],
+  );
+
+  // Stop Call Mode cleanly
+  const hangUpCall = useCallback(() => {
+    setCallActive(false);
+    setCallSpeakingDetected(false);
+    setVoiceLevel(0);
+    speechStartedAtRef.current = null;
+    if (vadRafRef.current) window.cancelAnimationFrame(vadRafRef.current);
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.onstop = null;
+      recorderRef.current.stop();
+    }
+    recorderRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    stopAudioPlayback(false);
+    setAvatarState("idle");
+    setActiveAgents([]);
+  }, [stopAudioPlayback]);
+
+  // Start continuous Live Call Mode with VAD auto-turn-taking
+  const startLiveCall = async () => {
+    if (callActive) {
+      hangUpCall();
+      return;
+    }
+    stopAudioPlayback(false);
+    setErrorMsg(null);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const audioCtx = new AudioContext();
+      audioCtxRef.current = audioCtx;
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+      analyserRef.current = analyser;
+
+      setCallActive(true);
+      setAvatarState("listening");
+
+      const dataArray = new Uint8Array(analyser.fftSize);
+      const SPEECH_THRESHOLD = 0.032;
+      const SILENCE_HANG_MS = 1350;
+      const MIN_SPEECH_MS = 380;
+
+      const startSegmentRecorder = () => {
+        if (!streamRef.current) return;
+        const rec = new MediaRecorder(streamRef.current);
+        chunksRef.current = [];
+        rec.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        };
+        rec.onstop = () => {
+          const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
+          chunksRef.current = [];
+          if (callActiveRef.current && blob.size > 0) {
+            submitAudioBlob(blob);
+          }
+        };
+        rec.start();
+        recorderRef.current = rec;
+      };
+
+      const monitor = () => {
+        if (!callActiveRef.current || !analyserRef.current) return;
+        analyserRef.current.getByteTimeDomainData(dataArray);
+        let sumSq = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const norm = (dataArray[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / dataArray.length);
+        setVoiceLevel(Math.min(1, rms * 6));
+
+        const now = performance.now();
+        // Only capture user speech while we aren't actively thinking/speaking/sending
+        const canListen =
+          !callBusySendingRef.current &&
+          avatarStateRef.current !== "thinking" &&
+          avatarStateRef.current !== "speaking";
+
+        if (canListen) {
+          if (rms > SPEECH_THRESHOLD) {
+            lastVoiceAtRef.current = now;
+            if (!speechStartedAtRef.current) {
+              speechStartedAtRef.current = now;
+              setCallSpeakingDetected(true);
+              startSegmentRecorder();
+            }
+          } else if (speechStartedAtRef.current) {
+            const silentMs = now - lastVoiceAtRef.current;
+            const totalSpeechMs = lastVoiceAtRef.current - speechStartedAtRef.current;
+            if (silentMs >= SILENCE_HANG_MS) {
+              speechStartedAtRef.current = null;
+              setCallSpeakingDetected(false);
+              if (recorderRef.current && recorderRef.current.state === "recording") {
+                if (totalSpeechMs >= MIN_SPEECH_MS) {
+                  recorderRef.current.stop();
+                } else {
+                  recorderRef.current.onstop = null;
+                  recorderRef.current.stop();
+                }
+              }
+            }
+          }
+        }
+
+        vadRafRef.current = window.requestAnimationFrame(monitor);
+      };
+
+      vadRafRef.current = window.requestAnimationFrame(monitor);
+    } catch {
+      setErrorMsg("No se pudo acceder al micrófono. Revisa los permisos del navegador.");
+      setAvatarState("error");
+    }
+  };
+
+  // Manual flush of current call recording if user clicks "Enviar turno"
+  const flushCallSegmentNow = () => {
+    speechStartedAtRef.current = null;
+    setCallSpeakingDetected(false);
+    if (recorderRef.current && recorderRef.current.state === "recording") {
+      recorderRef.current.stop();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      hangUpCall();
+    };
+  }, [hangUpCall]);
+
+  const voicePolicy = runtimeSettings?.voice_reply_policy || "match_input";
+
+  return (
+    <div className="relative h-screen w-screen overflow-hidden flex flex-col justify-between">
+      {/* Top bar: subtle identity + icon-only futuristic dropdown */}
+      <header className="relative z-20 flex items-center justify-between px-6 py-4">
+        <div className="flex items-center gap-2.5 text-xs tracking-[0.22em] uppercase text-slate-400">
+          <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
+          <span>Ian</span>
+          <span className="hidden sm:inline text-[10px] tracking-normal normal-case text-slate-500">
+            · {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
+          </span>
+        </div>
+
+        {/* Sleek icon-only dropdown menu (never writes "Panel") */}
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-label="Abrir menú de vistas"
+            className={`glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 transition ${
+              menuOpen || openDrawer
+                ? "border-cyan-400/50 text-cyan-200 bg-white/10"
+                : "text-slate-300 hover:text-white hover:border-white/25"
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${menuOpen ? "rotate-180" : ""}`} />
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 mt-2 w-52 glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
+            >
+              {(
+                [
+                  { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
+                  { id: "notes", label: "Notas", dot: "bg-amber-400" },
+                  { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
+                  { id: "backend", label: "Backend & Gestión", dot: "bg-violet-400" },
+                  { id: "settings", label: "Configuración", dot: "bg-cyan-400" },
+                ] as const
+              ).map((item) => {
+                const isActive = openDrawer === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    role="menuitem"
+                    type="button"
+                    onClick={() => toggleDrawer(item.id)}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between transition ${
+                      isActive ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-45"}`} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Center focal point: Orbital multi-agent stage */}
+      <main className="flex-1 flex flex-col items-center justify-center px-4 min-h-0 overflow-hidden">
+        <IanFace
+          state={avatarState}
+          activeAgents={activeAgents}
+          activeToolLabel={activeToolLabel}
+          steps={processSteps}
+          errorMessage={errorMsg}
+          voiceLevel={voiceLevel}
+          callActive={callActive}
+          onInspectAgent={openAgentInspector}
+          onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
+          onInterruptVoice={() => stopAudioPlayback(true)}
+        />
+      </main>
+
+      {/* Bottom: Collapsible conversation history + floating input / live call bar */}
+      <footer className="relative z-20 w-full max-w-3xl mx-auto px-4 pb-5 space-y-2.5">
+        {/* Pending confirmations quick bar */}
+        {pendingConfs.length > 0 && (
+          <div className="glass-pill rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-amber-400/35">
+            <span className="text-xs text-amber-200">{pendingConfs[pendingConfs.length - 1].summary_text}</span>
+            <div className="flex gap-2">
+              {pendingConfs.map((c) => (
+                <React.Fragment key={c.confirmation_id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleResolveConfirmation(c.confirmation_id, true, c.action_type === "force_overlap")
+                    }
+                    className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs"
+                  >
+                    {c.action_type === "force_overlap" ? "Ignorar solapamiento" : "Confirmar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResolveConfirmation(c.confirmation_id, false, false)}
+                    className="px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs"
+                  >
+                    Cancelar
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Collapsible conversation drawer/panel */}
+        {messages.length > 0 && (
+          <div className="flex items-center justify-between px-1">
+            <button
+              type="button"
+              onClick={() => setChatExpanded((v) => !v)}
+              className="glass-pill px-3 py-1 rounded-full text-[11px] text-slate-300 hover:text-white flex items-center gap-1.5 transition"
+            >
+              <MessageSquare className="w-3 h-3 text-cyan-300" />
+              <span>
+                Conversación ({messages.length} · ventana activa: {maxHistoryContext})
+              </span>
+              {chatExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            </button>
+
+            {chatExpanded && (
+              <button
+                type="button"
+                onClick={handleClearHistory}
+                className="text-[11px] text-slate-400 hover:text-rose-300 flex items-center gap-1 px-2 py-0.5 rounded-lg transition"
+                title="Limpiar contexto visible del agente"
+              >
+                <Trash2 className="w-3 h-3" /> Limpiar contexto
+              </button>
+            )}
+          </div>
+        )}
+
+        {chatExpanded && messages.length > 0 && (
+          <div
+            ref={chatScrollRef}
+            className="glass-pill rounded-2xl p-3.5 max-h-64 overflow-y-auto space-y-3 shadow-2xl"
+          >
+            {messages.map((m, idx) => {
+              const prev = idx > 0 ? messages[idx - 1] : null;
+              const showContextBoundary = m.in_active_context && prev && !prev.in_active_context;
+              const prof = m.agent_id
+                ? ROLE_PROFILES[m.agent_id as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator
+                : ROLE_PROFILES.orchestrator;
+
+              return (
+                <React.Fragment key={m.id}>
+                  {showContextBoundary && (
+                    <div className="flex items-center gap-2 py-1 text-[10px] text-cyan-300/80 uppercase tracking-wider">
+                      <span className="flex-1 h-px bg-cyan-400/20" />
+                      <span>Contexto activo del agente (últimos {maxHistoryContext})</span>
+                      <span className="flex-1 h-px bg-cyan-400/20" />
+                    </div>
+                  )}
+
+                  <div className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+                    <div
+                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm ${
+                        m.role === "user"
+                          ? "bg-cyan-500/15 border border-cyan-400/25 text-slate-100"
+                          : "bg-white/[0.04] border border-white/10 text-slate-100"
+                      } ${m.in_active_context ? "" : "opacity-55"}`}
+                    >
+                      <div className="flex items-center justify-between gap-3 mb-1">
+                        {m.role === "user" ? (
+                          <span className="text-[10px] text-cyan-300 font-medium">
+                            Tú {m.is_voice ? "· Voz" : ""}
+                          </span>
+                        ) : (
+                          <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                        )}
+
+                        {m.audio_b64 && m.audio_mime && (
+                          <button
+                            type="button"
+                            onClick={() => playReplyVoice(m.content, m.audio_b64, m.audio_mime, m.agents_used || [prof.id])}
+                            className="text-[10px] text-slate-400 hover:text-cyan-300 flex items-center gap-1"
+                            title="Reproducir voz"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      {m.role === "user" ? (
+                        <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                      ) : (
+                        <div className="chat-markdown leading-relaxed">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                        </div>
+                      )}
+
+                      {m.visual_artifacts && m.visual_artifacts.length > 0 && (
+                        <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-2">
+                          {m.visual_artifacts.map((art) => (
+                            <button
+                              key={art.artifact_id}
+                              type="button"
+                              onClick={() => setActiveVisual(art)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-100 text-xs transition"
+                            >
+                              <BarChart3 className="w-3.5 h-3.5" />
+                              Ver gráfica: {art.title}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Input + Live Call Bar */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            sendTextMessage();
+          }}
+          className="glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl"
+        >
+          {/* Call Mode toggle */}
+          <button
+            type="button"
+            onClick={startLiveCall}
+            className={`px-3 py-2 rounded-full transition flex items-center gap-1.5 text-xs font-medium shrink-0 ${
+              callActive
+                ? "bg-rose-500/25 text-rose-200 border border-rose-400/50 animate-pulse"
+                : "text-slate-300 hover:text-cyan-300 hover:bg-white/5"
+            }`}
+            title={
+              callActive
+                ? "Colgar llamada en vivo"
+                : "Iniciar llamada de voz (detecta cuando hablas y te responde hablando)"
+            }
+          >
+            {callActive ? <PhoneOff className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
+            <span className="hidden sm:inline">{callActive ? "Colgar" : "Llamar"}</span>
+          </button>
+
+          {callActive ? (
+            <div className="flex-1 flex items-center gap-3 px-2 min-w-0">
+              {/* Real-time voice level meter */}
+              <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-75"
+                  style={{
+                    width: `${Math.max(8, Math.round(voiceLevel * 100))}%`,
+                    backgroundColor: callSpeakingDetected ? "#22D3EE" : "#64748B",
+                  }}
+                />
+              </div>
+              <span className="text-xs text-slate-300 shrink-0">
+                {avatarState === "speaking"
+                  ? "Respondiendo..."
+                  : avatarState === "thinking"
+                    ? "Procesando..."
+                    : callSpeakingDetected
+                      ? "Captando voz..."
+                      : "Habla cuando quieras"}
+              </span>
+              {callSpeakingDetected && (
+                <button
+                  type="button"
+                  onClick={flushCallSegmentNow}
+                  className="px-2.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-400/40 text-cyan-100 text-[11px] shrink-0"
+                >
+                  Enviar turno
+                </button>
+              )}
+            </div>
+          ) : (
+            <input
+              type="text"
+              value={inputText}
+              onFocus={() => {
+                if (avatarState === "idle") setAvatarState("listening");
+              }}
+              onBlur={() => {
+                if (avatarState === "listening" && !callActive) setAvatarState("idle");
+              }}
+              onChange={(e) => {
+                setInputText(e.target.value);
+                if (!callActive && avatarState !== "thinking" && avatarState !== "speaking") {
+                  setAvatarState(e.target.value.trim() ? "listening" : "idle");
+                }
+              }}
+              placeholder="Escríbele a Ian o pulsa Llamar para hablar..."
+              className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-2 focus:outline-none min-w-0"
+            />
+          )}
+
+          {avatarState === "speaking" && (
+            <button
+              type="button"
+              onClick={() => stopAudioPlayback(true)}
+              className="p-2 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40 hover:bg-rose-500/30 transition shrink-0"
+              title="Cortar voz del agente"
+            >
+              <VolumeX className="w-4 h-4" />
+            </button>
+          )}
+
+          {!callActive && (
+            <button
+              type="submit"
+              disabled={!inputText.trim() || avatarState === "thinking"}
+              className="p-2.5 rounded-full bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-cyan-200 disabled:opacity-40 transition shrink-0"
+              title="Enviar mensaje"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          )}
+        </form>
+      </footer>
+
+      {/* Backdrop for slide-over drawers */}
+      {openDrawer && (
+        <div
+          className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px]"
+          onClick={() => setOpenDrawer(null)}
+        />
+      )}
+
+      <CalendarDrawer
+        open={openDrawer === "calendar"}
+        loading={calendarLoading}
+        data={calendarData}
+        viewMode={calendarView}
+        anchorDate={calendarAnchor}
+        onChangeView={(v, nextDate) => {
+          const targetDate = nextDate || calendarAnchor;
+          setCalendarView(v);
+          setCalendarAnchor(targetDate);
+          fetchCalendar(v, targetDate);
+        }}
+        onClose={() => setOpenDrawer(null)}
+        onRefresh={() => fetchCalendar(calendarView, calendarAnchor)}
+        onResolveConfirmation={handleResolveConfirmation}
+        onQuickCreateEvent={async (payload) => {
+          await fetch("/api/calendar/events", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...payload, session_id: WEB_SESSION_ID }),
+          });
+          await fetchCalendar(calendarView, calendarAnchor);
+        }}
+        onAskClaudiaDelete={(ev: CalendarEventItem) => {
+          setOpenDrawer(null);
+          sendTextMessage(`Elimina el evento "${ev.title}" del ${ev.start.slice(0, 10)}`);
+        }}
+      />
+
+      <NotesDrawer
+        open={openDrawer === "notes"}
+        loading={notesLoading}
+        notesList={notesList}
+        selectedNote={selectedNote}
+        activeFolder={activeFolder}
+        onSelectFolder={(f) => {
+          setActiveFolder(f);
+          setSelectedNote(null);
+          fetchNotes(f);
+        }}
+        onSelectNote={selectNote}
+        onRefresh={() => fetchNotes(activeFolder)}
+        onClose={() => setOpenDrawer(null)}
+      />
+
+      <FinancesDrawer
+        open={openDrawer === "finances"}
+        loading={financesLoading}
+        data={financesData}
+        selectedMonth={selectedMonth}
+        onChangeMonth={(m) => {
+          setSelectedMonth(m);
+          fetchFinances(m);
+        }}
+        onRefresh={() => fetchFinances(selectedMonth)}
+        onClose={() => setOpenDrawer(null)}
+      />
+
+      <BackendDrawer
+        open={openDrawer === "backend"}
+        loading={backendLoading}
+        data={backendData}
+        onRefresh={fetchBackend}
+        onClearHistory={handleClearHistory}
+        onClose={() => setOpenDrawer(null)}
+      />
+
+      <SettingsDrawer
+        open={openDrawer === "settings"}
+        settings={runtimeSettings}
+        onSave={handleSaveSettings}
+        onClose={() => setOpenDrawer(null)}
+      />
+
+      <AgentInspectorModal
+        open={inspectorOpen}
+        loading={inspectorLoading}
+        agent={inspectedAgent}
+        onClose={() => setInspectorOpen(false)}
+      />
+
+      <VisualArtifactModal artifact={activeVisual} onClose={() => setActiveVisual(null)} />
+    </div>
+  );
+}
+
+export default App;

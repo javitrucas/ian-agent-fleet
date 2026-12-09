@@ -1,0 +1,264 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    --bg-canvas: #06080d;
+    --text-primary: #e5e7eb;
+    --text-secondary: #94a3b8;
+    --glass-bg: rgba(255, 255, 255, 0.035);
+    --glass-border: rgba(255, 255, 255, 0.09);
+    --drawer-bg: rgba(11, 15, 24, 0.84);
+    --dropdown-bg: rgba(11, 15, 24, 0.92);
+  }
+
+  [data-theme="light"] {
+    --bg-canvas: #f1f5f9;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --glass-bg: rgba(255, 255, 255, 0.78);
+    --glass-border: rgba(15, 23, 42, 0.11);
+    --drawer-bg: rgba(248, 250, 252, 0.94);
+    --dropdown-bg: rgba(255, 255, 255, 0.96);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 0.35s ease, color 0.35s ease;
+  }
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-drawer {
+  background: var(--drawer-bg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-left: 1px solid var(--glass-border);
+}
+
+.glass-pill {
+  background: var(--glass-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-border);
+}
+
+.glass-dropdown {
+  background: var(--dropdown-bg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--glass-border);
+}
+
+[data-theme="light"] .text-white,
+[data-theme="light"] .text-slate-100,
+[data-theme="light"] .text-slate-200 {
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .text-slate-300,
+[data-theme="light"] .text-slate-400 {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .bg-white\/5,
+[data-theme="light"] .bg-white\/\[0\.03\] {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+}
+
+[data-theme="light"] .border-white\/10,
+[data-theme="light"] .border-white\/8 {
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+
+@keyframes ian-float {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(3px, -8px, 0) rotate(1.1deg);
+  }
+  50% {
+    transform: translate3d(0px, -12px, 0) rotate(0deg);
+  }
+  75% {
+    transform: translate3d(-3px, -5px, 0) rotate(-1.1deg);
+  }
+}
+
+@keyframes ian-float-fast {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0px, -8px, 0) scale(1.03);
+  }
+}
+
+@keyframes ian-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-9px) rotate(-1.5deg); }
+  40% { transform: translateX(8px) rotate(1.5deg); }
+  60% { transform: translateX(-5px) rotate(-0.8deg); }
+  80% { transform: translateX(3px) rotate(0.5deg); }
+}
+
+@keyframes aura-breathe {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes specialist-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, 12px, 0) scale(0.76);
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes orbit-bob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.animate-ian-float {
+  animation: ian-float 5.2s ease-in-out infinite;
+}
+
+.animate-ian-float-fast {
+  animation: ian-float-fast 1.7s ease-in-out infinite;
+}
+
+.animate-ian-shake {
+  animation: ian-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-aura-breathe {
+  animation: aura-breathe 4.4s ease-in-out infinite;
+}
+
+.animate-specialist-enter {
+  animation: specialist-enter 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-orbit-bob {
+  animation: orbit-bob 3.8s ease-in-out infinite;
+}
+
+/* Markdown styling inside chat replies */
+.chat-markdown p {
+  margin: 0.35rem 0;
+}
+.chat-markdown p:first-child {
+  margin-top: 0;
+}
+.chat-markdown p:last-child {
+  margin-bottom: 0;
+}
+.chat-markdown strong {
+  font-weight: 600;
+  color: inherit;
+}
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0.4rem 0;
+  padding-left: 1.25rem;
+}
+.chat-markdown ul {
+  list-style-type: disc;
+}
+.chat-markdown ol {
+  list-style-type: decimal;
+}
+.chat-markdown li {
+  margin: 0.15rem 0;
+}
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  font-weight: 600;
+  margin: 0.6rem 0 0.3rem;
+}
+.chat-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  background: rgba(148, 163, 184, 0.14);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.35rem;
+}
+.chat-markdown pre {
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid var(--glass-border);
+  padding: 0.75rem;
+  border-radius: 0.75rem;
+  overflow-x: auto;
+  margin: 0.5rem 0;
+}
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  color: #e2e8f0;
+}
+.chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.65rem 0;
+  font-size: 0.82rem;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+}
+.chat-markdown th,
+.chat-markdown td {
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  border-bottom: 1px solid var(--glass-border);
+}
+.chat-markdown th {
+  background: rgba(56, 189, 248, 0.08);
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.chat-markdown tr:last-child td {
+  border-bottom: none;
+}
+
+/* Subtle custom scrollbars inside drawers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}

@@ -1,0 +1,14 @@
+.env
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/*.db
+data/*.json
+credentials/*.json
+!credentials/.gitkeep
+!data/.gitkeep
+vault_demo/
+.venv/
+venv/
+web/node_modules/
+web/dist/
