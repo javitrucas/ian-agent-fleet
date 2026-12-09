@@ -363,9 +363,10 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     @app.get("/api/notes")
     async def get_notes(folder: str = Query("")) -> dict[str, Any]:
         listed = await asyncio.to_thread(container.vault_service.list_notes, folder)
+        folders = await asyncio.to_thread(container.vault_service.list_folders)
         return {
             **listed,
-            "folders": ["00_Inbox", "01_Proyectos", "02_Areas", "03_Diario"],
+            "folders": folders,
         }
 
     @app.get("/api/notes/graph")
@@ -610,6 +611,32 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         if updates:
             await asyncio.to_thread(container.db.set_runtime_settings, updates)
         return await asyncio.to_thread(_effective_runtime_settings, container)
+
+    @app.get("/api/notifications")
+    async def get_notifications() -> dict[str, Any]:
+        notif_data = await asyncio.to_thread(container.db.list_notifications, 50)
+        reminders = await asyncio.to_thread(container.db.list_reminders, "")
+        return {
+            **notif_data,
+            "reminders": reminders,
+        }
+
+    @app.post("/api/notifications/{notification_id}/read")
+    async def mark_notification_read(notification_id: int) -> dict[str, Any]:
+        await asyncio.to_thread(container.db.mark_notification_read, notification_id)
+        return await asyncio.to_thread(container.db.list_notifications, 50)
+
+    @app.post("/api/notifications/read-all")
+    async def mark_all_notifications_read() -> dict[str, Any]:
+        await asyncio.to_thread(container.db.mark_all_notifications_read)
+        return await asyncio.to_thread(container.db.list_notifications, 50)
+
+    @app.post("/api/reminders/{reminder_id}/complete")
+    async def complete_reminder_api(reminder_id: int) -> dict[str, Any]:
+        res = await asyncio.to_thread(container.reminder_service.complete_reminder, str(reminder_id))
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Recordatorio no encontrado.")
+        return res
 
     # Serve built Vite SPA if present
     assets_dir = dist_dir / "assets"

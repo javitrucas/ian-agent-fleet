@@ -150,3 +150,80 @@ def test_notes_graph_links_shared_tags_and_wikilinks(tmp_path: Path) -> None:
     tag_pair = tuple(sorted([p1, p2]))
     assert tag_pair in edge_kinds
     assert "roadmap" in edge_kinds[tag_pair]["shared_tags"]
+
+
+def test_dynamic_folders_tags_move_and_two_stage_semantic_linking(tmp_path: Path) -> None:
+    from src.core.database import Database
+
+    vault = tmp_path / "vault_demo"
+    db = Database(tmp_path / "demo.db")
+    try:
+        svc = ObsidianVaultService(vault_path=vault, db=db)
+        svc.initialize_vault()
+
+        # Dynamic topic folders work without failing the old 4-folder restriction
+        r_receta = svc.create_note(
+            folder="Recetas",
+            title="Pollo con arroz proteico",
+            content="Pechuga de pollo con arroz basmati y curry. Ideal post-entreno.",
+            tags=["cocina", "proteina"],
+            summary="Receta alta en proteína para después del gimnasio.",
+        )
+        assert r_receta["status"] == "created"
+        assert r_receta["folder"] == "Recetas"
+
+        r_gym = svc.create_note(
+            folder="Gimnasio",
+            title="Rutina Torso Fuerza",
+            content="Press banca, dominadas y remos pesados. Cuidar comida post-entreno con proteína.",
+            tags=["entreno", "fuerza"],
+            summary="Día de torso e ingesta de proteína.",
+        )
+        assert r_gym["status"] == "created"
+
+        # Inbox note moved cleanly into Ideas/
+        r_inbox = svc.create_note(
+            folder="00_Inbox",
+            title="Idea club lectura",
+            content="Montar grupo mensual de intercambio de libros.",
+            tags=["lectura"],
+        )
+        assert r_inbox["status"] == "created"
+        moved = svc.organize_or_move_note(r_inbox["path"], "Ideas")
+        assert moved["status"] == "moved"
+        assert moved["new_path"].startswith("Ideas/")
+
+        folders = svc.list_folders()
+        assert "Recetas" in folders
+        assert "Gimnasio" in folders
+        assert "Ideas" in folders
+
+        tags_res = svc.list_tags()
+        tag_names = {t["tag"] for t in tags_res["tags"]}
+        assert {"cocina", "proteina", "fuerza"}.issubset(tag_names)
+
+        # Stage 1: embedding similarity finds candidate notes and caches embeddings in SQLite
+        sem = svc.find_semantic_candidates(note_path=r_gym["path"], top_k=5)
+        assert sem["status"] == "ok"
+        cand_paths = [c["path"] for c in sem["candidates"]]
+        assert r_receta["path"] in cand_paths
+        assert r_gym["path"] not in cand_paths
+        assert len(db.get_note_embeddings_map()) >= 2
+
+        # Stage 2: after reading both notes, agent links them bidirectionally + adds shared tag
+        linked = svc.link_notes(
+            source_path=r_gym["path"],
+            target_path=r_receta["path"],
+            reason="Nutrición post-entreno alta en proteína",
+            shared_tags=["nutricion-deportiva"],
+            bidirectional=True,
+        )
+        assert linked["status"] == "linked"
+        gym_note = svc.read_note(r_gym["path"])
+        rec_note = svc.read_note(r_receta["path"])
+        assert "[[Pollo con arroz proteico]]" in gym_note["content"]
+        assert "[[Rutina Torso Fuerza]]" in rec_note["content"]
+        assert "nutricion-deportiva" in gym_note["frontmatter"]["tags"]
+        assert "nutricion-deportiva" in rec_note["frontmatter"]["tags"]
+    finally:
+        db.close()

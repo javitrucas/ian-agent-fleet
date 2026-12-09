@@ -11,6 +11,7 @@ from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
+from src.core.embeddings import local_semantic_vector
 from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
 
 logger = logging.getLogger(__name__)
@@ -237,3 +238,18 @@ class GoogleGenAIClient:
                 raise
         assert last_exc is not None
         raise last_exc
+
+    def embed_text(self, text: str) -> list[float]:
+        """Compute semantic embedding via Google GenAI (`text-embedding-004` / `gemini-embedding-001`) with local fallback."""
+        cleaned = (text or "").strip()[:6000]
+        if not cleaned:
+            return local_semantic_vector("")
+        for emb_model in ("text-embedding-004", "gemini-embedding-001"):
+            try:
+                res = self._client.models.embed_content(model=emb_model, contents=cleaned)
+                embeddings = getattr(res, "embeddings", None) or []
+                if embeddings and getattr(embeddings[0], "values", None):
+                    return [float(x) for x in embeddings[0].values]
+            except Exception as exc:
+                logger.debug("Embedding model %s falló (%s), probando alternativa...", emb_model, exc)
+        return local_semantic_vector(cleaned)

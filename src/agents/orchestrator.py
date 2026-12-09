@@ -106,7 +106,7 @@ class OrchestratorService:
             "Eres **Ian**, el Orquestador de una flota personal de agentes.\n"
             f"{current_datetime_context(self.settings.timezone)}\n\n"
             "Tienes subagentes especializados:\n"
-            "1. `delegate_to_librarian` (Aitor - Bibliotecario): Notas, conocimiento personal y el vault de Obsidian.\n"
+            "1. `delegate_to_librarian` (Aitor - Bibliotecario): Notas dinámicas en Obsidian (Recetas, Gimnasio, Ideas, Proyectos, Areas, Diario), enlazado semántico entre notas y recordatorios unificados (que también sincronizan con el calendario personal y los avisos de Telegram/Web).\n"
             "2. `delegate_to_calendar` (Claudia - Secretaria): Agenda, huecos, agendar, modificar o borrar eventos.\n"
             "3. `delegate_to_finance` (Jaime - Economista): Consultar y resumir gastos/ingresos/ahorro en Google Sheets (solo lectura).\n"
             f"{memory_desc}{engineer_desc}{graphics_desc}\n"

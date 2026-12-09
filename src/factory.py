@@ -17,6 +17,7 @@ from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_mock import MockLLMClient
 from src.core.memory import PreferenceMemoryStore
+from src.core.notifications import ReminderNotificationService
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
 from src.tools.calendar_api import CalendarService
 from src.tools.engineer import RepoEngineerService
@@ -37,6 +38,7 @@ class AppContainer:
     finance_service: FinanceService
     engineer_service: RepoEngineerService
     graphics_service: GraphicsService
+    reminder_service: ReminderNotificationService
     orchestrator: OrchestratorService
     tts_provider: TTSProvider
 
@@ -59,10 +61,14 @@ def build_app_container(settings: Settings) -> AppContainer:
     """Initialize DB, Obsidian vault (with Git init), tools, specialists, and orchestrator."""
     db = Database(settings.db_path)
 
+    llm_client = build_llm_client(settings)
+
     vault_service = ObsidianVaultService(
         vault_path=settings.vault_path,
         git_user_name=settings.git_user_name,
         git_user_email=settings.git_user_email,
+        db=db,
+        embed_fn=getattr(llm_client, "embed_text", None),
     )
     vault_service.initialize_vault()
     memory_store = PreferenceMemoryStore(db=db, vault_service=vault_service)
@@ -91,11 +97,20 @@ def build_app_container(settings: Settings) -> AppContainer:
         settings=settings,
     )
     graphics_service = GraphicsService()
-
-    llm_client = build_llm_client(settings)
+    reminder_service = ReminderNotificationService(
+        db=db,
+        vault_service=vault_service,
+        calendar_service=calendar_service,
+        timezone_name=settings.timezone,
+    )
 
     librarian = build_librarian_agent(
-        vault_service=vault_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+        vault_service=vault_service,
+        llm_client=llm_client,
+        db=db,
+        settings=settings,
+        memory_store=memory_store,
+        reminder_service=reminder_service,
     )
     calendar_agent = build_calendar_agent(
         calendar_service=calendar_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
@@ -155,6 +170,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         finance_service=finance_service,
         engineer_service=engineer_service,
         graphics_service=graphics_service,
+        reminder_service=reminder_service,
         orchestrator=orchestrator,
         tts_provider=tts_provider,
     )
