@@ -293,8 +293,337 @@ class FinanceService:
             "breakdown": breakdown,
         }
 
+    def compare_periods(self, period_a: str = "", period_b: str = "") -> dict[str, Any]:
+        """Compare `period_a` (YYYY-MM) against `period_b` (or against historical monthly average)."""
+        all_rows = self._fetch_all_rows()
+        months = sorted({r["fecha"][:7] for r in all_rows if len(r.get("fecha", "")) >= 7}, reverse=True)
+        if not months:
+            return {"mode": "mock" if self.use_mock else "google_sheets", "access": "readonly", "error": "Sin movimientos."}
+
+        target_a = period_a.strip() if period_a.strip() in months else months[0]
+        target_b = period_b.strip()
+
+        def _summarize(rows_list: list[dict[str, Any]], divisor: int = 1) -> dict[str, Any]:
+            d = max(1, divisor)
+            inc = sum(float(r["importe"]) for r in rows_list if r["tipo"].lower() == "ingreso") / d
+            inv = sum(
+                float(r["importe"])
+                for r in rows_list
+                if r["tipo"].lower() == "gasto" and "inversi" in r["categoria"].lower()
+            ) / d
+            cons = sum(
+                float(r["importe"])
+                for r in rows_list
+                if r["tipo"].lower() == "gasto" and "inversi" not in r["categoria"].lower()
+            ) / d
+            sav = inc - cons
+            cats: dict[str, float] = defaultdict(float)
+            for r in rows_list:
+                if r["tipo"].lower() == "gasto":
+                    cats[r["categoria"] or "Otros"] += float(r["importe"]) / d
+            return {
+                "income_eur": round(inc, 2),
+                "consumption_eur": round(cons, 2),
+                "investment_eur": round(inv, 2),
+                "savings_eur": round(sav, 2),
+                "savings_rate_pct": round((sav / inc) * 100, 1) if inc > 0 else 0.0,
+                "by_cat": {k: round(v, 2) for k, v in cats.items()},
+            }
+
+        rows_a = [r for r in all_rows if r["fecha"].startswith(target_a)]
+        sum_a = _summarize(rows_a, divisor=1)
+
+        if target_b and target_b.lower() != "historico":
+            rows_b = [r for r in all_rows if r["fecha"].startswith(target_b)]
+            sum_b = _summarize(rows_b, divisor=1)
+            baseline_label = target_b
+        else:
+            other_months = [m for m in months if m != target_a] or [target_a]
+            rows_b = [r for r in all_rows if r["fecha"][:7] in set(other_months)]
+            sum_b = _summarize(rows_b, divisor=len(other_months))
+            baseline_label = f"Media histórica ({len(other_months)} meses)"
+
+        all_cats = sorted(set(sum_a["by_cat"].keys()) | set(sum_b["by_cat"].keys()))
+        cat_diffs: list[dict[str, Any]] = []
+        for cat in all_cats:
+            va = sum_a["by_cat"].get(cat, 0.0)
+            vb = sum_b["by_cat"].get(cat, 0.0)
+            diff = round(va - vb, 2)
+            diff_pct = round((diff / vb) * 100, 1) if vb > 0 else (100.0 if va > 0 else 0.0)
+            cat_diffs.append(
+                {
+                    "category": cat,
+                    "period_a_eur": va,
+                    "baseline_eur": vb,
+                    "diff_eur": diff,
+                    "diff_pct": diff_pct,
+                }
+            )
+        cat_diffs.sort(key=lambda c: abs(c["diff_eur"]), reverse=True)
+
+        cons_diff = round(sum_a["consumption_eur"] - sum_b["consumption_eur"], 2)
+        cons_pct = round((cons_diff / sum_b["consumption_eur"]) * 100, 1) if sum_b["consumption_eur"] > 0 else 0.0
+
+        return {
+            "mode": "mock" if self.use_mock else "google_sheets",
+            "access": "readonly",
+            "period_a": target_a,
+            "baseline_label": baseline_label,
+            "period_a_summary": {k: v for k, v in sum_a.items() if k != "by_cat"},
+            "baseline_summary": {k: v for k, v in sum_b.items() if k != "by_cat"},
+            "deltas": {
+                "income_diff_eur": round(sum_a["income_eur"] - sum_b["income_eur"], 2),
+                "consumption_diff_eur": cons_diff,
+                "consumption_diff_pct": cons_pct,
+                "investment_diff_eur": round(sum_a["investment_eur"] - sum_b["investment_eur"], 2),
+                "savings_diff_eur": round(sum_a["savings_eur"] - sum_b["savings_eur"], 2),
+                "savings_rate_diff_pts": round(sum_a["savings_rate_pct"] - sum_b["savings_rate_pct"], 1),
+            },
+            "by_category": cat_diffs,
+        }
+
+    def detect_anomalies_and_recurring(self, month: str = "") -> dict[str, Any]:
+        """Detect unusual category/transaction spikes and recurring monthly payments (strictly readonly)."""
+        all_rows = self._fetch_all_rows()
+        months = sorted({r["fecha"][:7] for r in all_rows if len(r.get("fecha", "")) >= 7}, reverse=True)
+        if not months:
+            return {
+                "mode": "mock" if self.use_mock else "google_sheets",
+                "access": "readonly",
+                "category_spikes": [],
+                "transaction_outliers": [],
+                "recurring_payments": [],
+            }
+
+        target_month = month.strip() if month.strip() in months else months[0]
+        other_months = [m for m in months if m != target_month]
+        cur_expenses = [r for r in all_rows if r["fecha"].startswith(target_month) and r["tipo"].lower() == "gasto"]
+
+        # 1. Category monthly spikes vs historical average
+        category_spikes: list[dict[str, Any]] = []
+        if other_months:
+            cur_cat: dict[str, float] = defaultdict(float)
+            for r in cur_expenses:
+                if "inversi" not in r["categoria"].lower():
+                    cur_cat[r["categoria"] or "Otros"] += float(r["importe"])
+            hist_cat: dict[str, float] = defaultdict(float)
+            for r in all_rows:
+                if r["fecha"][:7] in set(other_months) and r["tipo"].lower() == "gasto" and "inversi" not in r["categoria"].lower():
+                    hist_cat[r["categoria"] or "Otros"] += float(r["importe"])
+            n_hist = len(other_months)
+            for cat, cur_val in cur_cat.items():
+                avg_val = hist_cat.get(cat, 0.0) / n_hist
+                if avg_val > 0 and cur_val >= avg_val * 1.35 and (cur_val - avg_val) >= 20.0:
+                    category_spikes.append(
+                        {
+                            "category": cat,
+                            "month_eur": round(cur_val, 2),
+                            "hist_avg_eur": round(avg_val, 2),
+                            "excess_eur": round(cur_val - avg_val, 2),
+                            "ratio": round(cur_val / avg_val, 2),
+                        }
+                    )
+            category_spikes.sort(key=lambda x: x["excess_eur"], reverse=True)
+
+        # 2. Single transaction outliers within the selected month
+        cat_amounts: dict[str, list[float]] = defaultdict(list)
+        for r in all_rows:
+            if r["tipo"].lower() == "gasto" and "inversi" not in r["categoria"].lower():
+                cat_amounts[r["categoria"] or "Otros"].append(float(r["importe"]))
+
+        transaction_outliers: list[dict[str, Any]] = []
+        for r in cur_expenses:
+            cat = r["categoria"] or "Otros"
+            if "inversi" in cat.lower() or cat.lower() in _FIXED_CATEGORIES:
+                continue
+            amt = float(r["importe"])
+            samples = cat_amounts.get(cat, [amt])
+            mean_amt = sum(samples) / max(1, len(samples))
+            if (len(samples) >= 2 and amt >= mean_amt * 1.75 and amt >= 40.0) or amt >= 150.0:
+                transaction_outliers.append(
+                    {
+                        "fecha": r["fecha"],
+                        "categoria": cat,
+                        "concepto": r["concepto"] or cat,
+                        "importe_eur": round(amt, 2),
+                        "category_avg_tx_eur": round(mean_amt, 2),
+                    }
+                )
+        transaction_outliers.sort(key=lambda x: x["importe_eur"], reverse=True)
+
+        # 3. Recurring expenses across >= 2 distinct months
+        recurring_groups: dict[tuple[str, str], dict[str, Any]] = {}
+        for r in all_rows:
+            if r["tipo"].lower() != "gasto" or len(r.get("fecha", "")) < 7:
+                continue
+            cat = r["categoria"] or "Otros"
+            concept_norm = re.sub(r"\s+", " ", (r["concepto"] or cat).strip().lower())
+            key = (cat.lower(), concept_norm)
+            bucket = recurring_groups.setdefault(
+                key,
+                {
+                    "concepto": r["concepto"] or cat,
+                    "categoria": cat,
+                    "months": set(),
+                    "amounts": [],
+                    "last_date": "",
+                },
+            )
+            bucket["months"].add(r["fecha"][:7])
+            bucket["amounts"].append(float(r["importe"]))
+            if r["fecha"] > bucket["last_date"]:
+                bucket["last_date"] = r["fecha"]
+
+        recurring_payments: list[dict[str, Any]] = []
+        for item in recurring_groups.values():
+            m_count = len(item["months"])
+            if m_count >= 2:
+                avg_a = sum(item["amounts"]) / len(item["amounts"])
+                recurring_payments.append(
+                    {
+                        "concepto": item["concepto"],
+                        "categoria": item["categoria"],
+                        "months_seen": m_count,
+                        "typical_amount_eur": round(avg_a, 2),
+                        "annual_projected_eur": round(avg_a * 12, 2),
+                        "last_date": item["last_date"],
+                    }
+                )
+        recurring_payments.sort(key=lambda x: x["typical_amount_eur"], reverse=True)
+
+        return {
+            "mode": "mock" if self.use_mock else "google_sheets",
+            "access": "readonly",
+            "month": target_month,
+            "category_spikes": category_spikes,
+            "transaction_outliers": transaction_outliers[:10],
+            "recurring_payments": recurring_payments[:15],
+        }
+
+    def forecast_month_end(self, month: str = "") -> dict[str, Any]:
+        """Project end-of-month consumption and savings separating fixed bills from variable daily pace."""
+        all_rows = self._fetch_all_rows()
+        months = sorted({r["fecha"][:7] for r in all_rows if len(r.get("fecha", "")) >= 7}, reverse=True)
+        if not months:
+            return {"mode": "mock" if self.use_mock else "google_sheets", "access": "readonly", "error": "Sin datos."}
+
+        target_month = month.strip() if month.strip() in months else months[0]
+        cur_rows = [r for r in all_rows if r["fecha"].startswith(target_month)]
+        other_months = [m for m in months if m != target_month]
+        other_rows = [r for r in all_rows if r["fecha"][:7] in set(other_months)] if other_months else []
+
+        year_i, month_i = int(target_month[:4]), int(target_month[5:7])
+        days_in_month = calendar.monthrange(year_i, month_i)[1]
+        today = date.today()
+        is_current = target_month == today.strftime("%Y-%m")
+        elapsed_days = max(1, today.day) if is_current else days_in_month
+        remaining_days = max(0, days_in_month - elapsed_days)
+
+        cur_income = round(sum(float(r["importe"]) for r in cur_rows if r["tipo"].lower() == "ingreso"), 2)
+        cur_investment = round(
+            sum(
+                float(r["importe"])
+                for r in cur_rows
+                if r["tipo"].lower() == "gasto" and "inversi" in r["categoria"].lower()
+            ),
+            2,
+        )
+        cur_fixed = round(
+            sum(
+                float(r["importe"])
+                for r in cur_rows
+                if r["tipo"].lower() == "gasto" and _classify_macro_group(r["categoria"]) == "Gastos Fijos"
+            ),
+            2,
+        )
+        cur_variable = round(
+            sum(
+                float(r["importe"])
+                for r in cur_rows
+                if r["tipo"].lower() == "gasto" and _classify_macro_group(r["categoria"]) == "Gastos Variables"
+            ),
+            2,
+        )
+        cur_consumption = round(cur_fixed + cur_variable, 2)
+
+        # Estimate remaining expected fixed bills that appeared historically in >50% of prior months but not yet this month
+        expected_pending_fixed = 0.0
+        if is_current and other_months:
+            cur_fixed_cats = {
+                r["categoria"].strip().lower()
+                for r in cur_rows
+                if r["tipo"].lower() == "gasto" and _classify_macro_group(r["categoria"]) == "Gastos Fijos"
+            }
+            hist_fixed_by_cat: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+            for r in other_rows:
+                if r["tipo"].lower() == "gasto" and _classify_macro_group(r["categoria"]) == "Gastos Fijos":
+                    hist_fixed_by_cat[r["categoria"].strip().lower()][r["fecha"][:7]] += float(r["importe"])
+            for cat_low, m_totals in hist_fixed_by_cat.items():
+                if cat_low not in cur_fixed_cats and len(m_totals) >= max(1, len(other_months) // 2):
+                    expected_pending_fixed += sum(m_totals.values()) / len(m_totals)
+
+        daily_variable_rate = cur_variable / elapsed_days
+        projected_fixed = round(cur_fixed + expected_pending_fixed, 2)
+        projected_variable = round(cur_variable + (daily_variable_rate * remaining_days if is_current else 0.0), 2)
+        projected_consumption = round(projected_fixed + projected_variable, 2)
+
+        # Use current month's income if already received, else fallback to historical average income
+        n_other = max(1, len(other_months))
+        hist_avg_income = round(
+            sum(float(r["importe"]) for r in other_rows if r["tipo"].lower() == "ingreso") / n_other,
+            2,
+        ) if other_rows else cur_income
+        hist_avg_consumption = round(
+            sum(
+                float(r["importe"])
+                for r in other_rows
+                if r["tipo"].lower() == "gasto" and "inversi" not in r["categoria"].lower()
+            )
+            / n_other,
+            2,
+        ) if other_rows else cur_consumption
+
+        est_income = cur_income if cur_income > 0 else hist_avg_income
+        projected_savings = round(est_income - projected_consumption, 2)
+        projected_savings_rate = round((projected_savings / est_income) * 100, 1) if est_income > 0 else 0.0
+        vs_hist_diff = round(projected_consumption - hist_avg_consumption, 2)
+
+        if not is_current:
+            pace_status = "mes cerrado"
+        elif hist_avg_consumption <= 0:
+            pace_status = "sin histórico previo comparable"
+        elif vs_hist_diff > 40:
+            pace_status = "por encima de tu ritmo habitual"
+        elif vs_hist_diff < -40:
+            pace_status = "por debajo de tu media histórica (buen margen)"
+        else:
+            pace_status = "en línea con tu media histórica"
+
+        return {
+            "mode": "mock" if self.use_mock else "google_sheets",
+            "access": "readonly",
+            "month": target_month,
+            "is_current_month": is_current,
+            "elapsed_days": elapsed_days,
+            "days_in_month": days_in_month,
+            "current_income_eur": cur_income,
+            "current_fixed_eur": cur_fixed,
+            "current_variable_eur": cur_variable,
+            "current_consumption_eur": cur_consumption,
+            "current_investment_eur": cur_investment,
+            "daily_variable_rate_eur": round(daily_variable_rate, 2),
+            "projected_fixed_eur": projected_fixed,
+            "projected_variable_eur": projected_variable,
+            "projected_consumption_eur": projected_consumption,
+            "projected_savings_eur": projected_savings,
+            "projected_savings_rate_pct": projected_savings_rate,
+            "hist_avg_consumption_eur": hist_avg_consumption,
+            "vs_hist_diff_eur": vs_hist_diff,
+            "pace_status": pace_status,
+        }
+
     def build_tools(self) -> list[ToolSpec]:
-        """Expose the 3 strictly read-only Finance tools as ToolSpecs."""
+        """Expose all 6 strictly read-only Finance tools as ToolSpecs."""
         return [
             ToolSpec(
                 name="get_sheet_metadata",
@@ -322,7 +651,7 @@ class FinanceService:
             ),
             ToolSpec(
                 name="summarize_expenses",
-                description="Calcula totales de gastos, ingresos y balance neto con desglose por categoría o mes.",
+                description="Calcula totales de gastos corrientes, inversión, ingresos y ahorro real con desglose por categoría o mes.",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -340,6 +669,40 @@ class FinanceService:
                     },
                 },
                 func=self.summarize_expenses,
+            ),
+            ToolSpec(
+                name="compare_periods",
+                description="Compara un mes (AAAA-MM) frente a otro mes concreto o frente a la media histórica mensual por categoría.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "period_a": {"type": "string", "description": "Mes principal (AAAA-MM). Vacío = último mes."},
+                        "period_b": {"type": "string", "description": "Segundo mes (AAAA-MM) o vacío/'historico' para comparar vs media."},
+                    },
+                },
+                func=self.compare_periods,
+            ),
+            ToolSpec(
+                name="detect_anomalies_and_recurring",
+                description="Detecta picos de gasto anómalos frente al histórico, tickets atípicos y pagos/suscripciones recurrentes.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "month": {"type": "string", "description": "Mes opcional (AAAA-MM) sobre el que revisar anomalías."}
+                    },
+                },
+                func=self.detect_anomalies_and_recurring,
+            ),
+            ToolSpec(
+                name="forecast_month_end",
+                description="Proyecta el gasto y ahorro a cierre de mes separando facturas fijas del ritmo diario de gasto variable.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "month": {"type": "string", "description": "Mes opcional (AAAA-MM). Vacío = mes actual o último."}
+                    },
+                },
+                func=self.forecast_month_end,
             ),
         ]
 
