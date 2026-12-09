@@ -29,7 +29,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             <Database className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="backend-drawer-title" className="text-base font-semibold text-white">
+            <h2 id="backend-drawer-title" className="font-display text-lg font-semibold text-white">
               Gestión & Backend
             </h2>
             <p className="text-xs text-slate-400">Consumo, logs SQLite, herramientas y estado de la flota</p>
