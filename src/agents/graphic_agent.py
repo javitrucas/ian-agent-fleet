@@ -33,12 +33,12 @@ def build_graphics_agent(
             "   - `title`: título corto y claro.\n"
             "   - `kind`: `chart` | `table` | `dashboard` | `diagram`.\n"
             "   - `summary`: breve explicación de qué muestra la visualización.\n"
-            "   - `interactive_html`: documento HTML autocontenido (`<!DOCTYPE html>...`) con tema oscuro (`#0B101B`), "
-            "tipografía limpia, **interactividad real** (hover tooltips, filtros por serie/categoría, ordenación en tablas "
-            "o conmutación de vista) usando SVG + CSS + JS inline sin dependencias CDN externas.\n"
-            "   - `static_svg`: código `<svg xmlns=\"http://www.w3.org/2000/svg\" ...>` limpio y autocontenido (sin JS "
-            "ni `foreignObject`, con colores explícitos, leyendas y valores legibles) para que CairoSVG lo convierta a PNG "
-            "en Telegram.\n"
+            "   - MODO RECOMENDADO (datos estructurados, rápido y sin errores de tamaño):\n"
+            "     · Para gráficas (`chart` / `dashboard`): pasa `chart_type` (`bar` | `horizontal_bar` | `line` | `area` | `donut`), "
+            "`labels` (lista de etiquetas X o categorías), `series` (lista de objetos `{name, values}` con números reales) y `unit` (ej. `€`, `%`). "
+            "El motor visual generará automáticamente la web interactiva Teatro (#100F14 / #E89B48) y el SVG para PNG.\n"
+            "     · Para tablas visuales (`table`): pasa `columns` (lista de encabezados) y `rows` (matriz de filas).\n"
+            "   - MODO LIBRE (solo para diagramas de flujo personalizados): si necesitas un diagrama libre, pasa `interactive_html` y/o `static_svg` autocontenidos.\n"
             "2. Nunca inventes cifras: utiliza únicamente los datos que te pase el Orquestador o el contexto.\n"
             "3. Además de crear el artefacto visual, devuelve un resumen conciso en Markdown (usando tabla GFM cuando ayude)."
             f"{prefs_block}"
@@ -69,14 +69,51 @@ def build_graphics_agent(
                         "type": "string",
                         "description": "SVG válido autocontenido (sin JS) compatible con CairoSVG para Telegram PNG.",
                     },
+                    "chart_type": {
+                        "type": "string",
+                        "enum": ["bar", "horizontal_bar", "line", "area", "donut"],
+                        "description": "Tipo de gráfica cuando pasas labels + series.",
+                    },
+                    "labels": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Etiquetas del eje X o categorías.",
+                    },
+                    "series": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "values": {"type": "array", "items": {"type": "number"}},
+                                "color": {"type": "string"},
+                            },
+                            "required": ["name", "values"],
+                        },
+                        "description": "Series numéricas para construir gráficas comparativas.",
+                    },
+                    "unit": {
+                        "type": "string",
+                        "description": "Unidad opcional (ej. €, %, h, u.).",
+                    },
+                    "columns": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Columnas para tablas interactivas (kind='table').",
+                    },
+                    "rows": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {"type": "string"}},
+                        "description": "Filas de texto para tablas interactivas.",
+                    },
                 },
-                "required": ["title", "kind", "summary", "interactive_html", "static_svg"],
+                "required": ["title", "kind", "summary"],
             },
             func=graphics_service.create_visual_artifact,
         )
     ]
 
-    return SpecialistAgent(
+    agent = SpecialistAgent(
         name="graphics",
         description="Natalia (Grafista): diseña gráficas SVG/HTML interactivas para la web e imágenes PNG para Telegram.",
         system_prompt_builder=_prompt,
@@ -86,3 +123,5 @@ def build_graphics_agent(
         db=db,
         settings=settings,
     )
+    agent.max_output_tokens_override = max(settings.max_output_tokens, 4096)  # type: ignore[attr-defined]
+    return agent

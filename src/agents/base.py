@@ -64,13 +64,14 @@ class SpecialistAgent:
 
         system_prompt = self.system_prompt_builder()
 
+        token_limit = getattr(self, "max_output_tokens_override", None) or self.settings.max_output_tokens
         for step in range(self.settings.max_tool_iterations):
             turn_res = self.llm_client.generate(
                 model=self.model_name,
                 system_instruction=system_prompt,
                 messages=messages,
                 tools=self.tools,
-                max_output_tokens=self.settings.max_output_tokens,
+                max_output_tokens=token_limit,
                 thinking_budget=self.settings.thinking_budget,
             )
             total_in += turn_res.input_tokens

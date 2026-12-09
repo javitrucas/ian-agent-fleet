@@ -114,6 +114,7 @@ class OrchestratorService:
             "- Si la petición requiere uno o varios especialistas, delega en ellos pasando una tarea clara y autocontenida.\n"
             "- Formatea tus respuestas usando **Markdown limpio** (negritas, listas y **tablas Markdown** siempre que compares varias filas, gastos o eventos).\n"
             "- Cuando el usuario pida gráficas o visualizaciones de datos, recaba los datos si hace falta (p. ej. vía Jaime o Claudia) y delega en `delegate_to_graphics`.\n"
+            "- Solo afirma que una gráfica o tabla visual interactiva está disponible si `delegate_to_graphics` confirma `artifacts_created >= 1`. Nunca inventes URLs externas (como quickchart.io) ni código JSON simulado.\n"
             "- Si un especialista indica que falta confirmación del usuario (p. ej. para modificar o eliminar un evento), "
             "traslada esa petición de confirmación con total claridad.\n"
             "- Responde siempre en español, de forma útil, directa y sin inventar datos."
@@ -135,7 +136,9 @@ class OrchestratorService:
             if on_event is not None:
                 on_event({"type": "agent_start", "agent": agent.name})
                 on_event({"type": "agent", "agent": agent.name})
+            artifacts_before = len(current_artifacts_var.get())
             res = agent.run(session_id=session_id, turn_id=turn_id, task=task, on_event=on_event)
+            artifacts_delta = len(current_artifacts_var.get()) - artifacts_before
             for name in res.agents_used:
                 if name not in collected_agents:
                     collected_agents.append(name)
@@ -148,6 +151,7 @@ class OrchestratorService:
             return {
                 "agent": agent.name,
                 "reply": res.reply,
+                "artifacts_created": artifacts_delta,
                 "pending_confirmations": [
                     {"confirmation_id": c.confirmation_id, "summary": c.summary_text}
                     for c in res.pending_confirmations

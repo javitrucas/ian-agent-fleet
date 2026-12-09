@@ -675,10 +675,16 @@ export function App() {
             const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
             const label = prof ? `${prof.name} (${prof.profession}) trabajando` : ag;
             setActiveToolLabel(label);
-            setProcessSteps((prev) => [
-              ...prev.map((s) => (s.status === "active" ? { ...s, status: "done" as const } : s)),
-              { id: `${ag}-${Date.now()}`, label, agent: ag, status: "active" },
-            ]);
+            setProcessSteps((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.agent === ag && last.label === label && last.status === "active") {
+                return prev;
+              }
+              return [
+                ...prev.map((s) => (s.status === "active" ? { ...s, status: "done" as const } : s)),
+                { id: `${ag}-${Date.now()}`, label, agent: ag, status: "active" },
+              ];
+            });
           } else if (payload.type === "tool_call") {
             const prof = ROLE_PROFILES[payload.agent as keyof typeof ROLE_PROFILES];
             const toolText = `${prof ? prof.name : payload.agent}: ${payload.tool}`;
@@ -1085,7 +1091,7 @@ export function App() {
       </header>
 
       {/* Center focal point: Orbital multi-agent stage + live interactive artifact card */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-8 min-h-0 overflow-y-auto lg:overflow-hidden">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-8 py-2 min-h-0 overflow-y-auto lg:overflow-hidden">
         <div
           className={`w-full max-w-6xl mx-auto ${
             activeVisual
@@ -1104,7 +1110,7 @@ export function App() {
               auraRef={auraRef}
               callActive={callActive}
               paused={stageCovered}
-              compactStage={Boolean(activeVisual)}
+              compactStage={Boolean(activeVisual) || (chatExpanded && messages.length > 0)}
               onInspectAgent={openAgentInspector}
               onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
               onInterruptVoice={() => stopAudioPlayback(true)}
@@ -1203,7 +1209,9 @@ export function App() {
           <div
             ref={chatScrollRef}
             data-state={chatPresence.state}
-            className="chat-panel glass-pill rounded-2xl p-3.5 max-h-64 overflow-y-auto space-y-3 shadow-2xl"
+            className={`chat-panel glass-pill rounded-2xl p-3.5 overflow-y-auto space-y-3 shadow-2xl ${
+              activeVisual ? "max-h-44" : "max-h-60"
+            }`}
           >
             {messages.map((m, idx) => {
               const prev = idx > 0 ? messages[idx - 1] : null;
