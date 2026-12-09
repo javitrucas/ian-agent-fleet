@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T19:42:00Z",
+  "title": "Design System: Ian — Teatro de Luz Íntimo",
+  "extensions": {
+    "colorMeta": {
+      "amber-spotlight": {
+        "role": "primary",
+        "displayName": "Ámbar de Foco",
+        "canonical": "#e89b48",
+        "tonalRamp": ["#2d1b07", "#5c370f", "#8a5318", "#b97328", "#e89b48", "#f0b673", "#f6cfa1", "#fcf1e3"]
+      },
+      "terracotta-warm": {
+        "role": "secondary",
+        "displayName": "Terracota Cálida",
+        "canonical": "#df6c4f",
+        "tonalRamp": ["#2c110b", "#582217", "#853523", "#b44f38", "#df6c4f", "#ea8f78", "#f4b7a7", "#fce9e4"]
+      },
+      "velvet-charcoal": {
+        "role": "neutral",
+        "displayName": "Terciopelo Carbón",
+        "canonical": "#100f14",
+        "tonalRamp": ["#0a090d", "#100f14", "#18161e", "#272430", "#423e4f", "#736d82", "#b4afbf", "#eceaf0"]
+      },
+      "ivory-ink": {
+        "role": "neutral",
+        "displayName": "Tinta Marfil",
+        "canonical": "#f6f1e7",
+        "tonalRamp": ["#292622", "#47423b", "#6b645a", "#938a7c", "#b9b0a2", "#d9d1c5", "#f6f1e7", "#fbf9f5"]
+      },
+      "alabaster-ground": {
+        "role": "neutral",
+        "displayName": "Alabastro Cálido",
+        "canonical": "#f7f4ee",
+        "tonalRamp": ["#1c1917", "#3f3b37", "#67615a", "#918980", "#bab2a8", "#dbd5cc", "#f7f4ee", "#fdfcfa"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Fraunces", "purpose": "Saludos humanos en escena, nombres protagonistas y títulos de notas y drawers." },
+      "body": { "displayName": "Plus Jakarta Sans", "purpose": "Controles operativos, conversación y etiquetas de interfaz." },
+      "mono": { "displayName": "JetBrains Mono", "purpose": "Importes financieros, métricas de tokens y horarios tabulares." }
+    },
+    "shadows": [
+      { "name": "spotlight-glow", "value": "0 12px 38px rgba(232, 155, 72, 0.22)", "purpose": "Resplandor cálido del foco tras el agente activo." },
+      { "name": "overlay-elevation", "value": "0 25px 50px -12px rgba(0, 0, 0, 0.5)", "purpose": "Elevación para drawers, dropdown y tarjetas vivas en escena." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "Entradas de menú, modales, tarjetas y feedback de pulsación." },
+      { "name": "ease-drawer", "value": "cubic-bezier(0.32, 0.72, 0, 1)", "purpose": "Deslizamiento lateral suave e interrumpible de drawers." },
+      { "name": "duration-press", "value": "150ms", "purpose": "Respuesta táctil scale(0.97) al pulsar controles." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Send Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Botón circular ámbar de envío en la barra flotante.",
+      "html": "<button class=\"ds-btn-send\" aria-label=\"Enviar mensaje\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M22 2 11 13\"/><path d=\"M22 2 15 22 11 13 2 9z\"/></svg></button>",
+      "css": ".ds-btn-send { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 9999px; background: rgba(232, 155, 72, 0.2); border: 1px solid rgba(232, 155, 72, 0.35); color: #fde68a; cursor: pointer; transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease; } .ds-btn-send:hover { background: rgba(232, 155, 72, 0.32); } .ds-btn-send:active { transform: scale(0.97); } .ds-btn-send:focus-visible { outline: 2px solid rgba(232, 155, 72, 0.8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Quick Action Chip",
+      "kind": "chip",
+      "refersTo": "button-chip",
+      "description": "Píldora contextual sobre la barra inferior para lanzar preguntas frecuentes.",
+      "html": "<button class=\"ds-chip\">¿Qué tengo hoy en agenda?</button>",
+      "css": ".ds-chip { padding: 6px 14px; border-radius: 9999px; background: rgba(24, 22, 30, 0.8); border: 1px solid rgba(246, 241, 231, 0.11); color: #b9b0a2; font-size: 12px; font-weight: 500; cursor: pointer; transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms ease, color 160ms ease; } .ds-chip:hover { color: #f6f1e7; border-color: rgba(232, 155, 72, 0.45); } .ds-chip:active { transform: scale(0.97); } .ds-chip:focus-visible { outline: 2px solid rgba(232, 155, 72, 0.8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Floating Composer Bar",
+      "kind": "input",
+      "refersTo": "composer-input",
+      "description": "Barra inferior unificada de llamada VAD y texto.",
+      "html": "<div class=\"ds-composer\"><span class=\"ds-call\">Llamar</span><input class=\"ds-input\" placeholder=\"Escríbele a Ian…\" /></div>",
+      "css": ".ds-composer { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 9999px; background: rgba(24, 22, 30, 0.85); border: 1px solid rgba(246, 241, 231, 0.11); } .ds-composer:focus-within { border-color: rgba(232, 155, 72, 0.45); } .ds-call { font-size: 12px; font-weight: 600; color: #b9b0a2; padding: 6px 10px; border-radius: 9999px; } .ds-input { flex: 1; background: transparent; border: none; color: #f6f1e7; font-size: 14px; outline: none; }"
+    },
+    {
+      "name": "Stage Artifact Card",
+      "kind": "card",
+      "refersTo": "stage-card",
+      "description": "Contenedor escénico donde se despliegan gráficas y HTML interactivo junto al agente.",
+      "html": "<div class=\"ds-stage-card\"><div class=\"ds-stage-head\"><span class=\"ds-dot\"></span><strong>Gastos del mes</strong><span class=\"ds-badge\">En escena</span></div><div class=\"ds-stage-body\">Gráfica interactiva</div></div>",
+      "css": ".ds-stage-card { border-radius: 24px; background: rgba(24, 22, 30, 0.86); border: 1px solid rgba(251, 113, 133, 0.28); overflow: hidden; color: #f6f1e7; } .ds-stage-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid rgba(246, 241, 231, 0.1); font-size: 14px; } .ds-dot { width: 8px; height: 8px; border-radius: 9999px; background: #fb7185; } .ds-badge { margin-left: auto; font-size: 10px; padding: 2px 8px; border-radius: 9999px; background: rgba(244, 63, 94, 0.18); color: #fecdd3; } .ds-stage-body { padding: 20px; font-size: 12px; color: #b9b0a2; }"
+    },
+    {
+      "name": "Compact View Menu Trigger",
+      "kind": "nav",
+      "refersTo": "button-chip",
+      "description": "Botón compacto superior derecho que despliega los paneles bajo demanda.",
+      "html": "<button class=\"ds-nav-btn\" aria-label=\"Abrir menú de vistas\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\"/></svg></button>",
+      "css": ".ds-nav-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 9999px; background: rgba(24, 22, 30, 0.8); border: 1px solid rgba(246, 241, 231, 0.11); color: #b9b0a2; cursor: pointer; transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), border-color 160ms ease, color 160ms ease; } .ds-nav-btn:hover { color: #f6f1e7; border-color: rgba(232, 155, 72, 0.45); } .ds-nav-btn:active { transform: scale(0.97); } .ds-nav-btn:focus-visible { outline: 2px solid rgba(232, 155, 72, 0.8); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Teatro de Luz Íntimo",
+    "overview": "La interfaz convierte una flota de siete agentes personales en una habitación cálida y viva: quien te atiende ocupa un foco direccional central bajo luz ámbar mientras los seis especialistas restantes descansan en arco alrededor, atentos y reaccionando con física de muelle natural. Los resultados visuales (gráficas HTML/SVG, tarjetas de agenda y finanzas) cobran vida en escena junto al agente en lugar de quedar ocultos en ventanas frías.\n\nEl tono rehúye el cristal cian-violeta genérico de los paneles de IA y prioriza la cercanía humana, la lectura sin ruido y la claridad operativa tanto en escritorio como en móvil.",
+    "keyCharacteristics": [
+      "Escenario dominante centrado con luz radial cálida sobre terciopelo carbón en modo oscuro y alabastro cálido en modo claro.",
+      "Siete avatares \"mola\" minimalistas definidos únicamente por ojos y boca luminosos con personalidad cinética propia por oficio.",
+      "Cabecera discreta con un único botón desplegable compacto arriba a la derecha para abrir bajo demanda Calendario, Notas, Finanzas, Backend y Configuración.",
+      "Tipografía editorial (Fraunces) reservada para la presencia humana (saludo, nombres en escena y títulos de notas/paneles) combinada con Plus Jakarta Sans operativa y JetBrains Mono tabular."
+    ],
+    "rules": [
+      { "name": "The One Spotlight Rule", "body": "Solo el agente activo en el centro recibe luz de foco plena; los seis especialistas del arco mantienen opacidad y escala contenidas hasta recibir foco o pasar el puntero.", "section": "colors" },
+      { "name": "The High-Contrast Alabaster Rule", "body": "En modo claro, los orbes conservan núcleo oscuro (rgba(20, 18, 25, 0.92)) para que los ojos luminosos mantengan contraste superior a 10:1, mientras textos y gráficas cambian a tintas oscuras (>= 4.5:1).", "section": "colors" },
+      { "name": "The Editorial Reserve Rule", "body": "Fraunces aparece únicamente en momentos humanos y cabeceras de sección; nunca en etiquetas de formulario, botones densos ni cifras tabulares.", "section": "typography" },
+      { "name": "The No Hard-Shadow Rule", "body": "Las superficies de trabajo descansan en planos limpios con borde 1px; la profundidad nace de la luz radial del agente y del desenfoque del plano superior, nunca de sombras desplazadas rígidas.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do mantener los avatares minimalistas con solo ojos, boca y luz (sin cuerpos, pupilas rígidas ni extremidades).",
+      "Do respetar el botón desplegable compacto arriba a la derecha para abrir las vistas secundarias bajo demanda.",
+      "Do usar transform y opacity con las curvas --ease-out (cubic-bezier(0.23, 1, 0.32, 1)) y --ease-drawer (cubic-bezier(0.32, 0.72, 0, 1)), manteniendo prefers-reduced-motion funcional.",
+      "Do desplegar las visualizaciones HTML/SVG generadas en StageArtifactCard directamente sobre la escena antes de pasar a pantalla completa."
+    ],
+    "donts": [
+      "Don't poblar la cabecera superior con múltiples pestañas o botones sueltos para cada drawer.",
+      "Don't introducir setState dentro de bucles requestAnimationFrame (ni para voz, ni para parpadeo, ni para seguimiento ocular).",
+      "Don't usar transition: all ni animar width/height en barras o modales.",
+      "Don't introducir textos ni nombres inventados fuera de los 7 agentes definidos en PRODUCT.md."
+    ]
+  }
+}
