@@ -173,6 +173,31 @@ export interface NoteDetailResponse {
   content: string;
 }
 
+export interface NoteGraphNode {
+  id: string;
+  title: string;
+  folder: string;
+  tags: string[];
+  updated: string;
+  summary: string;
+  degree: number;
+}
+
+export interface NoteGraphEdge {
+  source: string;
+  target: string;
+  kind: "tag" | "wikilink";
+  shared_tags: string[];
+  weight: number;
+}
+
+export interface NotesGraphResponse {
+  folder: string;
+  nodes: NoteGraphNode[];
+  edges: NoteGraphEdge[];
+  tags: Array<{ tag: string; count: number }>;
+}
+
 export interface SankeyNode {
   id: string;
   label: string;

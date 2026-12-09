@@ -295,5 +295,14 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         assert body_silent["stt_status"] == "no_speech"
         assert body_silent["transcript"] == ""
         assert body_silent["audio_b64"] is None
+
+        # Notes graph endpoint
+        r_graph = client.get("/api/notes/graph")
+        assert r_graph.status_code == 200
+        g_json = r_graph.json()
+        assert "nodes" in g_json
+        assert "edges" in g_json
+        assert "tags" in g_json
+        assert len(g_json["nodes"]) >= 1
     finally:
         container.db.close()

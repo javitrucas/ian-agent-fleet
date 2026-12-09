@@ -110,3 +110,43 @@ def test_create_note_strips_duplicate_leading_title(tmp_path: Path) -> None:
     assert res["status"] == "created"
     note = svc.read_note(res["path"])
     assert note["content"].count("# Prueba Limpia") == 1
+
+
+def test_notes_graph_links_shared_tags_and_wikilinks(tmp_path: Path) -> None:
+    vault = tmp_path / "vault_demo"
+    svc = ObsidianVaultService(vault_path=vault)
+    svc.initialize_vault()
+
+    r1 = svc.create_note(
+        folder="01_Proyectos",
+        title="Proyecto Atlas",
+        content="Enlazado con [[Finanzas]] y etiqueta inline #estrategia.",
+        tags=["roadmap"],
+        force_new=True,
+    )
+    r2 = svc.create_note(
+        folder="00_Inbox",
+        title="Idea Presupuesto",
+        content="Apunte suelto.",
+        tags=["roadmap", "finanzas"],
+        force_new=True,
+    )
+    p1 = r1["path"]
+    p2 = r2["path"]
+
+    graph = svc.get_notes_graph()
+    node_ids = {n["id"] for n in graph["nodes"]}
+    assert p1 in node_ids
+    assert p2 in node_ids
+    assert "02_Areas/Finanzas.md" in node_ids
+
+    edge_kinds = {(e["source"], e["target"]): e for e in graph["edges"]}
+    # Wikilink between Proyecto Atlas and Finanzas
+    wiki_pair = tuple(sorted([p1, "02_Areas/Finanzas.md"]))
+    assert wiki_pair in edge_kinds
+    assert edge_kinds[wiki_pair]["kind"] == "wikilink"
+
+    # Shared tag 'roadmap' between Proyecto Atlas and Idea Presupuesto
+    tag_pair = tuple(sorted([p1, p2]))
+    assert tag_pair in edge_kinds
+    assert "roadmap" in edge_kinds[tag_pair]["shared_tags"]

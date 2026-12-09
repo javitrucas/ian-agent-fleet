@@ -1,14 +1,16 @@
 import React, { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { BookOpen, FileText, RefreshCw, Tag, X } from "lucide-react";
-import type { NoteDetailResponse, NotesListResponse } from "../types";
+import { BookOpen, FileText, GitFork, List, RefreshCw, Tag, X } from "lucide-react";
+import type { NoteDetailResponse, NotesGraphResponse, NotesListResponse } from "../types";
+import { NotesGraphView } from "./NotesGraphView";
 import { DrawerShell } from "./uiMotion";
 
 interface NotesDrawerProps {
   open: boolean;
   loading: boolean;
   notesList: NotesListResponse | null;
+  notesGraph: NotesGraphResponse | null;
   selectedNote: NoteDetailResponse | null;
   activeFolder: string;
   onSelectFolder: (folder: string) => void;
@@ -21,6 +23,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   open,
   loading,
   notesList,
+  notesGraph,
   selectedNote,
   activeFolder,
   onSelectFolder,
@@ -29,6 +32,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   onClose,
 }) => {
   const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"list" | "graph">("list");
 
   const folders = ["", ...(notesList?.folders || ["00_Inbox", "01_Proyectos", "02_Areas", "03_Diario"])];
   const filteredNotes = useMemo(() => {
@@ -46,7 +50,12 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
   const selectedTitle = selectedNote?.path.split("/").pop()?.replace(/\.md$/, "").replace(/_/g, " ") || "";
 
   return (
-    <DrawerShell open={open} onClose={onClose} labelledBy="notes-drawer-title" maxWidthClass="max-w-3xl">
+    <DrawerShell
+      open={open}
+      onClose={onClose}
+      labelledBy="notes-drawer-title"
+      maxWidthClass={viewMode === "graph" ? "max-w-5xl" : "max-w-3xl"}
+    >
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300">
@@ -62,6 +71,28 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <div className="glass-pill rounded-xl p-0.5 flex text-xs" role="group" aria-label="Vista de notas">
+            <button
+              type="button"
+              aria-pressed={viewMode === "list"}
+              onClick={() => setViewMode("list")}
+              className={`pressable px-2.5 py-1 rounded-lg flex items-center gap-1.5 ${
+                viewMode === "list" ? "bg-amber-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <List className="w-3.5 h-3.5" aria-hidden="true" /> Lista
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "graph"}
+              onClick={() => setViewMode("graph")}
+              className={`pressable px-2.5 py-1 rounded-lg flex items-center gap-1.5 ${
+                viewMode === "graph" ? "bg-amber-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <GitFork className="w-3.5 h-3.5" aria-hidden="true" /> Grafo
+            </button>
+          </div>
           <button
             type="button"
             onClick={onRefresh}
@@ -111,53 +142,63 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
         />
       </div>
 
-      {/* Two-pane browser + Editorial Markdown preview */}
+      {/* Two-pane browser (List OR Graph) + Editorial Markdown preview */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12">
-        <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-white/8 overflow-y-auto p-3 space-y-1.5">
-          {filteredNotes.length === 0 ? (
-            <p className="text-xs text-slate-400 p-4 text-center">No hay notas en esta carpeta.</p>
-          ) : (
-            filteredNotes.map((note) => {
-              const isSelected = selectedNote?.path === note.path;
-              const title = note.path.split("/").pop()?.replace(/\.md$/, "") || note.path;
-              return (
-                <button
-                  key={note.path}
-                  type="button"
-                  onClick={() => onSelectNote(note.path)}
-                  className={`pressable w-full text-left rounded-xl p-3 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                    isSelected
-                      ? "bg-amber-500/15 border-amber-400/40"
-                      : "bg-white/[0.015] border-white/5 hover:bg-white/[0.04]"
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-100 flex items-center gap-1.5 min-w-0">
-                      <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{title}</span>
-                    </span>
-                    <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">{note.updated}</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{note.summary || note.path}</p>
-                  {note.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-2">
-                      {note.tags.slice(0, 4).map((tag) => (
-                        <span
-                          key={tag}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400 border border-white/5"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
+        {viewMode === "graph" ? (
+          <div className="md:col-span-7 border-b md:border-b-0 md:border-r border-white/8 min-h-0 flex flex-col">
+            <NotesGraphView
+              graph={notesGraph}
+              selectedNotePath={selectedNote?.path || null}
+              onSelectNote={onSelectNote}
+            />
+          </div>
+        ) : (
+          <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-white/8 overflow-y-auto p-3 space-y-1.5">
+            {filteredNotes.length === 0 ? (
+              <p className="text-xs text-slate-400 p-4 text-center">No hay notas en esta carpeta.</p>
+            ) : (
+              filteredNotes.map((note) => {
+                const isSelected = selectedNote?.path === note.path;
+                const title = note.path.split("/").pop()?.replace(/\.md$/, "") || note.path;
+                return (
+                  <button
+                    key={note.path}
+                    type="button"
+                    onClick={() => onSelectNote(note.path)}
+                    className={`pressable w-full text-left rounded-xl p-3 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                      isSelected
+                        ? "bg-amber-500/15 border-amber-400/40"
+                        : "bg-white/[0.015] border-white/5 hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-100 flex items-center gap-1.5 min-w-0">
+                        <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{title}</span>
+                      </span>
+                      <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">{note.updated}</span>
                     </div>
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
+                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{note.summary || note.path}</p>
+                    {note.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-2">
+                        {note.tags.slice(0, 4).map((tag) => (
+                          <span
+                            key={tag}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400 border border-white/5"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
 
-        <div className="md:col-span-7 overflow-y-auto p-6">
+        <div className={`${viewMode === "graph" ? "md:col-span-5" : "md:col-span-7"} overflow-y-auto p-6`}>
           {!selectedNote ? (
             <div className="h-full flex items-center justify-center text-sm text-slate-400">
               Selecciona una nota para leer su contenido.
