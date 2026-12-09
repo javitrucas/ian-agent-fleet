@@ -13,6 +13,13 @@ import {
 } from "lucide-react";
 import type { CalendarEventItem, CalendarResponse } from "../types";
 import { DrawerShell } from "./uiMotion";
+import {
+  expandEventToDays,
+  formatFullEventSpan,
+  formatOccurrenceTime,
+  toIsoDate,
+  type ExpandedCalendarOccurrence,
+} from "../utils/calendarRange";
 
 export type CalendarViewMode = "day" | "week" | "month" | "year";
 
@@ -65,24 +72,12 @@ const SHORT_DAY_FMT = new Intl.DateTimeFormat("es-ES", {
 });
 const WEEKDAY_SHORT_FMT = new Intl.DateTimeFormat("es-ES", { weekday: "short" });
 
-function toIsoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 function getMonday(d: Date): Date {
   const copy = new Date(d);
   const diff = (copy.getDay() + 6) % 7;
   copy.setDate(copy.getDate() - diff);
   copy.setHours(0, 0, 0, 0);
   return copy;
-}
-
-function formatTimeRange(start: string, end: string): string {
-  if (start.length === 10) return "Todo el día";
-  return `${start.slice(11, 16)} - ${end.slice(11, 16)}`;
 }
 
 function calendarColor(calName?: string): string {
@@ -115,12 +110,13 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   const [saving, setSaving] = useState(false);
 
   const eventsByDay = useMemo(() => {
-    const map = new Map<string, CalendarEventItem[]>();
+    const map = new Map<string, ExpandedCalendarOccurrence[]>();
     for (const ev of data?.events || []) {
-      const sIso = ev.start.slice(0, 10);
-      const list = map.get(sIso) || [];
-      list.push(ev);
-      map.set(sIso, list);
+      for (const occ of expandEventToDays(ev)) {
+        const list = map.get(occ.dayIso) || [];
+        list.push(occ);
+        map.set(occ.dayIso, list);
+      }
     }
     return map;
   }, [data]);
@@ -430,7 +426,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                       type="button"
                       onClick={() => {
                         setSelectedDayIso(iso);
-                        setSelectedEvent(dayEvents[0] || null);
+                        setSelectedEvent(dayEvents[0]?.event || null);
                       }}
                       className={`pressable min-h-[74px] rounded-xl p-1.5 text-left flex flex-col gap-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                         isSelected
@@ -449,16 +445,16 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                       </span>
 
                       <div className="space-y-0.5 w-full overflow-hidden">
-                        {dayEvents.slice(0, 2).map((ev) => (
+                        {dayEvents.slice(0, 2).map((occ) => (
                           <div
-                            key={ev.id}
+                            key={`${occ.event.id}-${occ.dayIso}`}
                             className="text-[10px] px-1.5 py-0.5 rounded truncate text-slate-100"
                             style={{
-                              backgroundColor: `${calendarColor(ev.calendar_name)}24`,
-                              borderLeft: `2px solid ${calendarColor(ev.calendar_name)}`,
+                              backgroundColor: `${calendarColor(occ.event.calendar_name)}24`,
+                              borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
                             }}
                           >
-                            {ev.title}
+                            {occ.totalDays > 1 ? `${occ.event.title} (${occ.dayIndex}/${occ.totalDays})` : occ.event.title}
                           </div>
                         ))}
                         {dayEvents.length > 2 && (
@@ -509,24 +505,24 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                       {dayEvs.length === 0 ? (
                         <p className="text-[10px] text-slate-400">Libre</p>
                       ) : (
-                        dayEvs.map((ev) => (
+                        dayEvs.map((occ) => (
                           <button
-                            key={ev.id}
+                            key={`${occ.event.id}-${occ.dayIso}`}
                             type="button"
                             onClick={() => {
                               setSelectedDayIso(iso);
-                              setSelectedEvent(ev);
+                              setSelectedEvent(occ.event);
                             }}
                             className="pressable w-full text-left p-1.5 rounded-lg text-[11px] text-slate-100 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                             style={{
-                              backgroundColor: `${calendarColor(ev.calendar_name)}22`,
-                              borderLeft: `2px solid ${calendarColor(ev.calendar_name)}`,
+                              backgroundColor: `${calendarColor(occ.event.calendar_name)}22`,
+                              borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
                             }}
                           >
                             <div className="font-mono-tabular text-[9px] text-slate-300">
-                              {formatTimeRange(ev.start, ev.end)}
+                              {formatOccurrenceTime(occ)}
                             </div>
-                            <div className="font-medium truncate">{ev.title}</div>
+                            <div className="font-medium truncate">{occ.event.title}</div>
                           </button>
                         ))
                       )}
@@ -545,13 +541,13 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                   Sin eventos para este día. Pulsa «Nuevo» para agendar algo.
                 </div>
               ) : (
-                (eventsByDay.get(toIsoDate(anchorDate)) || []).map((ev) => (
+                (eventsByDay.get(toIsoDate(anchorDate)) || []).map((occ) => (
                   <button
-                    key={ev.id}
+                    key={`${occ.event.id}-${occ.dayIso}`}
                     type="button"
-                    onClick={() => setSelectedEvent(ev)}
+                    onClick={() => setSelectedEvent(occ.event)}
                     className={`pressable w-full text-left glass-pill rounded-2xl p-4 flex items-start justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                      selectedEvent?.id === ev.id ? "border-sky-400/50 bg-sky-500/10" : "hover:border-white/20"
+                      selectedEvent?.id === occ.event.id ? "border-sky-400/50 bg-sky-500/10" : "hover:border-white/20"
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
@@ -559,22 +555,22 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         <span
                           aria-hidden="true"
                           className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: calendarColor(ev.calendar_name) }}
+                          style={{ backgroundColor: calendarColor(occ.event.calendar_name) }}
                         />
-                        <span className="text-sm font-semibold text-white truncate">{ev.title}</span>
+                        <span className="text-sm font-semibold text-white truncate">{occ.event.title}</span>
                       </div>
                       <div className="text-xs font-mono-tabular text-sky-300 flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        {formatTimeRange(ev.start, ev.end)}
+                        {formatOccurrenceTime(occ)}
                       </div>
-                      {ev.location && (
+                      {occ.event.location && (
                         <div className="text-xs text-slate-400 flex items-center gap-1">
-                          <MapPin className="w-3 h-3" aria-hidden="true" /> {ev.location}
+                          <MapPin className="w-3 h-3" aria-hidden="true" /> {occ.event.location}
                         </div>
                       )}
                     </div>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300 shrink-0">
-                      {ev.calendar_name || "Calendario"}
+                      {occ.event.calendar_name || "Calendario"}
                     </span>
                   </button>
                 ))
@@ -651,22 +647,22 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             {selectedDayEvents.length === 0 ? (
               <p className="text-xs text-slate-400">No hay eventos en esta fecha.</p>
             ) : (
-              selectedDayEvents.map((ev) => (
+              selectedDayEvents.map((occ) => (
                 <button
-                  key={ev.id}
+                  key={`${occ.event.id}-${occ.dayIso}`}
                   type="button"
-                  onClick={() => setSelectedEvent(ev)}
+                  onClick={() => setSelectedEvent(occ.event)}
                   className={`pressable w-full text-left rounded-xl p-2.5 border text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                    selectedEvent?.id === ev.id
+                    selectedEvent?.id === occ.event.id
                       ? "border-sky-400/50 bg-sky-500/15"
                       : "border-white/10 bg-white/[0.02] hover:border-white/25"
                   }`}
                 >
                   <div className="font-mono-tabular text-[11px] text-sky-300">
-                    {formatTimeRange(ev.start, ev.end)}
+                    {formatOccurrenceTime(occ)}
                   </div>
-                  <div className="font-medium text-white mt-0.5">{ev.title}</div>
-                  {ev.calendar_name && <div className="text-[10px] text-slate-400 mt-0.5">{ev.calendar_name}</div>}
+                  <div className="font-medium text-white mt-0.5">{occ.event.title}</div>
+                  {occ.event.calendar_name && <div className="text-[10px] text-slate-400 mt-0.5">{occ.event.calendar_name}</div>}
                 </button>
               ))
             )}
@@ -686,7 +682,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                 </button>
               </div>
               <p className="text-xs font-mono-tabular text-sky-300">
-                {formatTimeRange(selectedEvent.start, selectedEvent.end)} · {selectedEvent.calendar_name}
+                {formatFullEventSpan(selectedEvent)} · {selectedEvent.calendar_name}
               </p>
               {selectedEvent.location && (
                 <p className="text-xs text-slate-400">Ubicación: {selectedEvent.location}</p>
