@@ -28,9 +28,16 @@ function truncateLabel(text: string, maxLen = 18): string {
   return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
 }
 
+function formatDeltaPct(current: number, baseline: number): { text: string; positiveIsGood?: boolean; diff: number } | null {
+  if (!baseline || baseline <= 0) return null;
+  const pct = ((current - baseline) / baseline) * 100;
+  const sign = pct >= 0 ? "+" : "";
+  return { text: `${sign}${pct.toFixed(1)}% vs hist.`, diff: pct };
+}
+
 const MACRO_COLORS: Record<string, string> = {
   "Gastos Fijos": "#6366F1",
-  "Gastos Variables": "#38BDF8",
+  "Gastos Variables": "#E89B48",
   "Inversión y Ahorro": "#10B981",
   "Ahorro Líquido": "#22D3EE",
   Ingresos: "#0EA5E9",
@@ -66,6 +73,7 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
       }
     }
 
+    const totalIncome = Math.max(1, nodeValue.get("Ingresos") || 0);
     const maxColSum = Math.max(
       1,
       ...[0, 1, 2].map((c) => cols[c].reduce((acc, n) => acc + (nodeValue.get(n.id) || 0), 0)),
@@ -126,6 +134,7 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
           pathD,
           color: tgt.color,
           targetLabel: tgt.label,
+          pctOfIncome: ((lk.value / totalIncome) * 100).toFixed(1),
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -137,15 +146,15 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
     return <p className="text-xs text-slate-400 py-8 text-center">Sin datos suficientes para el diagrama Sankey.</p>;
   }
 
-  const activeLink = activeIdx !== null ? links[activeIdx] : null;
+  const activeLinkItem = activeIdx !== null ? layout.computedLinks.find((l) => l.idx === activeIdx) || null : null;
 
   return (
     <div className="space-y-2">
       <div className="min-h-[20px] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <span>Flujo patrimonial (Ingresos → Macro → Categorías)</span>
-        {activeLink && (
-          <span className="font-mono-tabular text-cyan-300">
-            {activeLink.source} → {activeLink.target.replace("cat:", "")}: {eur(activeLink.value)}
+        {activeLinkItem && (
+          <span className="font-mono-tabular text-amber-200">
+            {activeLinkItem.lk.source} → {activeLinkItem.targetLabel}: {eur(activeLinkItem.lk.value)} ({activeLinkItem.pctOfIncome}%)
           </span>
         )}
       </div>
@@ -163,10 +172,10 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
               key={`${item.lk.source}-${item.lk.target}`}
               d={item.pathD}
               fill={item.color}
-              fillOpacity={isSelected ? 0.62 : isDimmed ? 0.1 : 0.32}
+              fillOpacity={isSelected ? 0.68 : isDimmed ? 0.1 : 0.34}
               tabIndex={0}
               role="button"
-              aria-label={`${item.lk.source} hacia ${item.targetLabel}: ${eur(item.lk.value)}`}
+              aria-label={`${item.lk.source} hacia ${item.targetLabel}: ${eur(item.lk.value)} (${item.pctOfIncome}%)`}
               className="transition-opacity duration-150 cursor-pointer focus-visible:outline-none"
               onMouseEnter={() => setActiveIdx(item.idx)}
               onMouseLeave={() => setActiveIdx(null)}
@@ -180,7 +189,7 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
                 }
               }}
             >
-              <title>{`${item.lk.source} → ${item.targetLabel}: ${eur(item.lk.value)}`}</title>
+              <title>{`${item.lk.source} → ${item.targetLabel}: ${eur(item.lk.value)} (${item.pctOfIncome}%)`}</title>
             </path>
           );
         })}
@@ -204,7 +213,7 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
   );
 };
 
-/** Chart 2: Cumulative Daily Spending Timeline (Days 1..31) vs Historical Average */
+/** Chart 2: Cumulative Daily Spending Timeline (Days 1..31) vs Historical Average with floating SVG tooltip */
 const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) => {
   const [activeDay, setActiveDay] = useState<number | null>(null);
   const pts = data.daily_timeline;
@@ -216,7 +225,7 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
     const height = 240;
     const padL = 52;
     const padR = 16;
-    const padT = 18;
+    const padT = 22;
     const padB = 28;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
@@ -251,24 +260,25 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
     return <p className="text-xs text-slate-400 py-8 text-center">Sin datos diarios.</p>;
   }
 
-  const activePt = activeDay !== null ? pts.find((p) => p.day === activeDay) : chart.curPts[chart.curPts.length - 1] || pts[0];
+  const hoveredPt = activeDay !== null ? pts.find((p) => p.day === activeDay) || null : null;
+  const headerPt = hoveredPt || chart.curPts[chart.curPts.length - 1] || pts[0];
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-3 text-slate-400">
           <span className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 bg-cyan-500 inline-block" aria-hidden="true" /> Acumulado mes
+            <span className="w-3 h-0.5 bg-amber-400 inline-block" aria-hidden="true" /> Acumulado mes
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-3 h-0.5 border-t border-dashed border-slate-400 inline-block" aria-hidden="true" /> Media histórica
           </span>
         </div>
-        {activePt && (
-          <span className="font-mono-tabular text-cyan-200">
-            Día {activePt.day}: +{eur(activePt.daily_spend)} · Acum:{" "}
-            {activePt.cumulative_spend !== null ? eur(activePt.cumulative_spend) : "—"} (Hist:{" "}
-            {eur(activePt.hist_avg_cumulative)})
+        {headerPt && (
+          <span className="font-mono-tabular text-amber-200">
+            Día {headerPt.day}: +{eur(headerPt.daily_spend)} · Acum:{" "}
+            {headerPt.cumulative_spend !== null ? eur(headerPt.cumulative_spend) : "—"} (Hist:{" "}
+            {eur(headerPt.hist_avg_cumulative)})
           </span>
         )}
       </div>
@@ -280,9 +290,9 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
         aria-label="Timeline acumulativo de gasto diario frente a media histórica"
       >
         <defs>
-          <linearGradient id="cumArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#06B6D4" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#06B6D4" stopOpacity="0.0" />
+          <linearGradient id="cumAreaWarm" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#E89B48" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#E89B48" stopOpacity="0.0" />
           </linearGradient>
         </defs>
 
@@ -319,14 +329,14 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
               width={8}
               height={barH}
               rx={2}
-              fill="rgba(99, 102, 241, 0.35)"
+              fill="rgba(223, 108, 79, 0.36)"
             />
           );
         })}
 
-        {chart.areaPath && <path d={chart.areaPath} fill="url(#cumArea)" />}
+        {chart.areaPath && <path d={chart.areaPath} fill="url(#cumAreaWarm)" />}
         <path d={chart.histPath} fill="none" stroke="var(--chart-tick)" strokeWidth="1.5" strokeDasharray="4 4" />
-        {chart.curPath && <path d={chart.curPath} fill="none" stroke="#06B6D4" strokeWidth="2.5" strokeLinecap="round" />}
+        {chart.curPath && <path d={chart.curPath} fill="none" stroke="#E89B48" strokeWidth="2.5" strokeLinecap="round" />}
 
         {/* Interactive hover, focus, and click hitboxes per day */}
         {pts.map((p) => {
@@ -346,11 +356,11 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
               onClick={() => setActiveDay((prev) => (prev === p.day ? null : p.day))}
             >
               <rect x={x - 9} y={chart.padT} width={18} height={chart.plotH} fill="transparent" className="cursor-crosshair" />
+              {isActive && (
+                <line x1={x} y1={chart.padT} x2={x} y2={chart.padT + chart.plotH} stroke="rgba(232,155,72,0.45)" />
+              )}
               {isActive && p.cumulative_spend !== null && (
-                <>
-                  <line x1={x} y1={chart.padT} x2={x} y2={chart.padT + chart.plotH} stroke="rgba(6,182,212,0.45)" />
-                  <circle cx={x} cy={chart.yForVal(p.cumulative_spend)} r={4.5} fill="#06B6D4" />
-                </>
+                <circle cx={x} cy={chart.yForVal(p.cumulative_spend)} r={4.5} fill="#E89B48" />
               )}
               {(p.day === 1 || p.day % 5 === 0 || p.day === pts.length) && (
                 <text
@@ -366,6 +376,49 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
             </g>
           );
         })}
+
+        {/* Floating SVG tooltip pinned safely inside viewBox */}
+        {hoveredPt && (() => {
+          const px = chart.xForDay(hoveredPt.day);
+          const py =
+            hoveredPt.cumulative_spend !== null
+              ? chart.yForVal(hoveredPt.cumulative_spend)
+              : chart.yForVal(hoveredPt.hist_avg_cumulative);
+          const boxW = 148;
+          const boxH = 38;
+          const boxX = Math.max(chart.padL + 4, Math.min(chart.width - chart.padR - boxW - 4, px - boxW / 2));
+          const boxY = Math.max(4, py - boxH - 10);
+          return (
+            <g className="pointer-events-none">
+              <rect
+                x={boxX}
+                y={boxY}
+                width={boxW}
+                height={boxH}
+                rx={8}
+                fill="var(--surface-select)"
+                stroke="rgba(232,155,72,0.55)"
+                strokeWidth={1}
+              />
+              <text
+                x={boxX + 8}
+                y={boxY + 14}
+                style={{ fill: "var(--chart-label)" }}
+                className="text-[9.5px] font-semibold font-mono-tabular"
+              >
+                Día {hoveredPt.day} · +{eur(hoveredPt.daily_spend)}
+              </text>
+              <text
+                x={boxX + 8}
+                y={boxY + 29}
+                style={{ fill: "var(--chart-tick)" }}
+                className="text-[9px] font-mono-tabular"
+              >
+                {hoveredPt.cumulative_spend !== null ? eur(hoveredPt.cumulative_spend) : "—"} (Hist {eur(hoveredPt.hist_avg_cumulative)})
+              </text>
+            </g>
+          );
+        })()}
       </svg>
     </div>
   );
@@ -383,6 +436,10 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
   const k = data?.kpis;
   const topCats = (data?.category_comparison || []).slice(0, 8);
   const maxCatVal = Math.max(1, ...topCats.map((c) => Math.max(c.month_total, c.hist_avg)));
+  const incomeDelta = k ? formatDeltaPct(k.total_income, k.hist_avg_income) : null;
+  const consumptionDelta = k ? formatDeltaPct(k.total_consumption, k.hist_avg_consumption) : null;
+  const dailyDelta = k ? formatDeltaPct(k.daily_avg, k.hist_avg_daily) : null;
+  const recentTx = data?.recent_transactions || [];
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="finances-drawer-title" maxWidthClass="max-w-5xl">
@@ -392,8 +449,8 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             <Wallet className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="finances-drawer-title" className="text-base font-semibold tracking-tight text-white">
-              Finanzas · Control de Gastos
+            <h2 id="finances-drawer-title" className="font-display text-lg font-semibold tracking-tight text-white">
+              Finanzas · Jaime
             </h2>
             <p className="text-xs text-slate-400">
               {data?.mode === "mock" ? "Simulador" : "Google Sheets (solo lectura)"} · Periodo {data?.selected_month || "—"}
@@ -407,7 +464,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             value={selectedMonth || data?.selected_month || ""}
             onChange={(e) => onChangeMonth(e.target.value)}
             style={{ backgroundColor: "var(--surface-select)" }}
-            className="border border-white/15 rounded-xl px-3 py-1.5 text-xs font-mono-tabular text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+            className="border border-white/15 rounded-xl px-3 py-1.5 text-xs font-mono-tabular text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           >
             {(data?.available_months || []).map((m) => (
               <option key={m} value={m} style={{ backgroundColor: "var(--surface-select)" }}>
@@ -419,7 +476,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             type="button"
             onClick={onRefresh}
             aria-label="Actualizar métricas financieras"
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             title="Actualizar"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
@@ -428,7 +485,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar panel de finanzas"
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             title="Cerrar (Esc)"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -453,18 +510,34 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
           <p className="text-sm text-slate-400">No hay datos financieros disponibles.</p>
         ) : (
           <div className={`space-y-6 transition-opacity duration-150 ${loading ? "opacity-65" : "opacity-100"}`}>
-            {/* Hero KPI Counters */}
+            {/* KPI Summary Strip with hairline dividers and vs-history deltas */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Ingresos Totales</p>
-                <p className="font-mono-tabular text-2xl font-semibold text-cyan-200 mt-1">{eur(k.total_income)}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Ingresos</p>
+                  {incomeDelta && (
+                    <span className="font-mono-tabular text-[10px] text-emerald-300">{incomeDelta.text}</span>
+                  )}
+                </div>
+                <p className="font-mono-tabular text-2xl font-semibold text-amber-200 mt-1">{eur(k.total_income)}</p>
                 <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
                   Media hist: {eur(k.hist_avg_income)}
                 </p>
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Gastos de Consumo</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Consumo</p>
+                  {consumptionDelta && (
+                    <span
+                      className={`font-mono-tabular text-[10px] ${
+                        consumptionDelta.diff <= 0 ? "text-emerald-300" : "text-rose-300"
+                      }`}
+                    >
+                      {consumptionDelta.text}
+                    </span>
+                  )}
+                </div>
                 <p className="font-mono-tabular text-2xl font-semibold text-slate-100 mt-1">
                   {eur(k.total_consumption)}
                 </p>
@@ -486,7 +559,18 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
               </div>
 
               <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Gasto Diario Medio</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Gasto Diario</p>
+                  {dailyDelta && (
+                    <span
+                      className={`font-mono-tabular text-[10px] ${
+                        dailyDelta.diff <= 0 ? "text-emerald-300" : "text-rose-300"
+                      }`}
+                    >
+                      {dailyDelta.text}
+                    </span>
+                  )}
+                </div>
                 <p className="font-mono-tabular text-2xl font-semibold text-slate-100 mt-1">{eur(k.daily_avg)}</p>
                 <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
                   Ritmo hist: {eur(k.hist_avg_daily)}/día
@@ -496,7 +580,6 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
 
             {/* 4-Chart Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {/* Chart 1: Sankey */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200 mb-3">
                   Diagrama Sankey (Entradas vs Salidas)
@@ -504,7 +587,6 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 <SankeyChart data={data} />
               </div>
 
-              {/* Chart 2: Cumulative Daily Timeline */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200 mb-3">
                   Timeline Acumulativo Diario (Días 1–31)
@@ -512,9 +594,8 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 <CumulativeTimelineChart data={data} />
               </div>
 
-              {/* Chart 3: Category Comparison */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
                     Categorías (Mes vs Media Histórica)
                   </h3>
@@ -544,7 +625,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                                 transform: `scaleX(${monthRatio})`,
                                 transformOrigin: "left center",
                                 transitionTimingFunction: "var(--ease-out)",
-                                backgroundColor: MACRO_COLORS[cat.macro_group] || "#38BDF8",
+                                backgroundColor: MACRO_COLORS[cat.macro_group] || "#E89B48",
                               }}
                             />
                           </div>
@@ -568,7 +649,6 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 </div>
               </div>
 
-              {/* Chart 4: Weekly Rhythm & No-Spend Days */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 flex flex-col justify-between space-y-4">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
                   Ritmo Semanal y Días Sin Gasto
@@ -576,7 +656,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 <div className="space-y-4">
                   {[
                     { bucket: data.weekly_rhythm.weekday, color: "#6366F1" },
-                    { bucket: data.weekly_rhythm.weekend, color: "#06B6D4" },
+                    { bucket: data.weekly_rhythm.weekend, color: "#E89B48" },
                   ].map(({ bucket, color }) => {
                     const ratio = Math.min(1, Math.max(0, bucket.pct / 100));
                     return (
@@ -629,6 +709,52 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Recent transactions hairline ledger */}
+            {recentTx.length > 0 && (
+              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                    Últimos movimientos ({recentTx.length})
+                  </h3>
+                  <span className="text-[10px] text-slate-400">Solo lectura</span>
+                </div>
+                <div className="overflow-x-auto max-h-60 overflow-y-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-slate-400 border-b border-white/10">
+                        <th className="py-2 pr-3 font-medium">Fecha</th>
+                        <th className="py-2 pr-3 font-medium">Concepto</th>
+                        <th className="py-2 pr-3 font-medium">Categoría</th>
+                        <th className="py-2 pr-3 font-medium">Método</th>
+                        <th className="py-2 text-right font-medium">Importe</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recentTx.map((tx, idx) => {
+                        const isIncome = tx.tipo?.toLowerCase().includes("ingreso");
+                        return (
+                          <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-white/5 last:border-0">
+                            <td className="py-2 pr-3 font-mono-tabular text-slate-400 whitespace-nowrap">{tx.fecha}</td>
+                            <td className="py-2 pr-3 text-slate-100 max-w-[220px] truncate">{tx.concepto}</td>
+                            <td className="py-2 pr-3 text-slate-300 whitespace-nowrap">{tx.categoria}</td>
+                            <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{tx.metodo}</td>
+                            <td
+                              className={`py-2 text-right font-mono-tabular whitespace-nowrap ${
+                                isIncome ? "text-emerald-300" : "text-slate-100"
+                              }`}
+                            >
+                              {isIncome ? "+" : ""}
+                              {eur(tx.importe)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

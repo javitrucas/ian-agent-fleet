@@ -66,7 +66,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
             <SettingsIcon className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="settings-drawer-title" className="text-base font-semibold text-white">
+            <h2 id="settings-drawer-title" className="font-display text-lg font-semibold text-white">
               Configuración
             </h2>
             <p className="text-xs text-slate-400">Apariencia, voz por tipo de entrada, modelos y memoria</p>

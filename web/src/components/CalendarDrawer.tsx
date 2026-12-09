@@ -206,7 +206,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             <CalendarIcon className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="calendar-drawer-title" className="text-base font-semibold text-white">
+            <h2 id="calendar-drawer-title" className="font-display text-lg font-semibold text-white">
               Calendario · Claudia
             </h2>
             <p className="text-xs text-slate-400">

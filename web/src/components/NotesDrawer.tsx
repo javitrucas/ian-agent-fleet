@@ -43,16 +43,18 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
     );
   }, [notesList?.notes, search]);
 
+  const selectedTitle = selectedNote?.path.split("/").pop()?.replace(/\.md$/, "").replace(/_/g, " ") || "";
+
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="notes-drawer-title" maxWidthClass="max-w-3xl">
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300">
             <BookOpen className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="notes-drawer-title" className="text-base font-semibold tracking-tight text-white">
-              Notas · Obsidian Vault
+            <h2 id="notes-drawer-title" className="font-display text-lg font-semibold tracking-tight text-white">
+              Notas · Aitor
             </h2>
             <p className="text-xs text-slate-400">
               {notesList?.count ?? 0} notas indexadas con respaldo automático en Git
@@ -64,7 +66,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             type="button"
             onClick={onRefresh}
             aria-label="Actualizar notas"
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70"
+            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             title="Actualizar"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
@@ -73,7 +75,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar notas"
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70"
+            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             title="Cerrar (Esc)"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -89,9 +91,9 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             type="button"
             aria-pressed={activeFolder === folder}
             onClick={() => onSelectFolder(folder)}
-            className={`pressable px-3 py-1 rounded-full text-xs border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
+            className={`pressable px-3 py-1 rounded-full text-xs border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
               activeFolder === folder
-                ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-200"
+                ? "bg-amber-500/20 border-amber-400/45 text-amber-200"
                 : "bg-white/[0.02] border-white/10 text-slate-400 hover:text-slate-200"
             }`}
           >
@@ -105,11 +107,11 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filtrar por título o etiqueta…"
-          className="ml-auto bg-white/[0.03] border border-white/10 rounded-full px-3 py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70"
+          className="ml-auto bg-white/[0.03] border border-white/10 rounded-full px-3 py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
         />
       </div>
 
-      {/* Two-pane browser + Markdown preview */}
+      {/* Two-pane browser + Editorial Markdown preview */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12">
         <div className="md:col-span-5 border-b md:border-b-0 md:border-r border-white/8 overflow-y-auto p-3 space-y-1.5">
           {filteredNotes.length === 0 ? (
@@ -123,15 +125,15 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                   key={note.path}
                   type="button"
                   onClick={() => onSelectNote(note.path)}
-                  className={`pressable w-full text-left rounded-xl p-3 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
+                  className={`pressable w-full text-left rounded-xl p-3 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
                     isSelected
-                      ? "bg-indigo-500/15 border-indigo-400/35"
+                      ? "bg-amber-500/15 border-amber-400/40"
                       : "bg-white/[0.015] border-white/5 hover:bg-white/[0.04]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-xs font-medium text-slate-100 flex items-center gap-1.5 min-w-0">
-                      <FileText className="w-3.5 h-3.5 text-indigo-300 shrink-0" aria-hidden="true" />
+                      <FileText className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
                       <span className="truncate">{title}</span>
                     </span>
                     <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">{note.updated}</span>
@@ -161,24 +163,27 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
               Selecciona una nota para leer su contenido.
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="border-b border-white/10 pb-3">
-                <p className="font-mono-tabular text-[11px] text-indigo-300">{selectedNote.path}</p>
+            <article className="space-y-4 max-w-[65ch]">
+              <header className="border-b border-white/10 pb-3.5 space-y-1.5">
+                <p className="font-mono-tabular text-[11px] text-amber-300">{selectedNote.path}</p>
+                <h3 className="font-display text-2xl font-semibold text-white tracking-tight">
+                  {selectedTitle}
+                </h3>
                 {Array.isArray(selectedNote.frontmatter?.tags) && selectedNote.frontmatter.tags.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <Tag className="w-3 h-3 text-slate-400" aria-hidden="true" />
                     {(selectedNote.frontmatter.tags as string[]).map((t) => (
-                      <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-200">
+                      <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200">
                         #{t}
                       </span>
                     ))}
                   </div>
                 )}
-              </div>
-              <div className="chat-markdown text-sm text-slate-200 leading-relaxed max-w-[70ch]">
+              </header>
+              <div className="chat-markdown text-sm text-slate-200 leading-relaxed">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{selectedNote.content}</ReactMarkdown>
               </div>
-            </div>
+            </article>
           )}
         </div>
       </div>
