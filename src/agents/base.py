@@ -65,7 +65,8 @@ class SpecialistAgent:
 
         system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
 
-        if not self.settings.use_mock_llm and is_antigravity_model(self.model_name):
+        active_model = self.model_name
+        if not self.settings.use_mock_llm and is_antigravity_model(active_model):
             effective_key = (
                 (self.settings.engineer_api_key or self.settings.gemini_api_key)
                 if self.name == "engineer"
@@ -78,42 +79,59 @@ class SpecialistAgent:
                 else (self.settings.engineer_use_vertex if self.name == "engineer" else False)
             )
             ws_path = self.settings.repo_path if self.name == "engineer" else self.settings.vault_path
-            sdk_res = run_agent_via_antigravity_sdk(
-                agent_name=self.name,
-                model_name=self.model_name,
-                api_key=effective_key,
-                use_vertex=use_vertex,
-                workspace_path=ws_path,
-                system_instruction=system_prompt,
-                prompt_text=task,
-                tools=self.tools,
-                session_id=session_id,
-                turn_id=turn_id,
-                db=self.db,
-                on_event=on_event,
-            )
-            self.db.log_agent_run(
-                session_id=session_id,
-                turn_id=turn_id,
-                agent_name=self.name,
-                model_name=self.model_name,
-                input_tokens=sdk_res["input_tokens"],
-                output_tokens=sdk_res["output_tokens"],
-                summary=sdk_res["reply"],
-            )
-            return AgentExecutionResult(
-                reply=sdk_res["reply"],
-                agents_used=[self.name],
-                tools_executed=sdk_res["tools_executed"],
-                pending_confirmations=sdk_res["pending_confirmations"],
-                input_tokens=sdk_res["input_tokens"],
-                output_tokens=sdk_res["output_tokens"],
-            )
+            try:
+                sdk_res = run_agent_via_antigravity_sdk(
+                    agent_name=self.name,
+                    model_name=active_model,
+                    api_key=effective_key,
+                    use_vertex=use_vertex,
+                    workspace_path=ws_path,
+                    system_instruction=system_prompt,
+                    prompt_text=task,
+                    tools=self.tools,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    db=self.db,
+                    on_event=on_event,
+                )
+                self.db.log_agent_run(
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    agent_name=self.name,
+                    model_name=active_model,
+                    input_tokens=sdk_res["input_tokens"],
+                    output_tokens=sdk_res["output_tokens"],
+                    summary=sdk_res["reply"],
+                )
+                return AgentExecutionResult(
+                    reply=sdk_res["reply"],
+                    agents_used=[self.name],
+                    tools_executed=sdk_res["tools_executed"],
+                    pending_confirmations=sdk_res["pending_confirmations"],
+                    input_tokens=sdk_res["input_tokens"],
+                    output_tokens=sdk_res["output_tokens"],
+                )
+            except Exception as exc:
+                err_low = str(exc).lower()
+                if "429" in err_low or "resource_exhausted" in err_low or "quota" in err_low:
+                    active_model = (
+                        self.settings.gemini_model
+                        if not is_antigravity_model(self.settings.gemini_model)
+                        else "gemini-3.1-flash-lite"
+                    ) or "gemini-3.1-flash-lite"
+                    logger.warning(
+                        "Especialista %s (%s) sin cuota (429); fallback automático a %s.",
+                        self.name,
+                        self.model_name,
+                        active_model,
+                    )
+                else:
+                    raise
 
         token_limit = getattr(self, "max_output_tokens_override", None) or self.settings.max_output_tokens
         for step in range(self.settings.max_tool_iterations):
             turn_res = self.llm_client.generate(
-                model=self.model_name,
+                model=active_model,
                 system_instruction=system_prompt,
                 messages=messages,
                 tools=self.tools,
@@ -193,7 +211,7 @@ class SpecialistAgent:
             session_id=session_id,
             turn_id=turn_id,
             agent_name=self.name,
-            model_name=self.model_name,
+            model_name=active_model,
             input_tokens=total_in,
             output_tokens=total_out,
             summary=final_text,

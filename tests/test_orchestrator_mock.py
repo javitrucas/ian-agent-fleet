@@ -106,5 +106,17 @@ def test_orchestrator_prompt_fleet_map_writing_tone_and_hydrogen_dispatch(monkey
         res = container.orchestrator.handle_user_message("web:test", "¿Qué agentes tenemos listos?")
         assert captured["model"] == "gemini-4-hydrogen"
         assert "organizada con calma" in res.reply
+
+        # If Antigravity SDK hits 429 quota exhausted, Ian must automatically fall back to gemini-3.1-flash-lite
+        def _failing_429_sdk(**kwargs):
+            raise RuntimeError("Error 429, RESOURCE_EXHAUSTED, Free Tier limit: 20")
+
+        monkeypatch.setattr("src.agents.orchestrator.run_agent_via_antigravity_sdk", _failing_429_sdk)
+        from src.core.llm_mock import MockLLMClient
+
+        container.orchestrator.llm_client = MockLLMClient()
+        res_fb = container.orchestrator.handle_user_message("web:test", "Resume mis gastos del mes")
+        assert "finance" in res_fb.agents_used
+        assert "total_eur" in res_fb.reply
     finally:
         container.db.close()

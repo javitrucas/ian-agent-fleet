@@ -107,7 +107,7 @@ def test_google_genai_client_retries_and_falls_back_on_503(monkeypatch) -> None:
         messages=[client.make_user_message("hola")],
     )
     assert res.text == "OK fallback"
-    assert calls == ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
+    assert calls == ["gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
 
 
 def test_google_genai_client_transcribes_audio(monkeypatch) -> None:

@@ -208,8 +208,8 @@ class GoogleGenAIClient:
         """Execute generate_content with thinking_config fallback and transient 503/429 resilience."""
         attempts = [
             (model, 0.0),
-            (model, 1.5),
-            (fallback_model, 0.5),
+            (fallback_model, 0.3),
+            ("gemini-3-flash-preview" if fallback_model != "gemini-3-flash-preview" else "gemini-flash-latest", 0.4),
         ]
         last_exc: Exception | None = None
         for target_model, delay in attempts:

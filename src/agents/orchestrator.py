@@ -376,7 +376,9 @@ class OrchestratorService:
         token_ctx = current_session_var.set(session_id)
         artifacts_ctx = current_artifacts_var.set(collected_artifacts)
         try:
-            if not self.settings.use_mock_llm and is_antigravity_model(self.orchestrator_model):
+            used_antigravity_ok = False
+            active_orch_model = self.orchestrator_model
+            if not self.settings.use_mock_llm and is_antigravity_model(active_orch_model):
                 hist_lines = [
                     f"{'Usuario' if m['role'] == 'user' else 'Ian'}: {m['content']}"
                     for m in history[:-1]
@@ -386,27 +388,48 @@ class OrchestratorService:
                     if hist_lines
                     else cleaned_text
                 )
-                sdk_res = run_agent_via_antigravity_sdk(
-                    agent_name="orchestrator",
-                    model_name=self.orchestrator_model,
-                    api_key=self.settings.gemini_api_key,
-                    use_vertex=False,
-                    workspace_path=self.settings.vault_path,
-                    system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
-                    prompt_text=prompt_text,
-                    tools=delegation_tools,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    db=self.db,
-                    on_event=on_event,
-                )
-                orch_in += sdk_res["input_tokens"]
-                orch_out += sdk_res["output_tokens"]
-                final_reply = sdk_res["reply"]
-            else:
+                try:
+                    sdk_res = run_agent_via_antigravity_sdk(
+                        agent_name="orchestrator",
+                        model_name=active_orch_model,
+                        api_key=self.settings.gemini_api_key,
+                        use_vertex=False,
+                        workspace_path=self.settings.vault_path,
+                        system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                        prompt_text=prompt_text,
+                        tools=delegation_tools,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        db=self.db,
+                        on_event=on_event,
+                    )
+                    orch_in += sdk_res["input_tokens"]
+                    orch_out += sdk_res["output_tokens"]
+                    final_reply = sdk_res["reply"]
+                    used_antigravity_ok = True
+                except Exception as exc:
+                    err_low = str(exc).lower()
+                    if "429" in err_low or "resource_exhausted" in err_low or "quota" in err_low:
+                        fallback_m = (
+                            self.settings.gemini_model
+                            if not is_antigravity_model(self.settings.gemini_model)
+                            else "gemini-3.1-flash-lite"
+                        ) or "gemini-3.1-flash-lite"
+                        logger.warning(
+                            "Antigravity SDK (%s) sin cuota (429); cambiando automáticamente a %s para responder al instante.",
+                            active_orch_model,
+                            fallback_m,
+                        )
+                        active_orch_model = fallback_m
+                        if on_event is not None:
+                            on_event({"type": "thinking", "agent": "orchestrator"})
+                    else:
+                        raise
+
+            if not used_antigravity_ok:
                 for _ in range(self.settings.max_tool_iterations):
                     turn_res = self.llm_client.generate(
-                        model=self.orchestrator_model,
+                        model=active_orch_model,
                         system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
                         messages=messages,
                         tools=delegation_tools,
@@ -487,7 +510,7 @@ class OrchestratorService:
             session_id=session_id,
             turn_id=turn_id,
             agent_name="orchestrator",
-            model_name=self.orchestrator_model,
+            model_name=active_orch_model,
             input_tokens=orch_in,
             output_tokens=orch_out,
             summary=final_reply,
