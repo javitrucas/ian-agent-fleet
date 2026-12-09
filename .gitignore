@@ -13,3 +13,7 @@ venv/
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo
+
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/questions/
