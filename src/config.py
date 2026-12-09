@@ -82,6 +82,8 @@ class Settings:
     engineer_model: str = ""
     engineer_api_key: str = ""
     engineer_use_vertex: bool = False
+    agy_bridge_url: str = "http://host.docker.internal:8765"
+    agy_bridge_token: str = ""
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -140,6 +142,8 @@ class Settings:
             engineer_model=os.getenv("ENGINEER_MODEL", "").strip(),
             engineer_api_key=os.getenv("ENGINEER_API_KEY", "").strip(),
             engineer_use_vertex=_as_bool(os.getenv("ENGINEER_USE_VERTEX"), False),
+            agy_bridge_url=os.getenv("AGY_BRIDGE_URL", "http://host.docker.internal:8765").strip(),
+            agy_bridge_token=os.getenv("AGY_BRIDGE_TOKEN", "").strip(),
         )
 
     def validate_for_runtime(self) -> None:

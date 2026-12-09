@@ -9,6 +9,7 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.config import Settings
+from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.interfaces import (
@@ -66,7 +67,7 @@ class SpecialistAgent:
         system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
 
         active_model = self.model_name
-        if not self.settings.use_mock_llm and is_antigravity_model(active_model):
+        if not self.settings.use_mock_llm and (is_agy_cli_model(active_model) or is_antigravity_model(active_model)):
             effective_key = (
                 (self.settings.engineer_api_key or self.settings.gemini_api_key)
                 if self.name == "engineer"
@@ -80,20 +81,37 @@ class SpecialistAgent:
             )
             ws_path = self.settings.repo_path if self.name == "engineer" else self.settings.vault_path
             try:
-                sdk_res = run_agent_via_antigravity_sdk(
-                    agent_name=self.name,
-                    model_name=active_model,
-                    api_key=effective_key,
-                    use_vertex=use_vertex,
-                    workspace_path=ws_path,
-                    system_instruction=system_prompt,
-                    prompt_text=task,
-                    tools=self.tools,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    db=self.db,
-                    on_event=on_event,
-                )
+                if is_agy_cli_model(active_model):
+                    sdk_res = run_agent_via_agy_bridge(
+                        bridge_url=self.settings.agy_bridge_url,
+                        bridge_token=self.settings.agy_bridge_token,
+                        agent_name=self.name,
+                        model_name=active_model,
+                        system_instruction=system_prompt,
+                        prompt_text=task,
+                        tools=self.tools,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        db=self.db,
+                        max_iterations=self.settings.max_tool_iterations,
+                        effort="medium" if self.name == "engineer" else "low",
+                        on_event=on_event,
+                    )
+                else:
+                    sdk_res = run_agent_via_antigravity_sdk(
+                        agent_name=self.name,
+                        model_name=active_model,
+                        api_key=effective_key,
+                        use_vertex=use_vertex,
+                        workspace_path=ws_path,
+                        system_instruction=system_prompt,
+                        prompt_text=task,
+                        tools=self.tools,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        db=self.db,
+                        on_event=on_event,
+                    )
                 self.db.log_agent_run(
                     session_id=session_id,
                     turn_id=turn_id,
@@ -113,16 +131,23 @@ class SpecialistAgent:
                 )
             except Exception as exc:
                 err_low = str(exc).lower()
-                if "429" in err_low or "resource_exhausted" in err_low or "quota" in err_low:
+                if (
+                    is_agy_cli_model(active_model)
+                    or "429" in err_low
+                    or "resource_exhausted" in err_low
+                    or "quota" in err_low
+                ):
                     active_model = (
                         self.settings.gemini_model
                         if not is_antigravity_model(self.settings.gemini_model)
+                        and not is_agy_cli_model(self.settings.gemini_model)
                         else "gemini-3.1-flash-lite"
                     ) or "gemini-3.1-flash-lite"
                     logger.warning(
-                        "Especialista %s (%s) sin cuota (429); fallback automático a %s.",
+                        "Especialista %s (%s) no disponible (%s); fallback automático a %s.",
                         self.name,
                         self.model_name,
+                        exc,
                         active_model,
                     )
                 else:

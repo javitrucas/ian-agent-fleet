@@ -139,3 +139,20 @@ podman compose down
    * Inicializa Git (`git init`) y realiza el commit inicial.
 2. Puedes abrir `./vault_demo` directamente con Obsidian desde tu ordenador mientras el contenedor lo lee y edita: antes de cada creación o modificación, el Agente Bibliotecario ejecuta automáticamente `git add . && git commit` dentro del vault para proteger tus cambios manuales.
 3. Toda la conversación, los agentes delegados, las herramientas ejecutadas y el consumo de tokens quedan auditados en `./data/demo.db`.
+
+---
+
+## Cómo usar tu suscripción Antigravity Pro (`agy` CLI) desde Docker ($0 de API)
+
+El contenedor Docker usa por defecto `GEMINI_API_KEY` (Google AI Studio). Si quieres que Ian, Valencia o cualquier especialista utilice la cuota de tu cuenta **Google AI Pro** mediante el binario oficial `agy` (sin extraer ni copiar tokens OAuth):
+
+1. Instala la CLI oficial en Windows (una única vez) y autentícate en el navegador:
+   ```powershell
+   irm https://antigravity.google/cli/install.ps1 | iex
+   agy
+   ```
+2. Arranca el puente local en Windows:
+   ```powershell
+   .\scripts\start_agy_bridge.ps1
+   ```
+3. En la Web App (`http://localhost:8000`), abre **Configuración → Modelos por Agente** y pulsa **`✨ Antigravity Pro (Carbon + Hydrogen)`** (o elige `agy-cli/gemini-4-carbon-low`, `agy-cli/gemini-4-neon-low`, `agy-cli/gemini-4-hydrogen-low` o `agy-cli/default` en el agente que prefieras). Si el puente no está encendido, la flota hace fallback automático a `gemini-3.1-flash-lite`.
