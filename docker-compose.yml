@@ -13,5 +13,5 @@ services:
       - ./vault_demo:/app/vault_demo
       - ./data:/app/data
       - ./credentials:/app/credentials:ro
-      - ./:/app/repo:ro
+      - ./:/app/repo
     restart: unless-stopped

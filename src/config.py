@@ -79,6 +79,7 @@ class Settings:
     web_enabled: bool = True
     web_host: str = "0.0.0.0"
     web_port: int = 8000
+    engineer_model: str = ""
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -134,6 +135,7 @@ class Settings:
             web_enabled=_as_bool(os.getenv("WEB_ENABLED"), True),
             web_host=os.getenv("WEB_HOST", "0.0.0.0").strip() or "0.0.0.0",
             web_port=_as_int(os.getenv("WEB_PORT"), 8000),
+            engineer_model=os.getenv("ENGINEER_MODEL", "").strip(),
         )
 
     def validate_for_runtime(self) -> None:

@@ -89,3 +89,73 @@ def test_orchestrator_delegates_repo_questions_to_engineer(tmp_path: Path) -> No
         assert "src/main.py" in res.reply
     finally:
         container.db.close()
+
+
+def test_engineer_proposes_plans_protects_main_and_edits_feature_branch(tmp_path: Path) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir(parents=True)
+    (repo / "src" / "hello.py").write_text("def greet() -> str:\n    return 'hola'\n", encoding="utf-8")
+    (repo / ".env").write_text("GEMINI_API_KEY=SECRET\n", encoding="utf-8")
+
+    subprocess.run(["git", "init", "-b", "main"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@local"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "add", "src/hello.py"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+
+    container = build_app_container(_make_settings(tmp_path, repo))
+    try:
+        eng = container.engineer_service
+
+        # Models info clarifies Antigravity host vs Gemini API
+        models_info = eng.list_available_models()
+        assert "Hydrogen High" in models_info["antigravity_host_note"]
+
+        # Propose & save feature plan -> SQLite + Obsidian
+        plan_res = eng.save_feature_proposal(
+            slug="saludo-ingles",
+            title="Añadir saludo bilingüe",
+            summary="Actualizar greet() para devolver saludo mejorado.",
+            architecture_plan="Editar src/hello.py y verificar con test.",
+            files_to_touch=["src/hello.py"],
+            test_plan="Ejecutar test unitario.",
+        )
+        assert plan_res["status"] == "saved"
+        assert (container.vault_service.vault_path / plan_res["obsidian_path"]).is_file()
+        assert eng.list_feature_plans()["count"] == 1
+
+        # Edits without confirmation are rejected
+        no_conf = eng.apply_code_edit(
+            "src/hello.py", mode="patch", target="return 'hola'", replacement="return 'hola mundo'", confirmed=False
+        )
+        assert no_conf["status"] == "confirmation_required"
+
+        # Edits on protected `main` branch are blocked even if confirmed=True
+        on_main = eng.apply_code_edit(
+            "src/hello.py", mode="patch", target="return 'hola'", replacement="return 'hola mundo'", confirmed=True
+        )
+        assert on_main["status"] == "error"
+
+        # Secrets remain blocked even with confirmed=True
+        with pytest.raises(ValueError):
+            eng.apply_code_edit(".env", mode="overwrite", content="HACK=1", confirmed=True)
+
+        # Create isolated feature branch -> patch -> commit -> plan marked implemented
+        br = eng.create_feature_branch("feat/saludo-ingles", confirmed=True)
+        assert br["status"] == "ok"
+        assert br["current_branch"] == "feat/saludo-ingles"
+
+        patched = eng.apply_code_edit(
+            "src/hello.py", mode="patch", target="return 'hola'", replacement="return 'hola mundo'", confirmed=True
+        )
+        assert patched["status"] == "patched"
+        assert "hola mundo" in (repo / "src" / "hello.py").read_text(encoding="utf-8")
+
+        committed = eng.commit_feature_branch("feat: improve greeting", plan_slug="saludo-ingles", confirmed=True)
+        assert committed["status"] == "committed"
+        assert eng.list_feature_plans(status="implemented")["count"] == 1
+    finally:
+        container.db.close()

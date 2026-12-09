@@ -1,14 +1,17 @@
-"""Strictly read-only repository inspection tools for the Engineer Agent."""
+"""Repository Engineer tools: safe read/audit, feature planning, and branch-isolated confirmed edits."""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
-from datetime import datetime, timezone
+import sys
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from src.config import Settings
+from src.core.agent_catalog import AVAILABLE_GEMINI_MODELS
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
 
@@ -27,6 +30,9 @@ _EXCLUDED_DIRS = {
 
 _ALLOWED_EXTENSIONS = {
     ".py",
+    ".ts",
+    ".tsx",
+    ".css",
     ".md",
     ".txt",
     ".yml",
@@ -37,6 +43,8 @@ _ALLOWED_EXTENSIONS = {
 }
 
 _ALLOWED_EXACT_NAMES = {"Dockerfile", ".gitignore", ".env.example"}
+_PROTECTED_BRANCHES = {"main", "master", "HEAD", ""}
+_SAFE_BRANCH_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9/_-]{1,79}$")
 
 
 def _is_sensitive_or_excluded(rel_path: Path) -> bool:
@@ -54,12 +62,20 @@ def _is_sensitive_or_excluded(rel_path: Path) -> bool:
 
 
 class RepoEngineerService:
-    """Provides strictly read-only code, architecture, and recent-update inspection."""
+    """Provides repo inspection, feature proposals in Obsidian, and confirmed branch-isolated edits."""
 
-    def __init__(self, *, repo_path: Path, db: Database, settings: Settings) -> None:
+    def __init__(
+        self,
+        *,
+        repo_path: Path,
+        db: Database,
+        settings: Settings,
+        vault_service: Any | None = None,
+    ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.db = db
         self.settings = settings
+        self.vault_service = vault_service
 
     def _resolve_safe_repo_file(self, relative_path: str) -> Path:
         clean_rel = relative_path.strip().lstrip("/\\")
@@ -84,7 +100,6 @@ class RepoEngineerService:
 
         files: list[Path] = []
         for root_str, dirnames, filenames in os.walk(base):
-            # Prune excluded/heavy directories (.venv, .git, vault_demo, etc.) BEFORE descending
             dirnames[:] = sorted(d for d in dirnames if d not in _EXCLUDED_DIRS)
             root_path = Path(root_str)
             for fname in filenames:
@@ -95,18 +110,30 @@ class RepoEngineerService:
                 files.append(path)
         return sorted(files)
 
+    def _run_git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=str(self.repo_path),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
+    def _current_git_branch(self) -> str:
+        if not (self.repo_path / ".git").exists():
+            return ""
+        proc = self._run_git("rev-parse", "--abbrev-ref", "HEAD")
+        if proc.returncode != 0:
+            return ""
+        return proc.stdout.strip()
+
     def _git_log(self, limit: int = 10) -> list[dict[str, str]]:
         if not (self.repo_path / ".git").exists():
             return []
         try:
-            proc = subprocess.run(
-                ["git", "log", f"-n{limit}", "--pretty=format:%h|%cs|%s"],
-                cwd=str(self.repo_path),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=False,
-            )
+            proc = self._run_git("log", f"-n{limit}", "--pretty=format:%h|%cs|%s")
             if proc.returncode != 0 or not proc.stdout.strip():
                 return []
             commits = []
@@ -132,12 +159,14 @@ class RepoEngineerService:
         ]
         return {
             "repo_path": str(self.repo_path),
+            "current_branch": self._current_git_branch() or "(sin git)",
             "total_source_files": len(files),
             "git_commits": self._git_log(limit=8),
             "recently_modified_files": recent_files,
             "runtime_config": {
                 "orchestrator_model": self.settings.orchestrator_model,
                 "specialist_model": self.settings.specialist_model,
+                "engineer_model": self.settings.engineer_model or self.settings.specialist_model,
                 "use_mock_google": self.settings.use_mock_google,
                 "use_mock_llm": self.settings.use_mock_llm,
                 "timezone": self.settings.timezone,
@@ -176,7 +205,7 @@ class RepoEngineerService:
         return {"query": query, "count": len(matches), "truncated": False, "matches": matches}
 
     def read_code_file(self, relative_path: str, start_line: int = 1, end_line: int = 160) -> dict[str, Any]:
-        """Read a line range from a repository file (strictly read-only, max 200 lines per call)."""
+        """Read a line range from a repository file (max 200 lines per call)."""
         path = self._resolve_safe_repo_file(relative_path)
         if not path.exists() or not path.is_file():
             return {"status": "not_found", "path": relative_path}
@@ -196,7 +225,7 @@ class RepoEngineerService:
         }
 
     def get_recent_updates(self, limit: int = 10) -> dict[str, Any]:
-        """Return recent git commits (if initialized), recently modified code files, and SQLite tool/agent stats."""
+        """Return recent git commits (if initialized) and recently modified files."""
         files = self._iter_repo_files()
         by_mtime = sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
         recent_files = [
@@ -209,21 +238,282 @@ class RepoEngineerService:
         commits = self._git_log(limit=limit)
         return {
             "git_initialized": (self.repo_path / ".git").exists(),
+            "current_branch": self._current_git_branch() or "(sin git)",
             "git_commits": commits,
             "recently_modified_files": recent_files,
-            "note": (
-                "Sin .git en la raíz del proyecto; ordenando por fecha real de modificación de archivos."
-                if not commits
-                else "Historial obtenido desde git log y fechas de modificación."
+        }
+
+    def get_git_status_and_diff(self, include_diff: bool = False) -> dict[str, Any]:
+        """Inspect current branch, local branches, working tree changes, and optional concise diff."""
+        if not (self.repo_path / ".git").exists():
+            return {"git_initialized": False, "message": "No existe repositorio Git en la ruta del proyecto."}
+        branch = self._current_git_branch()
+        status_proc = self._run_git("status", "--short")
+        branch_proc = self._run_git("branch", "--format=%(refname:short)")
+        out: dict[str, Any] = {
+            "git_initialized": True,
+            "current_branch": branch,
+            "is_protected_branch": branch in _PROTECTED_BRANCHES,
+            "branches": [b.strip() for b in branch_proc.stdout.splitlines() if b.strip()],
+            "changed_files": [line.strip() for line in status_proc.stdout.splitlines() if line.strip()],
+        }
+        if include_diff:
+            diff_proc = self._run_git("diff", "--stat")
+            out["diff_stat"] = diff_proc.stdout.strip()[:4000]
+        return out
+
+    def list_available_models(self) -> dict[str, Any]:
+        """Report Gemini API models usable inside the bot vs host Antigravity/T3 models like Hydrogen High."""
+        api_models = list(AVAILABLE_GEMINI_MODELS)
+        if not self.settings.use_mock_llm and self.settings.gemini_api_key:
+            try:
+                from google import genai
+
+                client = genai.Client(api_key=self.settings.gemini_api_key)
+                discovered = []
+                for m in client.models.list():
+                    name = getattr(m, "name", "")
+                    if "gemini" in name.lower():
+                        clean_name = name.removeprefix("models/")
+                        if any(k in clean_name for k in ("2.5", "3.1", "flash", "pro")):
+                            discovered.append(clean_name)
+                if discovered:
+                    api_models = [{"id": m, "label": m} for m in discovered[:16]]
+            except Exception as exc:
+                api_models.append({"id": "live_check_warning", "label": f"No se pudo consultar API en vivo: {exc}"})
+
+        return {
+            "runtime_llm_mode": "mock" if self.settings.use_mock_llm else "google_genai_api",
+            "active_engineer_model": self.settings.engineer_model or self.settings.specialist_model,
+            "gemini_api_models": api_models,
+            "antigravity_host_note": (
+                "Hydrogen High (gemini-4-hydrogen) pertenece al entorno Antigravity / T3 Code del host "
+                "y no forma parte de la API pública de GEMINI_API_KEY dentro del contenedor Docker. "
+                "Dentro del bot puedes asignar a Valencia `gemini-2.5-pro` (máxima capacidad de diseño/código) "
+                "o `gemini-2.5-flash` desde .env (ENGINEER_MODEL) o en Configuración Web."
             ),
         }
 
+    def save_feature_proposal(
+        self,
+        slug: str,
+        title: str,
+        summary: str,
+        architecture_plan: str,
+        files_to_touch: list[str] | None = None,
+        test_plan: str = "",
+        status: str = "planned",
+    ) -> dict[str, Any]:
+        """Save a structured feature proposal & implementation plan in SQLite and Obsidian."""
+        clean_slug = re.sub(r"[^a-z0-9_-]+", "-", slug.strip().lower()).strip("-") or f"propuesta-{date.today().isoformat()}"
+        obs_path = ""
+        if self.vault_service is not None:
+            obs_path = f"Ingenieria/Propuestas/{clean_slug}.md"
+            files_md = "\n".join(f"- `{f}`" for f in (files_to_touch or [])) or "- *(Por definir)*"
+            body = (
+                f"# {title.strip()}\n\n"
+                f"**Estado:** `{status}` · **Fecha:** {date.today().isoformat()}\n\n"
+                f"## Resumen\n\n{summary.strip()}\n\n"
+                f"## Plan de Arquitectura\n\n{architecture_plan.strip()}\n\n"
+                f"## Archivos implicados\n\n{files_md}\n\n"
+                f"## Plan de Tests\n\n{test_plan.strip() or 'Ejecutar pytest y validar endpoints afectados.'}\n"
+            )
+            target = self.vault_service._resolve_safe_path(obs_path)
+            self.vault_service._git_backup_before_write(f"engineer proposal {clean_slug}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            from src.tools.obsidian import _render_markdown
+
+            target.write_text(
+                _render_markdown(
+                    {
+                        "tags": ["ingenieria", "propuesta", status],
+                        "updated": date.today().isoformat(),
+                        "summary": summary.strip(),
+                    },
+                    body,
+                ),
+                encoding="utf-8",
+            )
+            self.vault_service._git_commit_if_dirty(f"engineer: plan {obs_path}")
+
+        plan = self.db.upsert_feature_plan(
+            slug=clean_slug,
+            title=title,
+            summary=summary,
+            architecture_plan=architecture_plan,
+            files_to_touch=files_to_touch,
+            test_plan=test_plan,
+            obsidian_path=obs_path,
+            status=status,
+        )
+        return {
+            "status": "saved",
+            "plan": plan,
+            "obsidian_path": obs_path,
+            "next_step": "Muestra el plan al usuario y pide confirmación explícita antes de crear rama o editar código.",
+        }
+
+    def list_feature_plans(self, status: str = "") -> dict[str, Any]:
+        """List stored feature proposals and implementation plans."""
+        plans = self.db.list_feature_plans(status=status)
+        return {"count": len(plans), "plans": plans}
+
+    def create_feature_branch(self, branch_name: str, confirmed: bool = False) -> dict[str, Any]:
+        """Create and switch to a non-protected Git feature branch (requires confirmed=True)."""
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "message": "Necesitas confirmación explícita del usuario (`confirmed=true`) antes de crear una rama.",
+            }
+        if not (self.repo_path / ".git").exists():
+            return {"status": "error", "message": "El directorio repo no tiene repositorio Git."}
+
+        clean_branch = branch_name.strip()
+        if clean_branch in _PROTECTED_BRANCHES or not _SAFE_BRANCH_RE.match(clean_branch):
+            return {
+                "status": "error",
+                "message": f"Nombre de rama inválido o protegido: {branch_name}. Usa p.ej. 'feat/mi-mejora'.",
+            }
+
+        exists_proc = self._run_git("rev-parse", "--verify", clean_branch)
+        if exists_proc.returncode == 0:
+            proc = self._run_git("checkout", clean_branch)
+        else:
+            proc = self._run_git("checkout", "-b", clean_branch)
+
+        if proc.returncode != 0:
+            return {"status": "error", "message": proc.stderr.strip() or proc.stdout.strip()}
+        return {"status": "ok", "current_branch": self._current_git_branch()}
+
+    def apply_code_edit(
+        self,
+        relative_path: str,
+        mode: str = "patch",
+        target: str = "",
+        replacement: str = "",
+        content: str = "",
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Apply a controlled file patch/create/overwrite on a non-main branch (requires confirmed=True)."""
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "path": relative_path,
+                "message": "Debes contar con confirmación explícita del usuario (`confirmed=true`) para editar código.",
+            }
+
+        # Strict security guard FIRST (blocks .env, credentials, data, traversal)
+        path = self._resolve_safe_repo_file(relative_path)
+
+        # Protect main/master branch whenever Git is initialized
+        if (self.repo_path / ".git").exists():
+            branch = self._current_git_branch()
+            if branch in _PROTECTED_BRANCHES:
+                return {
+                    "status": "error",
+                    "message": f"Edición bloqueada en rama protegida '{branch}'. Crea antes una rama con `create_feature_branch`.",
+                }
+
+        clean_mode = mode.strip().lower()
+        if clean_mode == "patch":
+            if not path.exists():
+                return {"status": "not_found", "path": relative_path}
+            if not target:
+                return {"status": "error", "message": "En modo 'patch' debes especificar el texto exacto `target`."}
+            raw = path.read_text(encoding="utf-8")
+            if target not in raw:
+                return {"status": "target_not_found", "path": relative_path}
+            updated = raw.replace(target, replacement, 1)
+            path.write_text(updated, encoding="utf-8")
+            return {"status": "patched", "path": path.relative_to(self.repo_path).as_posix()}
+
+        if clean_mode in {"create", "overwrite"}:
+            if clean_mode == "create" and path.exists():
+                return {"status": "already_exists", "path": relative_path}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            return {"status": clean_mode, "path": path.relative_to(self.repo_path).as_posix()}
+
+        return {"status": "error", "message": f"Modo no soportado: {mode}. Usa 'patch', 'create' o 'overwrite'."}
+
+    def run_tests(self, test_path: str = "") -> dict[str, Any]:
+        """Run pytest safely over `tests/` or a specific test file inside the repo."""
+        cmd = [sys.executable, "-m", "pytest", "-v"]
+        if test_path.strip():
+            resolved = self._resolve_safe_repo_file(test_path)
+            if not resolved.exists():
+                return {"status": "not_found", "path": test_path}
+            cmd.append(str(resolved.relative_to(self.repo_path)))
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(self.repo_path),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=90,
+                check=False,
+            )
+            combined = (proc.stdout + "\n" + proc.stderr).strip()
+            lines = combined.splitlines()
+            tail = "\n".join(lines[-35:])
+            return {
+                "status": "passed" if proc.returncode == 0 else "failed",
+                "exit_code": proc.returncode,
+                "output_tail": tail,
+            }
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout", "exit_code": -1, "message": "pytest excedió los 90s."}
+        except Exception as exc:
+            return {"status": "error", "exit_code": -1, "message": str(exc)}
+
+    def commit_feature_branch(
+        self,
+        message: str,
+        plan_slug: str = "",
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Commit safe repository edits onto the active feature branch (never commits to main)."""
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "message": "Necesitas confirmación explícita (`confirmed=true`) antes de commitear.",
+            }
+        if not (self.repo_path / ".git").exists():
+            return {"status": "error", "message": "No hay repositorio Git inicializado."}
+        branch = self._current_git_branch()
+        if branch in _PROTECTED_BRANCHES:
+            return {"status": "error", "message": f"Commit bloqueado en rama protegida '{branch}'."}
+
+        clean_msg = message.strip()
+        if not clean_msg:
+            return {"status": "error", "message": "El mensaje de commit no puede estar vacío."}
+
+        # Stage only safe non-sensitive repo files explicitly (never .env, credentials, data)
+        safe_paths = [str(p.relative_to(self.repo_path).as_posix()) for p in self._iter_repo_files()]
+        if safe_paths:
+            self._run_git("add", "--", *safe_paths)
+
+        commit_proc = self._run_git("commit", "-m", clean_msg)
+        if commit_proc.returncode != 0:
+            err = (commit_proc.stderr or commit_proc.stdout).strip()
+            if "nothing to commit" in err.lower():
+                return {"status": "clean", "branch": branch, "message": "No hay cambios pendientes para commitear."}
+            return {"status": "error", "message": err}
+
+        head_sha = self._run_git("rev-parse", "--short", "HEAD").stdout.strip()
+        if plan_slug.strip():
+            self.db.update_feature_plan_status(plan_slug.strip(), "implemented", branch_name=branch)
+        return {"status": "committed", "branch": branch, "commit": head_sha, "message": clean_msg}
+
     def build_tools(self) -> list[ToolSpec]:
-        """Expose strictly read-only repository engineering tools."""
+        """Expose inspection, planning, and branch-isolated implementation tools."""
         return [
             ToolSpec(
                 name="get_repo_overview",
-                description="Muestra resumen del repositorio, archivos modificados recientemente y configuración activa (sin secretos).",
+                description="Muestra resumen del repositorio, rama activa, archivos modificados y configuración (sin secretos).",
                 parameters={"type": "object", "properties": {}},
                 func=self.get_repo_overview,
             ),
@@ -233,7 +523,7 @@ class RepoEngineerService:
                 parameters={
                     "type": "object",
                     "properties": {
-                        "subdir": {"type": "string", "description": "Subcarpeta opcional (ej: 'src', 'tests')."}
+                        "subdir": {"type": "string", "description": "Subcarpeta opcional (ej: 'src', 'tests', 'web/src')."}
                     },
                 },
                 func=self.list_repo_files,
@@ -253,7 +543,7 @@ class RepoEngineerService:
             ),
             ToolSpec(
                 name="read_code_file",
-                description="Lee un rango de líneas de un archivo del repositorio (solo lectura, máx. 200 líneas por llamada).",
+                description="Lee un rango de líneas de un archivo del repositorio (máx. 200 líneas por llamada).",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -267,7 +557,7 @@ class RepoEngineerService:
             ),
             ToolSpec(
                 name="get_recent_updates",
-                description="Consulta las últimas actualizaciones del repositorio (git log si existe y archivos modificados más recientes).",
+                description="Consulta las últimas actualizaciones del repositorio (git log y archivos modificados recientes).",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -275,5 +565,113 @@ class RepoEngineerService:
                     },
                 },
                 func=self.get_recent_updates,
+            ),
+            ToolSpec(
+                name="get_git_status_and_diff",
+                description="Inspecciona rama actual, ramas existentes y estado del árbol Git.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "include_diff": {"type": "boolean", "description": "Si true, incluye diff resumido."}
+                    },
+                },
+                func=self.get_git_status_and_diff,
+            ),
+            ToolSpec(
+                name="list_available_models",
+                description="Lista modelos disponibles en Gemini API para tu API key y aclara disponibilidad frente a Antigravity.",
+                parameters={"type": "object", "properties": {}},
+                func=self.list_available_models,
+            ),
+            ToolSpec(
+                name="save_feature_proposal",
+                description="Guarda una propuesta/plan técnico de nueva feature en SQLite y en Obsidian (Ingenieria/Propuestas/).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "slug": {"type": "string", "description": "Identificador corto kebab-case (ej: export-pdf-finanzas)."},
+                        "title": {"type": "string", "description": "Título de la feature."},
+                        "summary": {"type": "string", "description": "Qué resuelve y valor para el usuario."},
+                        "architecture_plan": {"type": "string", "description": "Pasos técnicos concretos."},
+                        "files_to_touch": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Rutas del repo que se modificarían.",
+                        },
+                        "test_plan": {"type": "string", "description": "Cómo verificarlo con pytest/build."},
+                        "status": {"type": "string", "enum": ["proposed", "planned", "in_progress", "implemented"]},
+                    },
+                    "required": ["slug", "title", "summary", "architecture_plan"],
+                },
+                func=self.save_feature_proposal,
+            ),
+            ToolSpec(
+                name="list_feature_plans",
+                description="Lista las propuestas y planes técnicos guardados por Valencia.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "description": "Filtro opcional: proposed, planned, in_progress, implemented."}
+                    },
+                },
+                func=self.list_feature_plans,
+            ),
+            ToolSpec(
+                name="create_feature_branch",
+                description="Crea o cambia a una rama Git de feature (nunca main). Requiere confirmed=true tras permiso del usuario.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "branch_name": {"type": "string", "description": "Nombre de rama (ej: feat/nueva-herramienta)."},
+                        "confirmed": {"type": "boolean", "description": "Solo true cuando el usuario haya confirmado implementar."},
+                    },
+                    "required": ["branch_name"],
+                },
+                func=self.create_feature_branch,
+            ),
+            ToolSpec(
+                name="apply_code_edit",
+                description=(
+                    "Aplica un parche o crea/sobrescribe código en el repo sobre una rama de feature (bloquea main y secretos). "
+                    "Requiere confirmed=true tras aprobación explícita del usuario."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "relative_path": {"type": "string", "description": "Archivo relativo a editar o crear."},
+                        "mode": {"type": "string", "enum": ["patch", "create", "overwrite"]},
+                        "target": {"type": "string", "description": "Texto exacto a reemplazar en modo patch."},
+                        "replacement": {"type": "string", "description": "Texto nuevo en modo patch."},
+                        "content": {"type": "string", "description": "Contenido completo en modo create/overwrite."},
+                        "confirmed": {"type": "boolean", "description": "Solo true con confirmación explícita del usuario."},
+                    },
+                    "required": ["relative_path"],
+                },
+                func=self.apply_code_edit,
+            ),
+            ToolSpec(
+                name="run_tests",
+                description="Ejecuta pytest en el repositorio o sobre un archivo de test concreto.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "test_path": {"type": "string", "description": "Archivo opcional (ej: 'tests/test_engineer.py'). Vacío = toda la suite."}
+                    },
+                },
+                func=self.run_tests,
+            ),
+            ToolSpec(
+                name="commit_feature_branch",
+                description="Crea un commit en la rama de feature activa con archivos seguros. Requiere confirmed=true.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "message": {"type": "string", "description": "Mensaje de commit claro."},
+                        "plan_slug": {"type": "string", "description": "Slug opcional del plan implementado para marcarlo 'implemented'."},
+                        "confirmed": {"type": "boolean", "description": "Solo true con confirmación explícita del usuario."},
+                    },
+                    "required": ["message"],
+                },
+                func=self.commit_feature_branch,
             ),
         ]

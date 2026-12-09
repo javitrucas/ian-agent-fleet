@@ -166,6 +166,21 @@ class Database:
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(is_read, id);
+
+                CREATE TABLE IF NOT EXISTS feature_plans (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT UNIQUE NOT NULL,
+                    title TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    architecture_plan TEXT NOT NULL,
+                    files_to_touch_json TEXT NOT NULL DEFAULT '[]',
+                    test_plan TEXT NOT NULL DEFAULT '',
+                    branch_name TEXT NOT NULL DEFAULT '',
+                    obsidian_path TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'planned' CHECK(status IN ('proposed', 'planned', 'in_progress', 'implemented', 'rejected')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             # Lossless schema migrations for existing SQLite databases
@@ -995,3 +1010,89 @@ class Database:
         with self._lock, self._conn:
             cur = self._conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
             return cur.rowcount
+
+    def upsert_feature_plan(
+        self,
+        *,
+        slug: str,
+        title: str,
+        summary: str,
+        architecture_plan: str,
+        files_to_touch: list[str] | None = None,
+        test_plan: str = "",
+        branch_name: str = "",
+        obsidian_path: str = "",
+        status: str = "planned",
+    ) -> dict[str, Any]:
+        now = _utc_now_iso()
+        clean_slug = slug.strip().lower().replace(" ", "-")
+        clean_status = status if status in {"proposed", "planned", "in_progress", "implemented", "rejected"} else "planned"
+        files_json = json.dumps(list(files_to_touch or []), ensure_ascii=False)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO feature_plans
+                    (slug, title, summary, architecture_plan, files_to_touch_json, test_plan, branch_name, obsidian_path, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(slug) DO UPDATE SET
+                    title = excluded.title,
+                    summary = excluded.summary,
+                    architecture_plan = excluded.architecture_plan,
+                    files_to_touch_json = excluded.files_to_touch_json,
+                    test_plan = excluded.test_plan,
+                    branch_name = CASE WHEN excluded.branch_name != '' THEN excluded.branch_name ELSE feature_plans.branch_name END,
+                    obsidian_path = CASE WHEN excluded.obsidian_path != '' THEN excluded.obsidian_path ELSE feature_plans.obsidian_path END,
+                    status = excluded.status,
+                    updated_at = excluded.updated_at
+                """,
+                (clean_slug, title.strip(), summary.strip(), architecture_plan.strip(), files_json, test_plan.strip(), branch_name.strip(), obsidian_path.strip(), clean_status, now, now),
+            )
+            row = self._conn.execute("SELECT * FROM feature_plans WHERE slug = ?", (clean_slug,)).fetchone()
+        return self._hydrate_feature_plan(row)
+
+    @staticmethod
+    def _hydrate_feature_plan(row: sqlite3.Row | None) -> dict[str, Any]:
+        if not row:
+            return {}
+        d = dict(row)
+        try:
+            d["files_to_touch"] = json.loads(d.pop("files_to_touch_json", "[]") or "[]")
+        except json.JSONDecodeError:
+            d["files_to_touch"] = []
+        return d
+
+    def update_feature_plan_status(self, slug_or_id: str, status: str, branch_name: str = "") -> dict[str, Any] | None:
+        now = _utc_now_iso()
+        key = str(slug_or_id).strip()
+        with self._lock, self._conn:
+            if key.isdigit():
+                row = self._conn.execute("SELECT * FROM feature_plans WHERE id = ?", (int(key),)).fetchone()
+            else:
+                row = self._conn.execute("SELECT * FROM feature_plans WHERE slug = ?", (key.lower(),)).fetchone()
+            if not row:
+                return None
+            pid = int(row["id"])
+            self._conn.execute(
+                """
+                UPDATE feature_plans
+                SET status = ?, branch_name = CASE WHEN ? != '' THEN ? ELSE branch_name END, updated_at = ?
+                WHERE id = ?
+                """,
+                (status, branch_name, branch_name, now, pid),
+            )
+            updated = self._conn.execute("SELECT * FROM feature_plans WHERE id = ?", (pid,)).fetchone()
+        return self._hydrate_feature_plan(updated)
+
+    def list_feature_plans(self, status: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock:
+            if status.strip():
+                rows = self._conn.execute(
+                    "SELECT * FROM feature_plans WHERE status = ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+                    (status.strip().lower(), limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM feature_plans ORDER BY updated_at DESC, id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+        return [self._hydrate_feature_plan(r) for r in rows]

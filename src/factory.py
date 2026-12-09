@@ -99,6 +99,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         repo_path=settings.repo_path,
         db=db,
         settings=settings,
+        vault_service=vault_service,
     )
     graphics_service = GraphicsService()
     reminder_service = ReminderNotificationService(

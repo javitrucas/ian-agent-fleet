@@ -92,8 +92,9 @@ class OrchestratorService:
             else ""
         )
         engineer_desc = (
-            "5. `delegate_to_engineer` (Valencia - Ingeniero): Para preguntas sobre el repositorio, código fuente, arquitectura, tests, "
-            "Docker, configuración o últimas actualizaciones realizadas en este proyecto (solo lectura).\n"
+            "5. `delegate_to_engineer` (Valencia - Ingeniero): Para explicar arquitectura/código/actualizaciones del repo, "
+            "consultar modelos disponibles, proponer y planificar nuevas features (guardando propuestas en Obsidian), "
+            "o implementarlas en una rama Git separada con tests cuando el usuario lo confirme.\n"
             if self.engineer_agent
             else ""
         )
