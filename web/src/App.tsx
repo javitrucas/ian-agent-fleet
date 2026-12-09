@@ -17,6 +17,7 @@ import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { IanFace, ROLE_PROFILES, type ProcessStep } from "./components/IanFace";
 import { ConfirmClearButton, usePresence } from "./components/uiMotion";
+import { LiveCallController } from "./utils/liveCallAudio";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -245,6 +246,9 @@ export function App() {
   // Live Call Mode (VAD continuous hands-free conversation; voice level updated via DOM refs)
   const [callActive, setCallActive] = useState(false);
   const [callSpeakingDetected, setCallSpeakingDetected] = useState(false);
+  const [callSpeechSec, setCallSpeechSec] = useState(0);
+  const [callMicLabel, setCallMicLabel] = useState<string>("");
+  const [callHint, setCallHint] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -277,14 +281,7 @@ export function App() {
   const notesAbortRef = useRef<AbortController | null>(null);
   const financesAbortRef = useRef<AbortController | null>(null);
 
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const vadRafRef = useRef<number>(0);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const speechStartedAtRef = useRef<number | null>(null);
-  const lastVoiceAtRef = useRef<number>(0);
+  const liveCallRef = useRef<LiveCallController | null>(null);
   const callBusySendingRef = useRef(false);
 
   // Presence states for animated dropdown, backdrop, and chat panel
@@ -746,20 +743,22 @@ export function App() {
   // Send captured audio turn to /api/chat/audio
   const submitAudioBlob = useCallback(
     async (blob: Blob) => {
-      if (blob.size < 800 || callBusySendingRef.current) {
+      if (blob.size < 1000 || callBusySendingRef.current) {
         if (callActiveRef.current) setAvatarState("listening");
         return;
       }
       callBusySendingRef.current = true;
       setErrorMsg(null);
+      setCallHint(null);
       setActiveToolLabel("Transcribiendo audio y consultando a Ian…");
       setAvatarState("thinking");
       setActiveAgents(["orchestrator"]);
       setChatExpanded(true);
 
       try {
+        const ext = blob.type.includes("wav") ? "wav" : "webm";
         const form = new FormData();
-        form.append("audio", blob, "call_turn.webm");
+        form.append("audio", blob, `call_turn.${ext}`);
         form.append("session_id", WEB_SESSION_ID);
 
         const res = await fetch("/api/chat/audio", { method: "POST", body: form });
@@ -767,6 +766,18 @@ export function App() {
         const data = await res.json();
 
         setActiveToolLabel(null);
+        if (data.stt_status === "no_speech" || !data.transcript) {
+          setCallHint("No se detectó voz clara — habla un poco más cerca");
+          if (callActiveRef.current) {
+            setAvatarState("listening");
+            setActiveAgents([]);
+          } else {
+            setAvatarState("idle");
+            setActiveAgents([]);
+          }
+          return;
+        }
+
         setPendingConfs(data.pending_confirmations || []);
         const artifacts: VisualArtifactItem[] = Array.isArray(data.visual_artifacts) ? data.visual_artifacts : [];
         const usedAgents: string[] = Array.isArray(data.agents_used) ? data.agents_used : [];
@@ -774,18 +785,14 @@ export function App() {
 
         setMessages((prev) => [
           ...prev,
-          ...(data.transcript
-            ? [
-                {
-                  id: `tmp-vu-${Date.now()}`,
-                  role: "user" as const,
-                  content: data.transcript,
-                  created_at: new Date().toISOString(),
-                  in_active_context: true,
-                  is_voice: true,
-                },
-              ]
-            : []),
+          {
+            id: `tmp-vu-${Date.now()}`,
+            role: "user" as const,
+            content: data.transcript,
+            created_at: new Date().toISOString(),
+            in_active_context: true,
+            is_voice: true,
+          },
           {
             id: `tmp-va-${Date.now() + 1}`,
             role: "assistant" as const,
@@ -817,32 +824,33 @@ export function App() {
   );
 
   const hangUpCall = useCallback(() => {
+    callActiveRef.current = false;
     setCallActive(false);
     setCallSpeakingDetected(false);
-    speechStartedAtRef.current = null;
-    if (vadRafRef.current) window.cancelAnimationFrame(vadRafRef.current);
+    setCallSpeechSec(0);
+    setCallMicLabel("");
+    setCallHint(null);
     voiceEnergyRef.current = 0;
     if (auraRef.current) auraRef.current.style.transform = "";
     for (const bar of voiceBarRefs.current) {
       if (bar) bar.style.transform = "scaleY(0.22)";
     }
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      recorderRef.current.onstop = null;
-      recorderRef.current.stop();
-    }
-    recorderRef.current = null;
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
+    if (liveCallRef.current) {
+      liveCallRef.current.stop();
+      liveCallRef.current = null;
     }
     stopAudioPlayback(false);
     setAvatarState("idle");
     setActiveAgents([]);
   }, [stopAudioPlayback]);
+
+  // Pause VAD capture automatically while thinking or speaking so the agent never triggers itself
+  useEffect(() => {
+    if (!callActive || !liveCallRef.current) return;
+    liveCallRef.current.setPaused(
+      callBusySendingRef.current || avatarState === "thinking" || avatarState === "speaking",
+    );
+  }, [avatarState, callActive]);
 
   const startLiveCall = async () => {
     if (callActive) {
@@ -851,120 +859,61 @@ export function App() {
     }
     stopAudioPlayback(false);
     setErrorMsg(null);
+    setCallHint(null);
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const audioCtx = new AudioContext();
-      audioCtxRef.current = audioCtx;
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.65;
-      source.connect(analyser);
-      analyserRef.current = analyser;
-
-      setCallActive(true);
-      setAvatarState("listening");
-
-      const dataArray = new Uint8Array(analyser.fftSize);
-      const freqArray = new Uint8Array(analyser.frequencyBinCount);
-      const VOICE_BINS = [2, 3, 5, 7, 10, 14, 18, 23, 29, 36, 44];
-      const SPEECH_THRESHOLD = 0.032;
-      const SILENCE_HANG_MS = 1350;
-      const MIN_SPEECH_MS = 380;
-
-      const startSegmentRecorder = () => {
-        if (!streamRef.current) return;
-        const rec = new MediaRecorder(streamRef.current);
-        chunksRef.current = [];
-        rec.ondataavailable = (ev) => {
-          if (ev.data.size > 0) chunksRef.current.push(ev.data);
-        };
-        rec.onstop = () => {
-          const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
-          chunksRef.current = [];
-          if (callActiveRef.current && blob.size > 0) {
-            submitAudioBlob(blob);
-          }
-        };
-        rec.start();
-        recorderRef.current = rec;
-      };
-
-      const monitor = () => {
-        if (!callActiveRef.current || !analyserRef.current) return;
-        analyserRef.current.getByteTimeDomainData(dataArray);
-        analyserRef.current.getByteFrequencyData(freqArray);
-        let sumSq = 0;
-        for (let i = 0; i < dataArray.length; i++) {
-          const norm = (dataArray[i] - 128) / 128;
-          sumSq += norm * norm;
-        }
-        const rms = Math.sqrt(sumSq / dataArray.length);
-        const level = Math.min(1, rms * 6);
+    const VOICE_BINS = [1, 2, 3, 5, 7, 9, 12, 16, 20, 26, 32];
+    const controller = new LiveCallController({
+      onMicReady: (label) => {
+        setCallMicLabel(label);
+      },
+      onSpeechState: (speaking, elapsedSec) => {
+        setCallSpeakingDetected(speaking);
+        setCallSpeechSec(elapsedSec);
+        if (speaking) setCallHint(null);
+      },
+      onMeter: (level, thresholdLevel, freqData) => {
         voiceEnergyRef.current = level;
-
-        // Update 11-band acoustic pulse & stage spotlight via DOM refs (zero React re-renders)
         for (let b = 0; b < VOICE_BINS.length; b++) {
           const bar = voiceBarRefs.current[b];
           if (!bar) continue;
-          const mag = (freqArray[VOICE_BINS[b]] || 0) / 255;
-          const ratio = Math.max(0.22, Math.min(1, mag * 1.35 + level * 0.25));
+          const mag = (freqData[VOICE_BINS[b]] || 0) / 255;
+          const ratio = Math.max(0.2, Math.min(1, mag * 1.4 + level * 0.3));
           bar.style.transform = `scaleY(${ratio.toFixed(3)})`;
+          bar.style.opacity = level >= thresholdLevel ? "1" : "0.55";
         }
         if (auraRef.current && avatarStateRef.current === "listening") {
-          auraRef.current.style.transform = `scale(${(1 + Math.min(0.14, level * 0.25)).toFixed(3)})`;
+          auraRef.current.style.transform = `scale(${(1 + Math.min(0.16, level * 0.25)).toFixed(3)})`;
         }
+      },
+      onTurnCaptured: (wavBlob) => {
+        submitAudioBlob(wavBlob);
+      },
+      onError: (msg) => {
+        setErrorMsg(msg);
+        setAvatarState("error");
+      },
+    });
 
-        const now = performance.now();
-        const canListen =
-          !callBusySendingRef.current &&
-          avatarStateRef.current !== "thinking" &&
-          avatarStateRef.current !== "speaking";
-
-        if (canListen) {
-          if (rms > SPEECH_THRESHOLD) {
-            lastVoiceAtRef.current = now;
-            if (!speechStartedAtRef.current) {
-              speechStartedAtRef.current = now;
-              setCallSpeakingDetected(true);
-              startSegmentRecorder();
-            }
-          } else if (speechStartedAtRef.current) {
-            const silentMs = now - lastVoiceAtRef.current;
-            const totalSpeechMs = lastVoiceAtRef.current - speechStartedAtRef.current;
-            if (silentMs >= SILENCE_HANG_MS) {
-              speechStartedAtRef.current = null;
-              setCallSpeakingDetected(false);
-              if (recorderRef.current && recorderRef.current.state === "recording") {
-                if (totalSpeechMs >= MIN_SPEECH_MS) {
-                  recorderRef.current.stop();
-                } else {
-                  recorderRef.current.onstop = null;
-                  recorderRef.current.stop();
-                }
-              }
-            }
-          }
-        }
-
-        vadRafRef.current = window.requestAnimationFrame(monitor);
-      };
-
-      vadRafRef.current = window.requestAnimationFrame(monitor);
+    try {
+      callActiveRef.current = true;
+      liveCallRef.current = controller;
+      await controller.start();
+      setCallActive(true);
+      setAvatarState("listening");
     } catch {
+      callActiveRef.current = false;
+      liveCallRef.current = null;
       setErrorMsg("No se pudo acceder al micrófono. Revisa los permisos del navegador.");
       setAvatarState("error");
     }
   };
 
   const flushCallSegmentNow = () => {
-    speechStartedAtRef.current = null;
-    setCallSpeakingDetected(false);
-    if (recorderRef.current && recorderRef.current.state === "recording") {
-      recorderRef.current.stop();
-    }
+    liveCallRef.current?.flushNow();
+  };
+
+  const discardCallSegment = () => {
+    liveCallRef.current?.discardCurrent();
   };
 
   useEffect(() => {
@@ -1261,9 +1210,13 @@ export function App() {
           </button>
 
           {callActive ? (
-            <div className="flex-1 flex items-center gap-3 px-2 min-w-0">
+            <div className="flex-1 flex items-center gap-2.5 px-2 min-w-0">
               {/* 11-band acoustic pulse equalizer driven directly by DOM refs */}
-              <div className="flex-1 h-7 flex items-center justify-center gap-1 px-2" aria-hidden="true">
+              <div
+                className="flex-1 h-7 flex items-center justify-center gap-1 px-1"
+                aria-hidden="true"
+                title={callMicLabel ? `Micrófono activo: ${callMicLabel}` : "Micrófono activo"}
+              >
                 {Array.from({ length: 11 }).map((_, idx) => (
                   <div
                     key={idx}
@@ -1279,23 +1232,33 @@ export function App() {
                   />
                 ))}
               </div>
-              <span className="text-xs text-slate-300 shrink-0" aria-live="polite">
+              <span className="text-xs text-slate-300 shrink-0 max-w-[200px] truncate" aria-live="polite">
                 {avatarState === "speaking"
                   ? "Respondiendo…"
                   : avatarState === "thinking"
                     ? "Procesando…"
                     : callSpeakingDetected
-                      ? "Captando voz…"
-                      : "Habla cuando quieras"}
+                      ? `Captando (${callSpeechSec.toFixed(1)}s)…`
+                      : callHint || "Habla cuando quieras"}
               </span>
               {callSpeakingDetected && (
-                <button
-                  type="button"
-                  onClick={flushCallSegmentNow}
-                  className="pressable px-2.5 py-1 rounded-full bg-amber-500/25 border border-amber-400/40 text-amber-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-                >
-                  Enviar turno
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={flushCallSegmentNow}
+                    className="pressable px-2.5 py-1 rounded-full bg-amber-500/25 border border-amber-400/40 text-amber-100 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  >
+                    Enviar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={discardCallSegment}
+                    className="pressable px-2 py-1 rounded-full bg-white/5 border border-white/10 text-slate-300 text-[11px] hover:text-white"
+                    title="Descartar audio capturado"
+                  >
+                    Descartar
+                  </button>
+                </div>
               )}
             </div>
           ) : (

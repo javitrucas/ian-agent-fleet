@@ -223,7 +223,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         raw_bytes = await audio.read()
         if not raw_bytes:
             raise HTTPException(status_code=400, detail="Audio vacío.")
-        mime_type = (audio.content_type or "audio/webm").split(";")[0].strip()
+        mime_type = (audio.content_type or "audio/wav").split(";")[0].strip()
 
         transcript, result = await asyncio.to_thread(
             container.orchestrator.handle_user_audio,
@@ -231,10 +231,11 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             raw_bytes,
             mime_type,
         )
+        logger.info("/api/chat/audio bytes=%s mime=%s transcript=%r", len(raw_bytes), mime_type, transcript[:80])
 
         runtime_cfg = await asyncio.to_thread(_effective_runtime_settings, container)
         reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
-        speak_now = _should_speak(runtime_cfg["voice_reply_policy"], True, speak)
+        speak_now = _should_speak(runtime_cfg["voice_reply_policy"], True, speak) and bool(transcript)
 
         audio_b64 = None
         audio_mime = None
@@ -248,6 +249,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 logger.exception("Error sintetizando TTS para /api/chat/audio")
 
         return {
+            "stt_status": "ok" if transcript else "no_speech",
             "transcript": transcript,
             "reply": result.reply,
             "agents_used": result.agents_used,

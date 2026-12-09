@@ -263,3 +263,37 @@ def test_agent_catalog_voices_are_all_spain_es() -> None:
         assert voice == prof.voice
         assert rate == prof.rate
         assert pitch == prof.pitch
+
+
+def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
+    container = build_app_container(_make_settings(tmp_path))
+    try:
+        app = create_web_app(container, static_dir=tmp_path)
+        client = TestClient(app)
+
+        # Valid 16kHz WAV payload returns stt_status="ok" + TTS audio
+        r_ok = client.post(
+            "/api/chat/audio",
+            files={"audio": ("call_turn.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ", "audio/wav")},
+            data={"session_id": "web:wavtest"},
+        )
+        assert r_ok.status_code == 200
+        body_ok = r_ok.json()
+        assert body_ok["stt_status"] == "ok"
+        assert body_ok["transcript"]
+        assert body_ok["audio_b64"] is not None
+
+        # [SIN_VOZ] returns stt_status="no_speech" and omits TTS audio loop
+        monkeypatch.setattr(container.orchestrator.llm_client, "transcribe_audio", lambda **_kw: "[SIN_VOZ]")
+        r_silent = client.post(
+            "/api/chat/audio",
+            files={"audio": ("call_turn.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ", "audio/wav")},
+            data={"session_id": "web:wavtest"},
+        )
+        assert r_silent.status_code == 200
+        body_silent = r_silent.json()
+        assert body_silent["stt_status"] == "no_speech"
+        assert body_silent["transcript"] == ""
+        assert body_silent["audio_b64"] is None
+    finally:
+        container.db.close()
