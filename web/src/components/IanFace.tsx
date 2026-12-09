@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { AgentId, AvatarState } from "../types";
 import { AgentTitle } from "./AgentTitle";
+import { useReducedMotion } from "./uiMotion";
 
 export interface ProcessStep {
   id: string;
@@ -17,7 +18,9 @@ interface IanFaceProps {
   steps?: ProcessStep[];
   errorMessage?: string | null;
   voiceLevel?: number;
+  auraRef?: React.RefObject<HTMLDivElement>;
   callActive?: boolean;
+  paused?: boolean;
   onInspectAgent: (agentId: string) => void;
   onRetry?: () => void;
   onInterruptVoice?: () => void;
@@ -34,7 +37,6 @@ interface RoleProfile {
   listeningFill: string;
   speakingFill: string;
   ringStyle: string;
-  haloGradient: string;
   lRx: number;
   lRy: number;
   rRx: number;
@@ -64,7 +66,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#A5F3FC",
     speakingFill: "#E0F2FE",
     ringStyle: "rgba(56, 189, 248, 0.45)",
-    haloGradient: "radial-gradient(circle, rgba(56,189,248,0.28) 0%, rgba(99,102,241,0.12) 48%, rgba(6,8,13,0) 74%)",
     lRx: 20.5,
     lRy: 23.5,
     rRx: 19.5,
@@ -92,7 +93,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#EFF6FF",
     speakingFill: "#F0F9FF",
     ringStyle: "rgba(96, 165, 250, 0.50)",
-    haloGradient: "radial-gradient(circle, rgba(96,165,250,0.30) 0%, rgba(59,130,246,0.12) 48%, rgba(6,8,13,0) 74%)",
     lRx: 18.5,
     lRy: 25.5,
     rRx: 20,
@@ -120,7 +120,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#FEF3C7",
     speakingFill: "#FFFBEB",
     ringStyle: "rgba(251, 191, 36, 0.50)",
-    haloGradient: "radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(245,158,11,0.11) 48%, rgba(6,8,13,0) 74%)",
     lRx: 24,
     lRy: 16.5,
     rRx: 23.5,
@@ -148,7 +147,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#D1FAE5",
     speakingFill: "#ECFDF5",
     ringStyle: "rgba(52, 211, 153, 0.50)",
-    haloGradient: "radial-gradient(circle, rgba(52,211,153,0.28) 0%, rgba(16,185,129,0.11) 48%, rgba(6,8,13,0) 74%)",
     lRx: 22.5,
     lRy: 14.5,
     rRx: 22.5,
@@ -176,7 +174,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#EDE9FE",
     speakingFill: "#F5F3FF",
     ringStyle: "rgba(167, 139, 250, 0.50)",
-    haloGradient: "radial-gradient(circle, rgba(167,139,250,0.30) 0%, rgba(139,92,246,0.12) 48%, rgba(6,8,13,0) 74%)",
     lRx: 21,
     lRy: 25.5,
     rRx: 21.5,
@@ -204,7 +201,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#FFE4E6",
     speakingFill: "#FFF1F2",
     ringStyle: "rgba(251, 113, 133, 0.52)",
-    haloGradient: "radial-gradient(circle, rgba(251,113,133,0.30) 0%, rgba(244,63,94,0.12) 48%, rgba(6,8,13,0) 74%)",
     lRx: 23,
     lRy: 21,
     rRx: 19,
@@ -232,7 +228,6 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     listeningFill: "#FCE7F3",
     speakingFill: "#FDF2F8",
     ringStyle: "rgba(244, 114, 182, 0.50)",
-    haloGradient: "radial-gradient(circle, rgba(244,114,182,0.28) 0%, rgba(236,72,153,0.11) 48%, rgba(6,8,13,0) 74%)",
     lRx: 22,
     lRy: 20,
     rRx: 21,
@@ -261,6 +256,15 @@ const ALL_ROLES: AvatarRole[] = [
   "engineer",
   "graphics",
   "memory",
+];
+
+const MOUTH_KEYFRAMES = [
+  { rx: 25, ry: 15.5, sx: 2.2, sy: 1.0 },
+  { rx: 15, ry: 18.0, sx: -1.6, sy: -0.9 },
+  { rx: 29, ry: 10.5, sx: 2.4, sy: 0.6 },
+  { rx: 19, ry: 16.5, sx: -1.3, sy: 1.2 },
+  { rx: 27, ry: 13.5, sx: 1.4, sy: -0.7 },
+  { rx: 14, ry: 12.0, sx: -0.8, sy: 0.5 },
 ];
 
 function buildOrganicBlobCoords(
@@ -298,16 +302,18 @@ function buildOrganicBlobCoords(
 
 function coordsToPath(c: number[]): string {
   return (
-    `M ${c[0].toFixed(2)} ${c[1].toFixed(2)} ` +
-    `C ${c[2].toFixed(2)} ${c[3].toFixed(2)}, ${c[4].toFixed(2)} ${c[5].toFixed(2)}, ${c[6].toFixed(2)} ${c[7].toFixed(2)} ` +
-    `C ${c[8].toFixed(2)} ${c[9].toFixed(2)}, ${c[10].toFixed(2)} ${c[11].toFixed(2)}, ${c[12].toFixed(2)} ${c[13].toFixed(2)} ` +
-    `C ${c[14].toFixed(2)} ${c[15].toFixed(2)}, ${c[16].toFixed(2)} ${c[17].toFixed(2)}, ${c[18].toFixed(2)} ${c[19].toFixed(2)} ` +
-    `C ${c[20].toFixed(2)} ${c[21].toFixed(2)}, ${c[22].toFixed(2)} ${c[23].toFixed(2)}, ${c[24].toFixed(2)} ${c[25].toFixed(2)} Z`
+    `M ${c[0].toFixed(1)} ${c[1].toFixed(1)} ` +
+    `C ${c[2].toFixed(1)} ${c[3].toFixed(1)}, ${c[4].toFixed(1)} ${c[5].toFixed(1)}, ${c[6].toFixed(1)} ${c[7].toFixed(1)} ` +
+    `C ${c[8].toFixed(1)} ${c[9].toFixed(1)}, ${c[10].toFixed(1)} ${c[11].toFixed(1)}, ${c[12].toFixed(1)} ${c[13].toFixed(1)} ` +
+    `C ${c[14].toFixed(1)} ${c[15].toFixed(1)}, ${c[16].toFixed(1)} ${c[17].toFixed(1)}, ${c[18].toFixed(1)} ${c[19].toFixed(1)} ` +
+    `C ${c[20].toFixed(1)} ${c[21].toFixed(1)}, ${c[22].toFixed(1)} ${c[23].toFixed(1)}, ${c[24].toFixed(1)} ${c[25].toFixed(1)} Z`
   );
 }
 
-function lerpCoords(cur: number[], target: number[], alpha: number): number[] {
-  return cur.map((v, idx) => v + (target[idx] - v) * alpha);
+function lerpCoordsInPlace(cur: number[], target: number[], alpha: number): void {
+  for (let i = 0; i < cur.length; i++) {
+    cur[i] += (target[i] - cur[i]) * alpha;
+  }
 }
 
 interface OrganicFaceSvgProps {
@@ -315,333 +321,360 @@ interface OrganicFaceSvgProps {
   state: AvatarState;
   sizeClass: string;
   phaseOffset?: number;
+  paused?: boolean;
+  reducedMotion: boolean;
 }
 
-const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = ({
-  role,
-  state,
-  sizeClass,
-  phaseOffset = 0,
-}) => {
-  const profile = ROLE_PROFILES[role];
-  const leftEyeRef = useRef<SVGPathElement>(null);
-  const rightEyeRef = useRef<SVGPathElement>(null);
-  const mouthRef = useRef<SVGPathElement>(null);
-  const headGroupRef = useRef<SVGGElement>(null);
+const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
+  ({ role, state, sizeClass, phaseOffset = 0, paused = false, reducedMotion }) => {
+    const profile = ROLE_PROFILES[role];
+    const leftEyeRef = useRef<SVGPathElement>(null);
+    const rightEyeRef = useRef<SVGPathElement>(null);
+    const mouthRef = useRef<SVGPathElement>(null);
+    const headGroupRef = useRef<SVGGElement>(null);
 
-  const [blinkLeft, setBlinkLeft] = useState(false);
-  const [blinkRight, setBlinkRight] = useState(false);
-  const [speakFrame, setSpeakFrame] = useState(0);
+    const stateRef = useRef(state);
+    stateRef.current = state;
+    const profileRef = useRef(profile);
+    profileRef.current = profile;
 
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  const profileRef = useRef(profile);
-  profileRef.current = profile;
-  const blinkRef = useRef({ left: false, right: false });
-  blinkRef.current = { left: blinkLeft, right: blinkRight };
-  const speakFrameRef = useRef(0);
-  speakFrameRef.current = speakFrame;
+    useEffect(() => {
+      const applyStaticPose = (curState: AvatarState, p: RoleProfile) => {
+        let lRx = p.lRx;
+        let lRy = p.lRy;
+        let rRx = p.rRx;
+        let rRy = p.rRy;
+        let mRx = p.mouthRx;
+        let mRy = p.mouthRy;
+        let mCy = p.mouthY;
+        let mSkewX = 1.2;
+        let tilt = 0;
 
-  useEffect(() => {
-    let cancelled = false;
-    let timerId: number;
+        if (curState === "listening") {
+          lRx *= 1.1;
+          lRy *= 1.1;
+          rRx *= 1.1;
+          rRy *= 1.1;
+          mRx = 14;
+          mRy = 10;
+        } else if (curState === "thinking") {
+          lRy *= 0.92;
+          rRy *= 0.92;
+          mRx = 15;
+          mRy = 7;
+          tilt = -2;
+        } else if (curState === "speaking") {
+          mRx = 22;
+          mRy = 13.5;
+        } else if (curState === "error") {
+          lRx *= 1.15;
+          lRy = 11.5;
+          rRx *= 1.1;
+          rRy = 14.5;
+          mRx = 24;
+          mRy = 6.2;
+          mCy = p.mouthY + 3;
+          mSkewX = -2.4;
+          tilt = -4;
+        }
 
-    const singleBlink = (done?: () => void) => {
-      if (cancelled || stateRef.current === "error") {
-        done?.();
+        const leftD = coordsToPath(
+          buildOrganicBlobCoords(120 - p.eyeSpacing, p.eyeY, lRx, lRy, p.lSkewX, p.lSkewY, p.topCurve, p.botCurve, p.sideCurve),
+        );
+        const rightD = coordsToPath(
+          buildOrganicBlobCoords(120 + p.eyeSpacing, p.eyeY, rRx, rRy, p.rSkewX, p.rSkewY, p.topCurve, p.botCurve, p.sideCurve),
+        );
+        const mouthD = coordsToPath(buildOrganicBlobCoords(120, mCy, mRx, mRy, mSkewX, 0.5, 0.61, 0.54, 0.53));
+
+        if (leftEyeRef.current) leftEyeRef.current.setAttribute("d", leftD);
+        if (rightEyeRef.current) rightEyeRef.current.setAttribute("d", rightD);
+        if (mouthRef.current) mouthRef.current.setAttribute("d", mouthD);
+        if (headGroupRef.current) headGroupRef.current.setAttribute("transform", `rotate(${tilt} 120 80)`);
+      };
+
+      if (reducedMotion || paused) {
+        applyStaticPose(state, profile);
         return;
       }
-      setBlinkLeft(true);
-      window.setTimeout(() => !cancelled && setBlinkRight(true), 36);
-      window.setTimeout(() => !cancelled && setBlinkLeft(false), 148);
-      window.setTimeout(() => {
-        if (!cancelled) {
-          setBlinkRight(false);
-          done?.();
-        }
-      }, 190);
-    };
 
-    const scheduleBlink = () => {
-      const delay = 2400 + Math.random() * 2400;
-      timerId = window.setTimeout(() => {
-        if (cancelled) return;
-        const doDouble = Math.random() < 0.28;
-        singleBlink(() => {
-          if (doDouble && !cancelled) {
-            window.setTimeout(() => singleBlink(), 140);
+      let rafId = 0;
+      const p0 = profileRef.current;
+      const curLeft = buildOrganicBlobCoords(120 - p0.eyeSpacing, p0.eyeY, p0.lRx, p0.lRy, p0.lSkewX, p0.lSkewY);
+      const curRight = buildOrganicBlobCoords(120 + p0.eyeSpacing, p0.eyeY, p0.rRx, p0.rRy, p0.rSkewX, p0.rSkewY);
+      const curMouth = buildOrganicBlobCoords(120, p0.mouthY, p0.mouthRx, p0.mouthRy, 1.2, 0.5);
+
+      let gazeTargetX = 0;
+      let gazeTargetY = 0;
+      let curGazeX = 0;
+      let curGazeY = 0;
+      let nextGazeSwitchMs = performance.now() + 900 + phaseOffset * 400;
+      let curTilt = 0;
+      let prevNowMs = performance.now();
+
+      // Blink & speech timing tracked in closure (zero React re-renders)
+      let nextBlinkMs = prevNowMs + 2200 + Math.random() * 2400;
+      let leftBlinkStart = -1;
+      let leftBlinkEnd = -1;
+      let rightBlinkStart = -1;
+      let rightBlinkEnd = -1;
+      let doubleBlinkQueuedAt = -1;
+
+      const tick = (nowMs: number) => {
+        const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevNowMs) * 0.001));
+        prevNowMs = nowMs;
+        const dtScale = dt * 60;
+
+        const t = nowMs * 0.001 + phaseOffset;
+        const p = profileRef.current;
+        const curState = stateRef.current;
+
+        // Schedule next blink without timers or setState
+        if (curState !== "error") {
+          if (nowMs >= nextBlinkMs) {
+            leftBlinkStart = nowMs;
+            leftBlinkEnd = nowMs + 148;
+            rightBlinkStart = nowMs + 36;
+            rightBlinkEnd = nowMs + 190;
+            doubleBlinkQueuedAt = Math.random() < 0.28 ? nowMs + 330 : -1;
+            nextBlinkMs = nowMs + 2400 + Math.random() * 2400;
+          } else if (doubleBlinkQueuedAt > 0 && nowMs >= doubleBlinkQueuedAt) {
+            leftBlinkStart = nowMs;
+            leftBlinkEnd = nowMs + 148;
+            rightBlinkStart = nowMs + 36;
+            rightBlinkEnd = nowMs + 190;
+            doubleBlinkQueuedAt = -1;
           }
-        });
-        scheduleBlink();
-      }, delay);
-    };
-
-    scheduleBlink();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timerId);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (state !== "speaking") {
-      setSpeakFrame(0);
-      return;
-    }
-    const id = window.setInterval(() => {
-      setSpeakFrame((prev) => (prev + 1) % 6);
-    }, 125);
-    return () => window.clearInterval(id);
-  }, [state]);
-
-  useEffect(() => {
-    let rafId = 0;
-    const p0 = profileRef.current;
-    let curLeft = buildOrganicBlobCoords(120 - p0.eyeSpacing, p0.eyeY, p0.lRx, p0.lRy, p0.lSkewX, p0.lSkewY);
-    let curRight = buildOrganicBlobCoords(120 + p0.eyeSpacing, p0.eyeY, p0.rRx, p0.rRy, p0.rSkewX, p0.rSkewY);
-    let curMouth = buildOrganicBlobCoords(120, p0.mouthY, p0.mouthRx, p0.mouthRy, 1.2, 0.5);
-
-    let gazeTargetX = 0;
-    let gazeTargetY = 0;
-    let curGazeX = 0;
-    let curGazeY = 0;
-    let nextGazeSwitchMs = performance.now() + 900 + phaseOffset * 400;
-    let curTilt = 0;
-
-    const tick = (nowMs: number) => {
-      const t = nowMs * 0.001 + phaseOffset;
-      const p = profileRef.current;
-      const curState = stateRef.current;
-      const { left: isBlinkL, right: isBlinkR } = blinkRef.current;
-
-      if (nowMs >= nextGazeSwitchMs) {
-        const rangeX = curState === "idle" ? 11.5 : 5.5;
-        const rangeY = curState === "idle" ? 6.5 : 3.2;
-        gazeTargetX = (Math.random() * 2 - 1) * rangeX;
-        gazeTargetY = (Math.random() * 2 - 1) * rangeY;
-        nextGazeSwitchMs = nowMs + (1400 + Math.random() * 2100);
-      }
-
-      curGazeX += (gazeTargetX - curGazeX) * 0.085;
-      curGazeY += (gazeTargetY - curGazeY) * 0.085;
-
-      const breath = Math.sin(t * 2.15) * 1.45;
-      const breathAlt = Math.cos(t * 1.65) * 1.15;
-      const microMood = Math.sin(t * 0.72);
-      const organicRipple = Math.sin(t * 2.9) * 0.055;
-
-      let lCx = 120 - p.eyeSpacing + curGazeX * 0.75;
-      let lCy = p.eyeY + curGazeY * 0.6;
-      let lRx = p.lRx + breath * 0.75 + microMood * 0.9;
-      let lRy = p.lRy - breath * 0.55 + (microMood > 0.35 ? 1.8 : 0);
-
-      let rCx = 120 + p.eyeSpacing + curGazeX * 0.75;
-      let rCy = p.eyeY + curGazeY * 0.6 - (microMood > 0.45 ? 1.6 : 0);
-      let rRx = p.rRx - breathAlt * 0.65;
-      let rRy = p.rRy + breathAlt * 0.75 - (microMood < -0.4 ? 1.5 : 0);
-
-      let mCx = 120 + curGazeX * 0.3;
-      let mCy = p.mouthY + curGazeY * 0.28 + Math.sin(t * 1.9) * 1.1;
-      let mRx = p.mouthRx + breath * 1.2 + Math.sin(t * 1.1) * 2.2;
-      let mRy = p.mouthRy + breathAlt * 0.8 + (microMood > 0.3 ? 1.4 : -0.6);
-      let mSkewX = 1.5 + Math.sin(t * 1.4) * 1.6;
-      let mSkewY = 0.7 + Math.cos(t * 1.2) * 1.1;
-      let targetTilt = curGazeX * 0.28 + Math.sin(t * 0.95) * 1.6;
-
-      if (curState === "listening") {
-        const pulse = Math.sin(t * 4.4) * 1.2;
-        lCx = 120 - p.eyeSpacing + curGazeX * 0.25;
-        rCx = 120 + p.eyeSpacing + curGazeX * 0.25;
-        lCy = p.eyeY + 5 + Math.sin(t * 2.6) * 1.5;
-        rCy = p.eyeY + 5 + Math.cos(t * 2.6) * 1.5;
-        lRx = p.lRx * 1.12 + pulse * 0.7;
-        lRy = p.lRy * 1.12 - pulse * 0.4;
-        rRx = p.rRx * 1.12 - pulse * 0.5;
-        rRy = p.rRy * 1.12 + pulse * 0.6;
-        mCx = 120;
-        mCy = p.mouthY + 1.5;
-        mRx = 13.5 + Math.sin(t * 5.2) * 1.9;
-        mRy = 10.5 + Math.cos(t * 5.2) * 1.5;
-        mSkewX = Math.sin(t * 3.1) * 1.4;
-        targetTilt = Math.sin(t * 2.2) * 2.4;
-      } else if (curState === "thinking") {
-        let driftX = Math.sin(t * 2.9) * 10.5;
-        let driftY = Math.cos(t * 2.1) * 4.5 - 5.5;
-        let squash = Math.sin(t * 4.2) * 2.4;
-
-        if (p.motionStyle === "scan") {
-          driftX = ((t * 1.4) % 2 - 1) * 12;
-          driftY = Math.floor((t * 0.7) % 3) * 2.5 - 4;
-          squash = Math.sin(t * 3.0) * 1.4;
-        } else if (p.motionStyle === "tick") {
-          driftX = Math.sin(t * 4.5) * 9.5;
-          driftY = -Math.abs(Math.cos(t * 4.5)) * 7;
-          squash = Math.sin(t * 6.0) * 2.8;
-        } else if (p.motionStyle === "analyze") {
-          driftX = Math.sin(t * 3.6) * 11;
-          driftY = -3 + Math.sin(t * 7.2) * 1.6;
-          squash = Math.cos(t * 4.8) * 1.8;
-        } else if (p.motionStyle === "tinker") {
-          driftX = Math.sin(t * 3.3) * 9;
-          driftY = Math.cos(t * 4.4) * 5 - 3;
-          squash = Math.sin(t * 5.2) * 3.0;
-          targetTilt = -4.5 + Math.sin(t * 2.8) * 3.0;
-        } else if (p.motionStyle === "sketch") {
-          driftX = Math.cos(t * 3.2) * 10;
-          driftY = Math.sin(t * 4.6) * 5 - 3;
-          squash = Math.sin(t * 4.5) * 2.6;
-          targetTilt = Math.sin(t * 2.4) * 4.2;
-        } else if (p.motionStyle === "dream") {
-          driftX = Math.sin(t * 2.0) * 8;
-          driftY = Math.sin(t * 4.0) * 3.5 - 4;
-          squash = Math.sin(t * 2.5) * 1.9;
-        } else {
-          targetTilt = Math.sin(t * 2.5) * 3.4;
         }
 
-        lCx = 120 - p.eyeSpacing + driftX;
-        rCx = 120 + p.eyeSpacing + driftX;
-        lCy = p.eyeY + driftY;
-        rCy = p.eyeY + driftY;
-        lRx = p.lRx - squash * 0.55;
-        lRy = p.lRy + squash * 0.75;
-        rRx = p.rRx + squash * 0.45;
-        rRy = p.rRy - squash * 0.55;
-        mCx = 120 + driftX * 0.4;
-        mCy = p.mouthY;
-        mRx = 14 + Math.sin(t * 3.4) * 3.2;
-        mRy = 7.4 + Math.cos(t * 3.4) * 1.6;
-        mSkewX = -2.1 + Math.sin(t * 3.8) * 1.8;
-      } else if (curState === "speaking") {
-        const bounce = Math.sin(t * 9.0) * 1.8;
-        lCy = p.eyeY - 1.5 + bounce * 0.6;
-        rCy = p.eyeY - 1.5 - bounce * 0.5;
-        lRx = p.lRx * 1.09;
-        lRy = Math.max(11, p.lRy * 0.78) + Math.sin(t * 6.5) * 1.8;
-        rRx = p.rRx * 1.09;
-        rRy = Math.max(11, p.rRy * 0.78) + Math.cos(t * 6.5) * 1.8;
+        const isBlinkL = nowMs >= leftBlinkStart && nowMs <= leftBlinkEnd;
+        const isBlinkR = nowMs >= rightBlinkStart && nowMs <= rightBlinkEnd;
 
-        const mouthKeyframes = [
-          { rx: 25, ry: 15.5, sx: 2.2, sy: 1.0 },
-          { rx: 15, ry: 18.0, sx: -1.6, sy: -0.9 },
-          { rx: 29, ry: 10.5, sx: 2.4, sy: 0.6 },
-          { rx: 19, ry: 16.5, sx: -1.3, sy: 1.2 },
-          { rx: 27, ry: 13.5, sx: 1.4, sy: -0.7 },
-          { rx: 14, ry: 12.0, sx: -0.8, sy: 0.5 },
-        ];
-        const kf = mouthKeyframes[speakFrameRef.current % mouthKeyframes.length];
-        mCx = 120 + Math.sin(t * 4.5) * 1.5;
-        mCy = p.mouthY + bounce * 0.8;
-        mRx = kf.rx;
-        mRy = kf.ry;
-        mSkewX = kf.sx;
-        mSkewY = kf.sy;
-        targetTilt = Math.sin(t * 4.2) * 2.8;
-      } else if (curState === "error") {
-        lRx = p.lRx * 1.15;
-        lRy = 11.5;
-        rRx = p.rRx * 1.1;
-        rRy = 14.5;
-        mRx = 24;
-        mRy = 6.2;
-        mCy = p.mouthY + 3;
-        mSkewX = -2.4;
-        targetTilt = -4;
-      }
+        if (nowMs >= nextGazeSwitchMs) {
+          const rangeX = curState === "idle" ? 11.5 : 5.5;
+          const rangeY = curState === "idle" ? 6.5 : 3.2;
+          gazeTargetX = (Math.random() * 2 - 1) * rangeX;
+          gazeTargetY = (Math.random() * 2 - 1) * rangeY;
+          nextGazeSwitchMs = nowMs + (1400 + Math.random() * 2100);
+        }
 
-      if (isBlinkL) {
-        lRy = 2.4;
-        lRx += 2.8;
-      }
-      if (isBlinkR) {
-        rRy = 2.4;
-        rRx += 2.6;
-      }
+        const gazeStep = 1 - Math.pow(1 - 0.085, dtScale);
+        curGazeX += (gazeTargetX - curGazeX) * gazeStep;
+        curGazeY += (gazeTargetY - curGazeY) * gazeStep;
 
-      const targetLeft = buildOrganicBlobCoords(
-        lCx,
-        lCy,
-        lRx,
-        lRy,
-        p.lSkewX,
-        p.lSkewY,
-        p.topCurve + organicRipple,
-        p.botCurve - organicRipple * 0.5,
-        p.sideCurve,
-      );
-      const targetRight = buildOrganicBlobCoords(
-        rCx,
-        rCy,
-        rRx,
-        rRy,
-        p.rSkewX,
-        p.rSkewY,
-        p.topCurve - organicRipple * 0.6,
-        p.botCurve + organicRipple,
-        p.sideCurve,
-      );
-      const targetMouth = buildOrganicBlobCoords(
-        mCx,
-        mCy,
-        mRx,
-        mRy,
-        mSkewX,
-        mSkewY,
-        0.61 + organicRipple * 0.5,
-        0.54,
-        0.53,
-      );
+        const breath = Math.sin(t * 2.15) * 1.45;
+        const breathAlt = Math.cos(t * 1.65) * 1.15;
+        const microMood = Math.sin(t * 0.72);
+        const organicRipple = Math.sin(t * 2.9) * 0.055;
 
-      const alpha = curState === "speaking" ? 0.34 : isBlinkL || isBlinkR ? 0.46 : 0.17;
-      curLeft = lerpCoords(curLeft, targetLeft, alpha);
-      curRight = lerpCoords(curRight, targetRight, alpha);
-      curMouth = lerpCoords(curMouth, targetMouth, alpha);
-      curTilt += (targetTilt - curTilt) * 0.12;
+        let lCx = 120 - p.eyeSpacing + curGazeX * 0.75;
+        let lCy = p.eyeY + curGazeY * 0.6;
+        let lRx = p.lRx + breath * 0.75 + microMood * 0.9;
+        let lRy = p.lRy - breath * 0.55 + (microMood > 0.35 ? 1.8 : 0);
 
-      if (leftEyeRef.current) leftEyeRef.current.setAttribute("d", coordsToPath(curLeft));
-      if (rightEyeRef.current) rightEyeRef.current.setAttribute("d", coordsToPath(curRight));
-      if (mouthRef.current) mouthRef.current.setAttribute("d", coordsToPath(curMouth));
-      if (headGroupRef.current) {
-        headGroupRef.current.setAttribute("transform", `rotate(${curTilt.toFixed(2)} 120 80)`);
-      }
+        let rCx = 120 + p.eyeSpacing + curGazeX * 0.75;
+        let rCy = p.eyeY + curGazeY * 0.6 - (microMood > 0.45 ? 1.6 : 0);
+        let rRx = p.rRx - breathAlt * 0.65;
+        let rRy = p.rRy + breathAlt * 0.75 - (microMood < -0.4 ? 1.5 : 0);
+
+        let mCx = 120 + curGazeX * 0.3;
+        let mCy = p.mouthY + curGazeY * 0.28 + Math.sin(t * 1.9) * 1.1;
+        let mRx = p.mouthRx + breath * 1.2 + Math.sin(t * 1.1) * 2.2;
+        let mRy = p.mouthRy + breathAlt * 0.8 + (microMood > 0.3 ? 1.4 : -0.6);
+        let mSkewX = 1.5 + Math.sin(t * 1.4) * 1.6;
+        let mSkewY = 0.7 + Math.cos(t * 1.2) * 1.1;
+        let targetTilt = curGazeX * 0.28 + Math.sin(t * 0.95) * 1.6;
+
+        if (curState === "listening") {
+          const pulse = Math.sin(t * 4.4) * 1.2;
+          lCx = 120 - p.eyeSpacing + curGazeX * 0.25;
+          rCx = 120 + p.eyeSpacing + curGazeX * 0.25;
+          lCy = p.eyeY + 5 + Math.sin(t * 2.6) * 1.5;
+          rCy = p.eyeY + 5 + Math.cos(t * 2.6) * 1.5;
+          lRx = p.lRx * 1.12 + pulse * 0.7;
+          lRy = p.lRy * 1.12 - pulse * 0.4;
+          rRx = p.rRx * 1.12 - pulse * 0.5;
+          rRy = p.rRy * 1.12 + pulse * 0.6;
+          mCx = 120;
+          mCy = p.mouthY + 1.5;
+          mRx = 13.5 + Math.sin(t * 5.2) * 1.9;
+          mRy = 10.5 + Math.cos(t * 5.2) * 1.5;
+          mSkewX = Math.sin(t * 3.1) * 1.4;
+          targetTilt = Math.sin(t * 2.2) * 2.4;
+        } else if (curState === "thinking") {
+          let driftX = Math.sin(t * 2.9) * 10.5;
+          let driftY = Math.cos(t * 2.1) * 4.5 - 5.5;
+          let squash = Math.sin(t * 4.2) * 2.4;
+
+          if (p.motionStyle === "scan") {
+            driftX = ((t * 1.4) % 2 - 1) * 12;
+            driftY = Math.floor((t * 0.7) % 3) * 2.5 - 4;
+            squash = Math.sin(t * 3.0) * 1.4;
+          } else if (p.motionStyle === "tick") {
+            driftX = Math.sin(t * 4.5) * 9.5;
+            driftY = -Math.abs(Math.cos(t * 4.5)) * 7;
+            squash = Math.sin(t * 6.0) * 2.8;
+          } else if (p.motionStyle === "analyze") {
+            driftX = Math.sin(t * 3.6) * 11;
+            driftY = -3 + Math.sin(t * 7.2) * 1.6;
+            squash = Math.cos(t * 4.8) * 1.8;
+          } else if (p.motionStyle === "tinker") {
+            driftX = Math.sin(t * 3.3) * 9;
+            driftY = Math.cos(t * 4.4) * 5 - 3;
+            squash = Math.sin(t * 5.2) * 3.0;
+            targetTilt = -4.5 + Math.sin(t * 2.8) * 3.0;
+          } else if (p.motionStyle === "sketch") {
+            driftX = Math.cos(t * 3.2) * 10;
+            driftY = Math.sin(t * 4.6) * 5 - 3;
+            squash = Math.sin(t * 4.5) * 2.6;
+            targetTilt = Math.sin(t * 2.4) * 4.2;
+          } else if (p.motionStyle === "dream") {
+            driftX = Math.sin(t * 2.0) * 8;
+            driftY = Math.sin(t * 4.0) * 3.5 - 4;
+            squash = Math.sin(t * 2.5) * 1.9;
+          } else {
+            targetTilt = Math.sin(t * 2.5) * 3.4;
+          }
+
+          lCx = 120 - p.eyeSpacing + driftX;
+          rCx = 120 + p.eyeSpacing + driftX;
+          lCy = p.eyeY + driftY;
+          rCy = p.eyeY + driftY;
+          lRx = p.lRx - squash * 0.55;
+          lRy = p.lRy + squash * 0.75;
+          rRx = p.rRx + squash * 0.45;
+          rRy = p.rRy - squash * 0.55;
+          mCx = 120 + driftX * 0.4;
+          mCy = p.mouthY;
+          mRx = 14 + Math.sin(t * 3.4) * 3.2;
+          mRy = 7.4 + Math.cos(t * 3.4) * 1.6;
+          mSkewX = -2.1 + Math.sin(t * 3.8) * 1.8;
+        } else if (curState === "speaking") {
+          const bounce = Math.sin(t * 9.0) * 1.8;
+          lCy = p.eyeY - 1.5 + bounce * 0.6;
+          rCy = p.eyeY - 1.5 - bounce * 0.5;
+          lRx = p.lRx * 1.09;
+          lRy = Math.max(11, p.lRy * 0.78) + Math.sin(t * 6.5) * 1.8;
+          rRx = p.rRx * 1.09;
+          rRy = Math.max(11, p.rRy * 0.78) + Math.cos(t * 6.5) * 1.8;
+
+          const speakIdx = Math.floor(nowMs / 125) % MOUTH_KEYFRAMES.length;
+          const kf = MOUTH_KEYFRAMES[speakIdx];
+          mCx = 120 + Math.sin(t * 4.5) * 1.5;
+          mCy = p.mouthY + bounce * 0.8;
+          mRx = kf.rx;
+          mRy = kf.ry;
+          mSkewX = kf.sx;
+          mSkewY = kf.sy;
+          targetTilt = Math.sin(t * 4.2) * 2.8;
+        } else if (curState === "error") {
+          lRx = p.lRx * 1.15;
+          lRy = 11.5;
+          rRx = p.rRx * 1.1;
+          rRy = 14.5;
+          mRx = 24;
+          mRy = 6.2;
+          mCy = p.mouthY + 3;
+          mSkewX = -2.4;
+          targetTilt = -4;
+        }
+
+        if (isBlinkL) {
+          lRy = 2.4;
+          lRx += 2.8;
+        }
+        if (isBlinkR) {
+          rRy = 2.4;
+          rRx += 2.6;
+        }
+
+        const targetLeft = buildOrganicBlobCoords(
+          lCx,
+          lCy,
+          lRx,
+          lRy,
+          p.lSkewX,
+          p.lSkewY,
+          p.topCurve + organicRipple,
+          p.botCurve - organicRipple * 0.5,
+          p.sideCurve,
+        );
+        const targetRight = buildOrganicBlobCoords(
+          rCx,
+          rCy,
+          rRx,
+          rRy,
+          p.rSkewX,
+          p.rSkewY,
+          p.topCurve - organicRipple * 0.6,
+          p.botCurve + organicRipple,
+          p.sideCurve,
+        );
+        const targetMouth = buildOrganicBlobCoords(
+          mCx,
+          mCy,
+          mRx,
+          mRy,
+          mSkewX,
+          mSkewY,
+          0.61 + organicRipple * 0.5,
+          0.54,
+          0.53,
+        );
+
+        const baseAlpha = curState === "speaking" ? 0.34 : isBlinkL || isBlinkR ? 0.46 : 0.17;
+        const frameAlpha = 1 - Math.pow(1 - baseAlpha, dtScale);
+        const tiltAlpha = 1 - Math.pow(1 - 0.12, dtScale);
+
+        lerpCoordsInPlace(curLeft, targetLeft, frameAlpha);
+        lerpCoordsInPlace(curRight, targetRight, frameAlpha);
+        lerpCoordsInPlace(curMouth, targetMouth, frameAlpha);
+        curTilt += (targetTilt - curTilt) * tiltAlpha;
+
+        if (leftEyeRef.current) leftEyeRef.current.setAttribute("d", coordsToPath(curLeft));
+        if (rightEyeRef.current) rightEyeRef.current.setAttribute("d", coordsToPath(curRight));
+        if (mouthRef.current) mouthRef.current.setAttribute("d", coordsToPath(curMouth));
+        if (headGroupRef.current) {
+          headGroupRef.current.setAttribute("transform", `rotate(${curTilt.toFixed(2)} 120 80)`);
+        }
+
+        rafId = window.requestAnimationFrame(tick);
+      };
 
       rafId = window.requestAnimationFrame(tick);
-    };
+      return () => window.cancelAnimationFrame(rafId);
+    }, [phaseOffset, paused, reducedMotion, role, state, profile]);
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [phaseOffset]);
+    const fillColor =
+      state === "error"
+        ? "#FDA4AF"
+        : state === "listening"
+          ? profile.listeningFill
+          : state === "speaking"
+            ? profile.speakingFill
+            : profile.fill;
 
-  const fillColor =
-    state === "error"
-      ? "#FDA4AF"
-      : state === "listening"
-        ? profile.listeningFill
-        : state === "speaking"
-          ? profile.speakingFill
-          : profile.fill;
+    const wrapperAnim = reducedMotion
+      ? ""
+      : state === "error"
+        ? "animate-ian-shake"
+        : state === "thinking" || state === "speaking"
+          ? "animate-ian-float-fast"
+          : "animate-ian-float";
 
-  const wrapperAnim =
-    state === "error"
-      ? "animate-ian-shake"
-      : state === "thinking" || state === "speaking"
-        ? "animate-ian-float-fast"
-        : "animate-ian-float";
+    return (
+      <div className={wrapperAnim}>
+        <svg viewBox="0 0 240 160" className={sizeClass} role="img" aria-label={`${profile.name} (${state})`}>
+          <g ref={headGroupRef}>
+            <path ref={leftEyeRef} fill={fillColor} className="transition-colors duration-200" />
+            <path ref={rightEyeRef} fill={fillColor} className="transition-colors duration-200" />
+            <path ref={mouthRef} fill={fillColor} className="transition-colors duration-200" />
+          </g>
+        </svg>
+      </div>
+    );
+  },
+);
 
-  return (
-    <div className={wrapperAnim}>
-      <svg viewBox="0 0 240 160" className={sizeClass} role="img" aria-label={`${profile.name} (${state})`}>
-        <g ref={headGroupRef}>
-          <path ref={leftEyeRef} fill={fillColor} className="transition-colors duration-300" />
-          <path ref={rightEyeRef} fill={fillColor} className="transition-colors duration-300" />
-          <path ref={mouthRef} fill={fillColor} className="transition-colors duration-300" />
-        </g>
-      </svg>
-    </div>
-  );
-};
-
-// Orbital perimeter positions (angles around the central stage)
 const ORBIT_COORDS: Array<{ x: number; y: number }> = [
   { x: -245, y: -118 },
   { x: 245, y: -118 },
@@ -658,12 +691,35 @@ export const IanFace: React.FC<IanFaceProps> = ({
   steps = [],
   errorMessage,
   voiceLevel = 0,
+  auraRef,
   callActive = false,
+  paused = false,
   onInspectAgent,
   onRetry,
   onInterruptVoice,
 }) => {
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true,
+  );
+  const [docHidden, setDocHidden] = useState(() =>
+    typeof document !== "undefined" ? document.hidden : false,
+  );
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    const onVis = () => setDocHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   useEffect(() => {
     if (state !== "thinking") {
@@ -685,57 +741,74 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
   const activeHalo =
     state === "error"
-      ? "radial-gradient(circle, rgba(251,113,133,0.34) 0%, rgba(244,63,94,0.12) 48%, rgba(6,8,13,0) 74%)"
-      : primaryProfile.haloGradient;
+      ? "radial-gradient(circle, rgba(251,113,133,0.34) 0%, rgba(244,63,94,0.12) 48%, var(--halo-edge) 74%)"
+      : `radial-gradient(circle, ${primaryProfile.color}47 0%, ${primaryProfile.color}1e 48%, var(--halo-edge) 74%)`;
 
-  const scaleVoice = state === "listening" && callActive ? 1 + Math.min(0.14, voiceLevel * 0.25) : 1;
+  const scaleVoice = state === "listening" && callActive && voiceLevel > 0 ? 1 + Math.min(0.14, voiceLevel * 0.25) : 1;
+  const stagePaused = paused || docHidden;
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none w-full max-w-5xl">
       {/* Main stage: Center active orb(s) + Orbital mini-agents */}
-      <div className="relative flex items-center justify-center min-h-[290px] sm:min-h-[340px] w-full">
+      <div className="relative flex items-center justify-center min-h-[270px] sm:min-h-[340px] w-full">
         {/* Ambient breathing aura behind active center */}
         <div
-          className="animate-aura-breathe pointer-events-none absolute w-[360px] h-[360px] sm:w-[460px] sm:h-[460px] rounded-full transition-all duration-700"
-          style={{ background: activeHalo, transform: `scale(${scaleVoice})` }}
+          ref={auraRef}
+          className={`${
+            callActive && state === "listening" ? "" : "animate-aura-breathe"
+          } pointer-events-none absolute w-[340px] h-[340px] sm:w-[460px] sm:h-[460px] rounded-full transition-opacity duration-300`}
+          style={{
+            background: activeHalo,
+            transform: callActive && state === "listening" ? `scale(${scaleVoice})` : undefined,
+          }}
         />
 
-        {/* Orbital mini-avatars floating around the active center */}
-        <div className="hidden md:block pointer-events-none absolute inset-0">
-          {orbitRoles.map((role, idx) => {
-            const prof = ROLE_PROFILES[role];
-            const pos = ORBIT_COORDS[idx % ORBIT_COORDS.length];
-            return (
-              <button
-                key={role}
-                type="button"
-                onClick={() => onInspectAgent(role)}
-                style={{
-                  left: `calc(50% + ${pos.x}px)`,
-                  top: `calc(50% + ${pos.y}px)`,
-                  transform: "translate(-50%, -50%)",
-                }}
-                className="pointer-events-auto group absolute flex flex-col items-center gap-1 focus:outline-none"
-                title={`Inspeccionar a ${prof.name} - ${prof.profession}`}
-              >
-                <div
-                  className="animate-orbit-bob w-[78px] h-[78px] rounded-full flex items-center justify-center transition-all duration-300 group-hover:scale-110"
+        {/* Orbital mini-avatars only mounted on desktop so mobile skips 6 hidden rAF loops */}
+        {isDesktop && (
+          <div className="pointer-events-none absolute inset-0">
+            {orbitRoles.map((role, idx) => {
+              const prof = ROLE_PROFILES[role];
+              const pos = ORBIT_COORDS[idx % ORBIT_COORDS.length];
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => onInspectAgent(role)}
                   style={{
-                    animationDelay: `${idx * 0.45}s`,
-                    border: `1.5px solid ${prof.ringStyle}`,
-                    boxShadow: `0 0 22px ${prof.color}28, inset 0 0 18px ${prof.color}18`,
-                    background: `radial-gradient(circle, ${prof.color}14 0%, rgba(6,8,13,0.45) 75%)`,
+                    left: `calc(50% + ${pos.x}px)`,
+                    top: `calc(50% + ${pos.y}px)`,
+                    transform: "translate(-50%, -50%)",
                   }}
+                  aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
+                  title={`Inspeccionar a ${prof.name} — ${prof.profession}`}
+                  className="pointer-events-auto group absolute flex flex-col items-center gap-1 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
                 >
-                  <OrganicFaceSvg role={role} state="idle" sizeClass="w-16 h-11" phaseOffset={idx * 1.1} />
-                </div>
-                <div className="opacity-75 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                  <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                  <div
+                    className="animate-orbit-bob orb-hover-scale orb-hover-scale-sm w-[78px] h-[78px] rounded-full flex items-center justify-center"
+                    style={{
+                      animationDelay: `${idx * 0.45}s`,
+                      border: `1.5px solid ${prof.ringStyle}`,
+                      boxShadow: `0 4px 20px ${prof.color}28, inset 0 0 18px ${prof.color}18`,
+                      background: `radial-gradient(circle, ${prof.color}1f 0%, var(--orb-bg) 74%)`,
+                    }}
+                  >
+                    <OrganicFaceSvg
+                      role={role}
+                      state="idle"
+                      sizeClass="w-16 h-11"
+                      phaseOffset={idx * 1.1}
+                      paused={stagePaused}
+                      reducedMotion={reducedMotion}
+                    />
+                  </div>
+                  <div className="opacity-80 group-hover:opacity-100 transition-opacity duration-150 whitespace-nowrap">
+                    <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Center active agent(s) — single OR multiple simultaneously in large */}
         <div className="relative z-10 flex flex-wrap items-center justify-center gap-6 sm:gap-10">
@@ -760,29 +833,38 @@ export const IanFace: React.FC<IanFaceProps> = ({
                 key={role}
                 type="button"
                 onClick={() => onInspectAgent(role)}
-                className="animate-specialist-enter group flex flex-col items-center gap-3 focus:outline-none cursor-pointer"
+                aria-label={`Ver ficha técnica, tokens y modelo de ${prof.name}`}
                 title={`Ver ficha técnica, tokens y modelo de ${prof.name}`}
+                className="animate-specialist-enter group flex flex-col items-center gap-3 rounded-3xl p-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
               >
                 <div
-                  className={`${ringDim} rounded-full flex items-center justify-center relative transition-all duration-500 group-hover:scale-[1.03]`}
+                  className={`${ringDim} orb-hover-scale orb-hover-scale-lg rounded-full flex items-center justify-center relative`}
                   style={{
                     border: `2px solid ${ringBorder}`,
                     boxShadow:
                       state === "listening" && callActive
-                        ? `0 0 ${32 + voiceLevel * 48}px ${prof.color}55, inset 0 0 32px ${prof.color}25`
-                        : `0 0 38px ${prof.color}36, inset 0 0 28px ${prof.color}1a`,
-                    background: `radial-gradient(circle, ${prof.color}18 0%, rgba(6,8,13,0.42) 72%)`,
+                        ? `0 8px ${32 + voiceLevel * 40}px ${prof.color}55, inset 0 0 30px ${prof.color}25`
+                        : `0 10px 36px ${prof.color}36, inset 0 0 28px ${prof.color}1a`,
+                    background: `radial-gradient(circle, ${prof.color}22 0%, var(--orb-bg) 74%)`,
                   }}
                 >
                   {/* Subtle concentric outer halo ring */}
                   <span
-                    className="pointer-events-none absolute -inset-2.5 rounded-full border transition-opacity duration-500"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-2.5 rounded-full border transition-opacity duration-300"
                     style={{
-                      borderColor: `${prof.color}33`,
+                      borderColor: `${prof.color}38`,
                       opacity: state === "idle" ? 0.45 : 0.9,
                     }}
                   />
-                  <OrganicFaceSvg role={role} state={state} sizeClass={svgDim} phaseOffset={idx * 0.7} />
+                  <OrganicFaceSvg
+                    role={role}
+                    state={state}
+                    sizeClass={svgDim}
+                    phaseOffset={idx * 0.7}
+                    paused={stagePaused}
+                    reducedMotion={reducedMotion}
+                  />
                 </div>
 
                 <div className="px-3 py-1 rounded-full glass-pill">
@@ -803,10 +885,10 @@ export const IanFace: React.FC<IanFaceProps> = ({
               key={role}
               type="button"
               onClick={() => onInspectAgent(role)}
-              className="glass-pill px-2.5 py-1 rounded-full flex items-center gap-1.5 text-[11px]"
-              style={{ borderColor: `${prof.color}40` }}
+              className="pressable glass-pill px-2.5 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
+              style={{ borderColor: `${prof.color}45` }}
             >
-              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: prof.color }} />
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: prof.color }} />
               <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
             </button>
           );
@@ -814,15 +896,16 @@ export const IanFace: React.FC<IanFaceProps> = ({
       </div>
 
       {/* Live state feedback / progress steps / persistent error */}
-      <div className="min-h-[44px] mt-3 flex flex-col items-center justify-center gap-2 px-4">
+      <div aria-live="polite" className="min-h-[44px] mt-3 flex flex-col items-center justify-center gap-2 px-4">
         {state === "thinking" && (
           <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-2.5 border-cyan-400/30">
             <span
+              aria-hidden="true"
               className="w-2 h-2 rounded-full animate-ping"
               style={{ backgroundColor: primaryProfile.color }}
             />
             <span>
-              {activeToolLabel || `${primaryProfile.name} (${primaryProfile.profession}) procesando...`}
+              {activeToolLabel || `${primaryProfile.name} (${primaryProfile.profession}) procesando…`}
             </span>
             <span className="font-mono-tabular text-[11px] text-slate-400">{elapsedSec}s</span>
           </div>
@@ -830,20 +913,20 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
         {state === "listening" && (
           <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-cyan-200 flex items-center gap-2.5 border-cyan-400/40">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-            <span>{callActive ? "Llamada activa — hablando..." : "Escuchando entrada..."}</span>
+            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            <span>{callActive ? "Llamada activa — hablando…" : "Escuchando entrada…"}</span>
           </div>
         )}
 
         {state === "speaking" && (
           <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-emerald-200 flex items-center gap-3 border-emerald-400/35">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>{primaryProfile.name} hablando</span>
             {onInterruptVoice && (
               <button
                 type="button"
                 onClick={onInterruptVoice}
-                className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] hover:bg-rose-500/30 transition"
+                className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
               >
                 Cortar voz
               </button>
@@ -853,15 +936,15 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
         {state === "error" && (
           <div className="glass-pill px-4 py-2 rounded-2xl text-xs text-rose-200 flex items-center gap-3 border-rose-500/50 bg-rose-500/10">
-            <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
             <span className="max-w-md truncate">{errorMessage || "Error procesando la petición."}</span>
             {onRetry && (
               <button
                 type="button"
                 onClick={onRetry}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[11px] shrink-0 transition"
+                className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 Reintentar
               </button>
             )}

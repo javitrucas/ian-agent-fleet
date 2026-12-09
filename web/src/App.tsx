@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -10,19 +10,13 @@ import {
   Phone,
   PhoneOff,
   Send,
-  Trash2,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { AgentInspectorModal } from "./components/AgentInspectorModal";
 import { AgentTitle } from "./components/AgentTitle";
-import { BackendDrawer } from "./components/BackendDrawer";
-import { CalendarDrawer, type CalendarViewMode } from "./components/CalendarDrawer";
-import { FinancesDrawer } from "./components/FinancesDrawer";
+import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { IanFace, ROLE_PROFILES, type ProcessStep } from "./components/IanFace";
-import { NotesDrawer } from "./components/NotesDrawer";
-import { SettingsDrawer } from "./components/SettingsDrawer";
-import { VisualArtifactModal } from "./components/VisualArtifactModal";
+import { ConfirmClearButton, usePresence } from "./components/uiMotion";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -40,7 +34,37 @@ import type {
   VisualArtifactItem,
 } from "./types";
 
+const AgentInspectorModal = lazy(() =>
+  import("./components/AgentInspectorModal").then((m) => ({ default: m.AgentInspectorModal })),
+);
+const BackendDrawer = lazy(() =>
+  import("./components/BackendDrawer").then((m) => ({ default: m.BackendDrawer })),
+);
+const CalendarDrawer = lazy(() =>
+  import("./components/CalendarDrawer").then((m) => ({ default: m.CalendarDrawer })),
+);
+const FinancesDrawer = lazy(() =>
+  import("./components/FinancesDrawer").then((m) => ({ default: m.FinancesDrawer })),
+);
+const NotesDrawer = lazy(() =>
+  import("./components/NotesDrawer").then((m) => ({ default: m.NotesDrawer })),
+);
+const SettingsDrawer = lazy(() =>
+  import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
+);
+const VisualArtifactModal = lazy(() =>
+  import("./components/VisualArtifactModal").then((m) => ({ default: m.VisualArtifactModal })),
+);
+
 const WEB_SESSION_ID = "web:local";
+
+const DRAWER_MENU_ITEMS = [
+  { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
+  { id: "notes", label: "Notas", dot: "bg-amber-400" },
+  { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
+  { id: "backend", label: "Backend & Gestión", dot: "bg-violet-400" },
+  { id: "settings", label: "Configuración", dot: "bg-cyan-400" },
+] as const;
 
 function toIsoStartEnd(view: CalendarViewMode, anchor: Date): { start: string; end: string } {
   const y = anchor.getFullYear();
@@ -70,6 +94,92 @@ function toIsoStartEnd(view: CalendarViewMode, anchor: Date): { start: string; e
   const e = new Date(y, m + 1, 7, 23, 59, 59);
   return { start: s.toISOString(), end: e.toISOString() };
 }
+
+interface ChatMessageBubbleProps {
+  message: ChatMessageRecord;
+  showContextBoundary: boolean;
+  maxHistoryContext: number;
+  onPlayVoice: (text: string, audioB64: string, audioMime: string, agentsUsed: string[]) => void;
+  onOpenVisual: (artifact: VisualArtifactItem) => void;
+}
+
+const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
+  ({ message: m, showContextBoundary, maxHistoryContext, onPlayVoice, onOpenVisual }) => {
+    const prof = m.agent_id
+      ? ROLE_PROFILES[m.agent_id as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator
+      : ROLE_PROFILES.orchestrator;
+
+    return (
+      <div className="chat-message-item space-y-2">
+        {showContextBoundary && (
+          <div className="flex items-center gap-2 py-1 text-[10px] text-cyan-300 uppercase tracking-wider">
+            <span className="flex-1 h-px bg-cyan-400/20" />
+            <span>Contexto activo del agente (últimos {maxHistoryContext})</span>
+            <span className="flex-1 h-px bg-cyan-400/20" />
+          </div>
+        )}
+
+        <div className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+          <div
+            className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm ${
+              m.role === "user"
+                ? "bg-cyan-500/15 border border-cyan-400/25 text-slate-100"
+                : "bg-white/[0.04] border border-white/10 text-slate-100"
+            } ${m.in_active_context ? "" : "opacity-60"}`}
+          >
+            <div className="flex items-center justify-between gap-3 mb-1">
+              {m.role === "user" ? (
+                <span className="text-[10px] text-cyan-300 font-medium">
+                  Tú {m.is_voice ? "· Voz" : ""}
+                </span>
+              ) : (
+                <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+              )}
+
+              {m.audio_b64 && m.audio_mime && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onPlayVoice(m.content, m.audio_b64!, m.audio_mime!, m.agents_used || [prof.id])
+                  }
+                  aria-label="Reproducir respuesta de voz"
+                  className="pressable text-[10px] text-slate-400 hover:text-cyan-300 flex items-center gap-1 rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                  title="Reproducir voz"
+                >
+                  <Volume2 className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {m.role === "user" ? (
+              <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+            ) : (
+              <div className="chat-markdown leading-relaxed">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+              </div>
+            )}
+
+            {m.visual_artifacts && m.visual_artifacts.length > 0 && (
+              <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-2">
+                {m.visual_artifacts.map((art) => (
+                  <button
+                    key={art.artifact_id}
+                    type="button"
+                    onClick={() => onOpenVisual(art)}
+                    className="pressable inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-100 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Ver gráfica: {art.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
 
 export function App() {
   const [avatarState, setAvatarState] = useState<AvatarState>("idle");
@@ -115,21 +225,40 @@ export function App() {
   const [backendData, setBackendData] = useState<BackendOverviewResponse | null>(null);
   const [backendLoading, setBackendLoading] = useState(false);
 
-  // Live Call Mode (VAD continuous hands-free conversation)
+  // Live Call Mode (VAD continuous hands-free conversation; voice level updated via DOM refs)
   const [callActive, setCallActive] = useState(false);
-  const [voiceLevel, setVoiceLevel] = useState(0);
   const [callSpeakingDetected, setCallSpeakingDetected] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const speakingTimeoutRef = useRef<number | null>(null);
+  const auraRef = useRef<HTMLDivElement | null>(null);
+  const voiceMeterBarRef = useRef<HTMLDivElement | null>(null);
 
-  // Call refs
+  // Stable refs for callbacks & abort controllers
   const callActiveRef = useRef(false);
   callActiveRef.current = callActive;
   const avatarStateRef = useRef(avatarState);
   avatarStateRef.current = avatarState;
+  const openDrawerRef = useRef(openDrawer);
+  openDrawerRef.current = openDrawer;
+  const calendarViewRef = useRef(calendarView);
+  calendarViewRef.current = calendarView;
+  const calendarAnchorRef = useRef(calendarAnchor);
+  calendarAnchorRef.current = calendarAnchor;
+  const activeFolderRef = useRef(activeFolder);
+  activeFolderRef.current = activeFolder;
+  const selectedMonthRef = useRef(selectedMonth);
+  selectedMonthRef.current = selectedMonth;
+  const selectedNoteRef = useRef(selectedNote);
+  selectedNoteRef.current = selectedNote;
+
+  const calendarAbortRef = useRef<AbortController | null>(null);
+  const notesAbortRef = useRef<AbortController | null>(null);
+  const financesAbortRef = useRef<AbortController | null>(null);
+
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -140,13 +269,21 @@ export function App() {
   const lastVoiceAtRef = useRef<number>(0);
   const callBusySendingRef = useRef(false);
 
-  // Apply theme CSS attribute
+  // Presence states for animated dropdown, backdrop, and chat panel
+  const menuPresence = usePresence(menuOpen, 160);
+  const backdropPresence = usePresence(openDrawer !== null, 220);
+  const chatPresence = usePresence(chatExpanded && messages.length > 0, 190);
+
+  // Apply theme CSS attribute and browser theme-color
   useEffect(() => {
     const theme = runtimeSettings?.theme || "dark";
     document.documentElement.setAttribute("data-theme", theme);
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) {
+      meta.content = theme === "light" ? "#f1f5f9" : "#06080d";
+    }
   }, [runtimeSettings?.theme]);
 
-  // Initial load: settings + persisted conversation history
   const fetchChatHistory = useCallback(async () => {
     try {
       const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(WEB_SESSION_ID)}&limit=80`);
@@ -202,7 +339,7 @@ export function App() {
     }
   }, []);
 
-  // Close drawer / dropdown / modals on Escape
+  // Global Escape (for voice / dropdown) + outside click for dropdown
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -210,10 +347,10 @@ export function App() {
           stopAudioPlayback(true);
           return;
         }
-        setMenuOpen(false);
-        setOpenDrawer(null);
-        setInspectorOpen(false);
-        setActiveVisual(null);
+        if (menuOpen) {
+          setMenuOpen(false);
+          menuTriggerRef.current?.focus();
+        }
       }
     };
     const onPointerDown = (e: MouseEvent) => {
@@ -227,7 +364,17 @@ export function App() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("mousedown", onPointerDown);
     };
-  }, [stopAudioPlayback]);
+  }, [menuOpen, stopAudioPlayback]);
+
+  // Focus first item when dropdown opens
+  useEffect(() => {
+    if (!menuOpen) return;
+    const raf = window.requestAnimationFrame(() => {
+      const first = menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+      first?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [menuOpen]);
 
   const playReplyVoice = useCallback(
     (
@@ -260,13 +407,11 @@ export function App() {
         return;
       }
 
-      // Text-only reply (or voice disabled): brief expressive settle unless text-only keeps idle cleanly
       if (runtimeSettings?.voice_reply_policy === "always") {
         setAvatarState("speaking");
         const durationMs = Math.min(4500, Math.max(1200, replyText.length * 22));
         speakingTimeoutRef.current = window.setTimeout(finish, durationMs);
       } else {
-        // Keep specialist visible momentarily then settle
         setAvatarState("speaking");
         speakingTimeoutRef.current = window.setTimeout(finish, 1800);
       }
@@ -274,68 +419,83 @@ export function App() {
     [runtimeSettings?.voice_reply_policy, stopAudioPlayback],
   );
 
-  // Drawer data fetchers
-  const fetchCalendar = useCallback(
-    async (view = calendarView, anchor = calendarAnchor) => {
-      setCalendarLoading(true);
-      try {
-        const { start, end } = toIsoStartEnd(view, anchor);
-        const res = await fetch(
-          `/api/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(
-            end,
-          )}&max_results=250&session_id=${encodeURIComponent(WEB_SESSION_ID)}`,
-        );
-        if (res.ok) setCalendarData(await res.json());
-      } finally {
-        setCalendarLoading(false);
+  // Drawer data fetchers with abort guards
+  const fetchCalendar = useCallback(async (view = calendarViewRef.current, anchor = calendarAnchorRef.current) => {
+    calendarAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    calendarAbortRef.current = ctrl;
+    setCalendarLoading(true);
+    try {
+      const { start, end } = toIsoStartEnd(view, anchor);
+      const res = await fetch(
+        `/api/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(
+          end,
+        )}&max_results=250&session_id=${encodeURIComponent(WEB_SESSION_ID)}`,
+        { signal: ctrl.signal },
+      );
+      if (res.ok) setCalendarData(await res.json());
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        // leave prior data intact
       }
-    },
-    [calendarView, calendarAnchor],
-  );
+    } finally {
+      if (calendarAbortRef.current === ctrl) setCalendarLoading(false);
+    }
+  }, []);
 
-  const fetchNotes = useCallback(
-    async (folder = activeFolder) => {
-      setNotesLoading(true);
-      try {
-        const res = await fetch(`/api/notes?folder=${encodeURIComponent(folder)}`);
-        if (res.ok) {
-          const list: NotesListResponse = await res.json();
-          setNotesList(list);
-          if (list.notes.length > 0 && !selectedNote) {
-            const detailRes = await fetch(`/api/notes/content?path=${encodeURIComponent(list.notes[0].path)}`);
-            if (detailRes.ok) setSelectedNote(await detailRes.json());
-          }
+  const fetchNotes = useCallback(async (folder = activeFolderRef.current) => {
+    notesAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    notesAbortRef.current = ctrl;
+    setNotesLoading(true);
+    try {
+      const res = await fetch(`/api/notes?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal });
+      if (res.ok) {
+        const list: NotesListResponse = await res.json();
+        setNotesList(list);
+        if (list.notes.length > 0 && !selectedNoteRef.current) {
+          const detailRes = await fetch(`/api/notes/content?path=${encodeURIComponent(list.notes[0].path)}`, {
+            signal: ctrl.signal,
+          });
+          if (detailRes.ok) setSelectedNote(await detailRes.json());
         }
-      } finally {
-        setNotesLoading(false);
       }
-    },
-    [activeFolder, selectedNote],
-  );
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        // ignore
+      }
+    } finally {
+      if (notesAbortRef.current === ctrl) setNotesLoading(false);
+    }
+  }, []);
 
   const selectNote = useCallback(async (path: string) => {
     const res = await fetch(`/api/notes/content?path=${encodeURIComponent(path)}`);
     if (res.ok) setSelectedNote(await res.json());
   }, []);
 
-  const fetchFinances = useCallback(
-    async (month = selectedMonth) => {
-      setFinancesLoading(true);
-      try {
-        const res = await fetch(`/api/finances?month=${encodeURIComponent(month)}`);
-        if (res.ok) {
-          const payload: FinancesDashboardResponse = await res.json();
-          setFinancesData(payload);
-          if (!selectedMonth && payload.selected_month) {
-            setSelectedMonth(payload.selected_month);
-          }
+  const fetchFinances = useCallback(async (month = selectedMonthRef.current) => {
+    financesAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    financesAbortRef.current = ctrl;
+    setFinancesLoading(true);
+    try {
+      const res = await fetch(`/api/finances?month=${encodeURIComponent(month)}`, { signal: ctrl.signal });
+      if (res.ok) {
+        const payload: FinancesDashboardResponse = await res.json();
+        setFinancesData(payload);
+        if (!selectedMonthRef.current && payload.selected_month) {
+          setSelectedMonth(payload.selected_month);
         }
-      } finally {
-        setFinancesLoading(false);
       }
-    },
-    [selectedMonth],
-  );
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        // ignore
+      }
+    } finally {
+      if (financesAbortRef.current === ctrl) setFinancesLoading(false);
+    }
+  }, []);
 
   const fetchBackend = useCallback(async () => {
     setBackendLoading(true);
@@ -387,17 +547,17 @@ export function App() {
     }
   };
 
-  const handleClearHistory = async () => {
+  const handleClearHistory = useCallback(async () => {
     await fetch(`/api/chat/history?session_id=${encodeURIComponent(WEB_SESSION_ID)}`, { method: "DELETE" });
     setMessages([]);
     setPendingConfs([]);
-    if (openDrawer === "backend") fetchBackend();
-  };
+    if (openDrawerRef.current === "backend") fetchBackend();
+  }, [fetchBackend]);
 
   const handleResolveConfirmation = async (id: number, approve: boolean, allowOverlap = false) => {
     setAvatarState("thinking");
     setActiveAgents(["calendar"]);
-    setActiveToolLabel("Claudia procesando confirmación...");
+    setActiveToolLabel("Claudia procesando confirmación…");
     try {
       const res = await fetch(`/api/confirmations/${id}`, {
         method: "POST",
@@ -408,12 +568,20 @@ export function App() {
       setPendingConfs(data.pending_confirmations || []);
       await fetchChatHistory();
       playReplyVoice(data.reply, null, null, ["calendar"]);
-      if (openDrawer === "calendar") fetchCalendar(calendarView, calendarAnchor);
+      if (openDrawerRef.current === "calendar") fetchCalendar();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Error resolviendo confirmación");
       setAvatarState("error");
     }
   };
+
+  const refreshOpenDrawer = useCallback(() => {
+    const d = openDrawerRef.current;
+    if (d === "calendar") fetchCalendar();
+    if (d === "notes") fetchNotes();
+    if (d === "finances") fetchFinances();
+    if (d === "backend") fetchBackend();
+  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotes]);
 
   const sendTextMessage = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
@@ -425,12 +593,11 @@ export function App() {
     setLastFailedText(null);
     setPendingConfs([]);
     setProcessSteps([{ id: "init", label: "Ian analizando petición", status: "active" }]);
-    setActiveToolLabel("Ian analizando petición...");
+    setActiveToolLabel("Ian analizando petición…");
     setAvatarState("thinking");
     setActiveAgents(["orchestrator"]);
     setChatExpanded(true);
 
-    // Optimistic user message
     const tempUserId = `tmp-u-${Date.now()}`;
     setMessages((prev) => [
       ...prev,
@@ -452,7 +619,7 @@ export function App() {
         body: JSON.stringify({
           message: text,
           session_id: WEB_SESSION_ID,
-          speak: null, // Backend applies runtime voice_reply_policy ("match_input" -> text only)
+          speak: null,
         }),
       });
       if (!response.ok || !response.body) throw new Error("No se pudo conectar con el servidor de Ian.");
@@ -499,7 +666,7 @@ export function App() {
               { id: `tool-${Date.now()}`, label: toolText, agent: payload.agent, status: "active" },
             ]);
           } else if (payload.type === "tts_start") {
-            setActiveToolLabel("Sintetizando respuesta de voz...");
+            setActiveToolLabel("Sintetizando respuesta de voz…");
           } else if (payload.type === "reply") {
             setActiveToolLabel(null);
             setProcessSteps([]);
@@ -532,11 +699,7 @@ export function App() {
             }
 
             playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
-
-            if (openDrawer === "calendar") fetchCalendar(calendarView, calendarAnchor);
-            if (openDrawer === "notes") fetchNotes(activeFolder);
-            if (openDrawer === "finances") fetchFinances(selectedMonth);
-            if (openDrawer === "backend") fetchBackend();
+            refreshOpenDrawer();
           } else if (payload.type === "error") {
             throw new Error(payload.message || "Error interno procesando la petición.");
           }
@@ -561,7 +724,7 @@ export function App() {
       }
       callBusySendingRef.current = true;
       setErrorMsg(null);
-      setActiveToolLabel("Transcribiendo audio y consultando a Ian...");
+      setActiveToolLabel("Transcribiendo audio y consultando a Ian…");
       setAvatarState("thinking");
       setActiveAgents(["orchestrator"]);
       setChatExpanded(true);
@@ -612,11 +775,7 @@ export function App() {
 
         if (artifacts.length > 0) setActiveVisual(artifacts[0]);
         playReplyVoice(data.reply, data.audio_b64, data.audio_mime, usedAgents);
-
-        if (openDrawer === "calendar") fetchCalendar(calendarView, calendarAnchor);
-        if (openDrawer === "notes") fetchNotes(activeFolder);
-        if (openDrawer === "finances") fetchFinances(selectedMonth);
-        if (openDrawer === "backend") fetchBackend();
+        refreshOpenDrawer();
       } catch (err) {
         setActiveToolLabel(null);
         setActiveAgents([]);
@@ -626,27 +785,16 @@ export function App() {
         callBusySendingRef.current = false;
       }
     },
-    [
-      activeFolder,
-      calendarAnchor,
-      calendarView,
-      fetchBackend,
-      fetchCalendar,
-      fetchFinances,
-      fetchNotes,
-      openDrawer,
-      playReplyVoice,
-      selectedMonth,
-    ],
+    [playReplyVoice, refreshOpenDrawer],
   );
 
-  // Stop Call Mode cleanly
   const hangUpCall = useCallback(() => {
     setCallActive(false);
     setCallSpeakingDetected(false);
-    setVoiceLevel(0);
     speechStartedAtRef.current = null;
     if (vadRafRef.current) window.cancelAnimationFrame(vadRafRef.current);
+    if (auraRef.current) auraRef.current.style.transform = "";
+    if (voiceMeterBarRef.current) voiceMeterBarRef.current.style.transform = "scaleX(0.08)";
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.onstop = null;
       recorderRef.current.stop();
@@ -665,7 +813,6 @@ export function App() {
     setActiveAgents([]);
   }, [stopAudioPlayback]);
 
-  // Start continuous Live Call Mode with VAD auto-turn-taking
   const startLiveCall = async () => {
     if (callActive) {
       hangUpCall();
@@ -720,10 +867,17 @@ export function App() {
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / dataArray.length);
-        setVoiceLevel(Math.min(1, rms * 6));
+        const level = Math.min(1, rms * 6);
+
+        // Update meter & aura directly via DOM refs to avoid 60fps React re-renders
+        if (voiceMeterBarRef.current) {
+          voiceMeterBarRef.current.style.transform = `scaleX(${Math.max(0.08, level).toFixed(3)})`;
+        }
+        if (auraRef.current && avatarStateRef.current === "listening") {
+          auraRef.current.style.transform = `scale(${(1 + Math.min(0.14, level * 0.25)).toFixed(3)})`;
+        }
 
         const now = performance.now();
-        // Only capture user speech while we aren't actively thinking/speaking/sending
         const canListen =
           !callBusySendingRef.current &&
           avatarStateRef.current !== "thinking" &&
@@ -765,7 +919,6 @@ export function App() {
     }
   };
 
-  // Manual flush of current call recording if user clicks "Enviar turno"
   const flushCallSegmentNow = () => {
     speechStartedAtRef.current = null;
     setCallSpeakingDetected(false);
@@ -777,55 +930,88 @@ export function App() {
   useEffect(() => {
     return () => {
       hangUpCall();
+      calendarAbortRef.current?.abort();
+      notesAbortRef.current?.abort();
+      financesAbortRef.current?.abort();
     };
   }, [hangUpCall]);
 
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') || []);
+    if (items.length === 0) return;
+    const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(currentIdx + 1) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(currentIdx - 1 + items.length) % items.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setMenuOpen(false);
+      menuTriggerRef.current?.focus();
+    }
+  };
+
+  const handlePlayMessageVoice = useCallback(
+    (text: string, audioB64: string, audioMime: string, agentsUsed: string[]) => {
+      playReplyVoice(text, audioB64, audioMime, agentsUsed);
+    },
+    [playReplyVoice],
+  );
+
   const voicePolicy = runtimeSettings?.voice_reply_policy || "match_input";
+  const stageCovered = openDrawer !== null || inspectorOpen || Boolean(activeVisual);
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden flex flex-col justify-between">
+    <div className="relative h-dvh w-screen overflow-hidden flex flex-col justify-between">
       {/* Top bar: subtle identity + icon-only futuristic dropdown */}
-      <header className="relative z-20 flex items-center justify-between px-6 py-4">
+      <header className="relative z-20 flex items-center justify-between px-6 py-4 pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2.5 text-xs tracking-[0.22em] uppercase text-slate-400">
-          <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
-          <span>Ian</span>
-          <span className="hidden sm:inline text-[10px] tracking-normal normal-case text-slate-500">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
+          <span translate="no">Ian</span>
+          <span className="hidden sm:inline text-[10px] tracking-normal normal-case text-slate-400">
             · {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
           </span>
         </div>
 
-        {/* Sleek icon-only dropdown menu (never writes "Panel") */}
+        {/* Sleek icon-only dropdown menu */}
         <div className="relative" ref={menuRef}>
           <button
+            ref={menuTriggerRef}
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             aria-label="Abrir menú de vistas"
-            className={`glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 transition ${
+            className={`pressable glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
               menuOpen || openDrawer
                 ? "border-cyan-400/50 text-cyan-200 bg-white/10"
                 : "text-slate-300 hover:text-white hover:border-white/25"
             }`}
           >
-            <LayoutGrid className="w-4 h-4" />
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${menuOpen ? "rotate-180" : ""}`} />
+            <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+            <ChevronDown
+              aria-hidden="true"
+              className={`w-3.5 h-3.5 transition-transform duration-150 ${menuOpen ? "rotate-180" : ""}`}
+            />
           </button>
 
-          {menuOpen && (
+          {menuPresence.mounted && (
             <div
               role="menu"
-              className="absolute right-0 mt-2 w-52 glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
+              data-state={menuPresence.state}
+              onKeyDown={handleMenuKeyDown}
+              className="dropdown-panel absolute right-0 mt-2 w-52 glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
             >
-              {(
-                [
-                  { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
-                  { id: "notes", label: "Notas", dot: "bg-amber-400" },
-                  { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
-                  { id: "backend", label: "Backend & Gestión", dot: "bg-violet-400" },
-                  { id: "settings", label: "Configuración", dot: "bg-cyan-400" },
-                ] as const
-              ).map((item) => {
+              {DRAWER_MENU_ITEMS.map((item) => {
                 const isActive = openDrawer === item.id;
                 return (
                   <button
@@ -833,12 +1019,15 @@ export function App() {
                     role="menuitem"
                     type="button"
                     onClick={() => toggleDrawer(item.id)}
-                    className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between transition ${
+                    className={`pressable w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
                       isActive ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
                     }`}
                   >
                     <span>{item.label}</span>
-                    <span className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-45"}`} />
+                    <span
+                      aria-hidden="true"
+                      className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-50"}`}
+                    />
                   </button>
                 );
               })}
@@ -855,8 +1044,9 @@ export function App() {
           activeToolLabel={activeToolLabel}
           steps={processSteps}
           errorMessage={errorMsg}
-          voiceLevel={voiceLevel}
+          auraRef={auraRef}
           callActive={callActive}
+          paused={stageCovered}
           onInspectAgent={openAgentInspector}
           onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
           onInterruptVoice={() => stopAudioPlayback(true)}
@@ -864,7 +1054,7 @@ export function App() {
       </main>
 
       {/* Bottom: Collapsible conversation history + floating input / live call bar */}
-      <footer className="relative z-20 w-full max-w-3xl mx-auto px-4 pb-5 space-y-2.5">
+      <footer className="relative z-20 w-full max-w-3xl mx-auto px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2.5">
         {/* Pending confirmations quick bar */}
         {pendingConfs.length > 0 && (
           <div className="glass-pill rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-amber-400/35">
@@ -877,14 +1067,14 @@ export function App() {
                     onClick={() =>
                       handleResolveConfirmation(c.confirmation_id, true, c.action_type === "force_overlap")
                     }
-                    className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs"
+                    className="pressable px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
                   >
                     {c.action_type === "force_overlap" ? "Ignorar solapamiento" : "Confirmar"}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleResolveConfirmation(c.confirmation_id, false, false)}
-                    className="px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs"
+                    className="pressable px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
                   >
                     Cancelar
                   </button>
@@ -899,106 +1089,39 @@ export function App() {
           <div className="flex items-center justify-between px-1">
             <button
               type="button"
+              aria-expanded={chatExpanded}
               onClick={() => setChatExpanded((v) => !v)}
-              className="glass-pill px-3 py-1 rounded-full text-[11px] text-slate-300 hover:text-white flex items-center gap-1.5 transition"
+              className="pressable glass-pill px-3 py-1 rounded-full text-[11px] text-slate-300 hover:text-white flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
             >
-              <MessageSquare className="w-3 h-3 text-cyan-300" />
+              <MessageSquare className="w-3 h-3 text-cyan-300" aria-hidden="true" />
               <span>
                 Conversación ({messages.length} · ventana activa: {maxHistoryContext})
               </span>
-              {chatExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+              {chatExpanded ? <ChevronDown className="w-3 h-3" aria-hidden="true" /> : <ChevronUp className="w-3 h-3" aria-hidden="true" />}
             </button>
 
-            {chatExpanded && (
-              <button
-                type="button"
-                onClick={handleClearHistory}
-                className="text-[11px] text-slate-400 hover:text-rose-300 flex items-center gap-1 px-2 py-0.5 rounded-lg transition"
-                title="Limpiar contexto visible del agente"
-              >
-                <Trash2 className="w-3 h-3" /> Limpiar contexto
-              </button>
-            )}
+            {chatExpanded && <ConfirmClearButton onConfirm={handleClearHistory} variant="ghost" />}
           </div>
         )}
 
-        {chatExpanded && messages.length > 0 && (
+        {chatPresence.mounted && messages.length > 0 && (
           <div
             ref={chatScrollRef}
-            className="glass-pill rounded-2xl p-3.5 max-h-64 overflow-y-auto space-y-3 shadow-2xl"
+            data-state={chatPresence.state}
+            className="chat-panel glass-pill rounded-2xl p-3.5 max-h-64 overflow-y-auto space-y-3 shadow-2xl"
           >
             {messages.map((m, idx) => {
               const prev = idx > 0 ? messages[idx - 1] : null;
-              const showContextBoundary = m.in_active_context && prev && !prev.in_active_context;
-              const prof = m.agent_id
-                ? ROLE_PROFILES[m.agent_id as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator
-                : ROLE_PROFILES.orchestrator;
-
+              const showContextBoundary = Boolean(m.in_active_context && prev && !prev.in_active_context);
               return (
-                <React.Fragment key={m.id}>
-                  {showContextBoundary && (
-                    <div className="flex items-center gap-2 py-1 text-[10px] text-cyan-300/80 uppercase tracking-wider">
-                      <span className="flex-1 h-px bg-cyan-400/20" />
-                      <span>Contexto activo del agente (últimos {maxHistoryContext})</span>
-                      <span className="flex-1 h-px bg-cyan-400/20" />
-                    </div>
-                  )}
-
-                  <div className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
-                    <div
-                      className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm ${
-                        m.role === "user"
-                          ? "bg-cyan-500/15 border border-cyan-400/25 text-slate-100"
-                          : "bg-white/[0.04] border border-white/10 text-slate-100"
-                      } ${m.in_active_context ? "" : "opacity-55"}`}
-                    >
-                      <div className="flex items-center justify-between gap-3 mb-1">
-                        {m.role === "user" ? (
-                          <span className="text-[10px] text-cyan-300 font-medium">
-                            Tú {m.is_voice ? "· Voz" : ""}
-                          </span>
-                        ) : (
-                          <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
-                        )}
-
-                        {m.audio_b64 && m.audio_mime && (
-                          <button
-                            type="button"
-                            onClick={() => playReplyVoice(m.content, m.audio_b64, m.audio_mime, m.agents_used || [prof.id])}
-                            className="text-[10px] text-slate-400 hover:text-cyan-300 flex items-center gap-1"
-                            title="Reproducir voz"
-                          >
-                            <Volume2 className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-
-                      {m.role === "user" ? (
-                        <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
-                      ) : (
-                        <div className="chat-markdown leading-relaxed">
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-                        </div>
-                      )}
-
-                      {m.visual_artifacts && m.visual_artifacts.length > 0 && (
-                        <div className="mt-2 pt-2 border-t border-white/10 flex flex-wrap gap-2">
-                          {m.visual_artifacts.map((art) => (
-                            <button
-                              key={art.artifact_id}
-                              type="button"
-                              onClick={() => setActiveVisual(art)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-100 text-xs transition"
-                            >
-                              <BarChart3 className="w-3.5 h-3.5" />
-                              Ver gráfica: {art.title}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </React.Fragment>
+                <ChatMessageBubble
+                  key={m.id}
+                  message={m}
+                  showContextBoundary={showContextBoundary}
+                  maxHistoryContext={maxHistoryContext}
+                  onPlayVoice={handlePlayMessageVoice}
+                  onOpenVisual={setActiveVisual}
+                />
               );
             })}
           </div>
@@ -1010,13 +1133,15 @@ export function App() {
             e.preventDefault();
             sendTextMessage();
           }}
-          className="glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl"
+          className="glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-cyan-400/45"
         >
           {/* Call Mode toggle */}
           <button
             type="button"
             onClick={startLiveCall}
-            className={`px-3 py-2 rounded-full transition flex items-center gap-1.5 text-xs font-medium shrink-0 ${
+            aria-label={callActive ? "Colgar llamada en vivo" : "Iniciar llamada de voz"}
+            aria-pressed={callActive}
+            className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
               callActive
                 ? "bg-rose-500/25 text-rose-200 border border-rose-400/50 animate-pulse"
                 : "text-slate-300 hover:text-cyan-300 hover:bg-white/5"
@@ -1027,36 +1152,38 @@ export function App() {
                 : "Iniciar llamada de voz (detecta cuando hablas y te responde hablando)"
             }
           >
-            {callActive ? <PhoneOff className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
+            {callActive ? <PhoneOff className="w-4 h-4" aria-hidden="true" /> : <Phone className="w-4 h-4" aria-hidden="true" />}
             <span className="hidden sm:inline">{callActive ? "Colgar" : "Llamar"}</span>
           </button>
 
           {callActive ? (
             <div className="flex-1 flex items-center gap-3 px-2 min-w-0">
-              {/* Real-time voice level meter */}
-              <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden">
+              {/* Real-time voice level meter driven directly by ref */}
+              <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
                 <div
-                  className="h-full rounded-full transition-all duration-75"
+                  ref={voiceMeterBarRef}
+                  className="h-full w-full rounded-full transition-colors duration-150"
                   style={{
-                    width: `${Math.max(8, Math.round(voiceLevel * 100))}%`,
+                    transform: "scaleX(0.08)",
+                    transformOrigin: "left center",
                     backgroundColor: callSpeakingDetected ? "#22D3EE" : "#64748B",
                   }}
                 />
               </div>
-              <span className="text-xs text-slate-300 shrink-0">
+              <span className="text-xs text-slate-300 shrink-0" aria-live="polite">
                 {avatarState === "speaking"
-                  ? "Respondiendo..."
+                  ? "Respondiendo…"
                   : avatarState === "thinking"
-                    ? "Procesando..."
+                    ? "Procesando…"
                     : callSpeakingDetected
-                      ? "Captando voz..."
+                      ? "Captando voz…"
                       : "Habla cuando quieras"}
               </span>
               {callSpeakingDetected && (
                 <button
                   type="button"
                   onClick={flushCallSegmentNow}
-                  className="px-2.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-400/40 text-cyan-100 text-[11px] shrink-0"
+                  className="pressable px-2.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-400/40 text-cyan-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
                 >
                   Enviar turno
                 </button>
@@ -1065,6 +1192,8 @@ export function App() {
           ) : (
             <input
               type="text"
+              aria-label="Escribe un mensaje para Ian"
+              autoComplete="off"
               value={inputText}
               onFocus={() => {
                 if (avatarState === "idle") setAvatarState("listening");
@@ -1078,7 +1207,7 @@ export function App() {
                   setAvatarState(e.target.value.trim() ? "listening" : "idle");
                 }
               }}
-              placeholder="Escríbele a Ian o pulsa Llamar para hablar..."
+              placeholder="Escríbele a Ian o pulsa Llamar para hablar…"
               className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-2 focus:outline-none min-w-0"
             />
           )}
@@ -1087,10 +1216,11 @@ export function App() {
             <button
               type="button"
               onClick={() => stopAudioPlayback(true)}
-              className="p-2 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40 hover:bg-rose-500/30 transition shrink-0"
+              aria-label="Cortar voz del agente"
+              className="pressable p-2 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40 hover:bg-rose-500/30 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
               title="Cortar voz del agente"
             >
-              <VolumeX className="w-4 h-4" />
+              <VolumeX className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
 
@@ -1098,105 +1228,112 @@ export function App() {
             <button
               type="submit"
               disabled={!inputText.trim() || avatarState === "thinking"}
-              className="p-2.5 rounded-full bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-cyan-200 disabled:opacity-40 transition shrink-0"
+              aria-label="Enviar mensaje"
+              className="pressable p-2.5 rounded-full bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-cyan-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
               title="Enviar mensaje"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </form>
       </footer>
 
-      {/* Backdrop for slide-over drawers */}
-      {openDrawer && (
+      {/* Animated backdrop for slide-over drawers */}
+      {backdropPresence.mounted && (
         <div
-          className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px]"
+          className={`drawer-backdrop fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px] ${
+            backdropPresence.state === "open" ? "opacity-100" : "opacity-0"
+          }`}
           onClick={() => setOpenDrawer(null)}
+          aria-hidden="true"
         />
       )}
 
-      <CalendarDrawer
-        open={openDrawer === "calendar"}
-        loading={calendarLoading}
-        data={calendarData}
-        viewMode={calendarView}
-        anchorDate={calendarAnchor}
-        onChangeView={(v, nextDate) => {
-          const targetDate = nextDate || calendarAnchor;
-          setCalendarView(v);
-          setCalendarAnchor(targetDate);
-          fetchCalendar(v, targetDate);
-        }}
-        onClose={() => setOpenDrawer(null)}
-        onRefresh={() => fetchCalendar(calendarView, calendarAnchor)}
-        onResolveConfirmation={handleResolveConfirmation}
-        onQuickCreateEvent={async (payload) => {
-          await fetch("/api/calendar/events", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...payload, session_id: WEB_SESSION_ID }),
-          });
-          await fetchCalendar(calendarView, calendarAnchor);
-        }}
-        onAskClaudiaDelete={(ev: CalendarEventItem) => {
-          setOpenDrawer(null);
-          sendTextMessage(`Elimina el evento "${ev.title}" del ${ev.start.slice(0, 10)}`);
-        }}
-      />
+      <Suspense fallback={null}>
+        <CalendarDrawer
+          open={openDrawer === "calendar"}
+          loading={calendarLoading}
+          data={calendarData}
+          viewMode={calendarView}
+          anchorDate={calendarAnchor}
+          onChangeView={(v, nextDate) => {
+            const targetDate = nextDate || calendarAnchor;
+            setCalendarView(v);
+            setCalendarAnchor(targetDate);
+            fetchCalendar(v, targetDate);
+          }}
+          onClose={() => setOpenDrawer(null)}
+          onRefresh={() => fetchCalendar(calendarView, calendarAnchor)}
+          onResolveConfirmation={handleResolveConfirmation}
+          onQuickCreateEvent={async (payload) => {
+            await fetch("/api/calendar/events", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ...payload, session_id: WEB_SESSION_ID }),
+            });
+            await fetchCalendar(calendarView, calendarAnchor);
+          }}
+          onAskClaudiaDelete={(ev: CalendarEventItem) => {
+            setOpenDrawer(null);
+            sendTextMessage(`Elimina el evento "${ev.title}" del ${ev.start.slice(0, 10)}`);
+          }}
+        />
 
-      <NotesDrawer
-        open={openDrawer === "notes"}
-        loading={notesLoading}
-        notesList={notesList}
-        selectedNote={selectedNote}
-        activeFolder={activeFolder}
-        onSelectFolder={(f) => {
-          setActiveFolder(f);
-          setSelectedNote(null);
-          fetchNotes(f);
-        }}
-        onSelectNote={selectNote}
-        onRefresh={() => fetchNotes(activeFolder)}
-        onClose={() => setOpenDrawer(null)}
-      />
+        <NotesDrawer
+          open={openDrawer === "notes"}
+          loading={notesLoading}
+          notesList={notesList}
+          selectedNote={selectedNote}
+          activeFolder={activeFolder}
+          onSelectFolder={(f) => {
+            setActiveFolder(f);
+            setSelectedNote(null);
+            selectedNoteRef.current = null;
+            fetchNotes(f);
+          }}
+          onSelectNote={selectNote}
+          onRefresh={() => fetchNotes(activeFolder)}
+          onClose={() => setOpenDrawer(null)}
+        />
 
-      <FinancesDrawer
-        open={openDrawer === "finances"}
-        loading={financesLoading}
-        data={financesData}
-        selectedMonth={selectedMonth}
-        onChangeMonth={(m) => {
-          setSelectedMonth(m);
-          fetchFinances(m);
-        }}
-        onRefresh={() => fetchFinances(selectedMonth)}
-        onClose={() => setOpenDrawer(null)}
-      />
+        <FinancesDrawer
+          open={openDrawer === "finances"}
+          loading={financesLoading}
+          data={financesData}
+          selectedMonth={selectedMonth}
+          onChangeMonth={(m) => {
+            setSelectedMonth(m);
+            fetchFinances(m);
+          }}
+          onRefresh={() => fetchFinances(selectedMonth)}
+          onClose={() => setOpenDrawer(null)}
+        />
 
-      <BackendDrawer
-        open={openDrawer === "backend"}
-        loading={backendLoading}
-        data={backendData}
-        onRefresh={fetchBackend}
-        onClearHistory={handleClearHistory}
-        onClose={() => setOpenDrawer(null)}
-      />
+        <BackendDrawer
+          open={openDrawer === "backend"}
+          loading={backendLoading}
+          data={backendData}
+          onRefresh={fetchBackend}
+          onClearHistory={handleClearHistory}
+          onClose={() => setOpenDrawer(null)}
+        />
 
-      <SettingsDrawer
-        open={openDrawer === "settings"}
-        settings={runtimeSettings}
-        onSave={handleSaveSettings}
-        onClose={() => setOpenDrawer(null)}
-      />
+        <SettingsDrawer
+          open={openDrawer === "settings"}
+          settings={runtimeSettings}
+          onSave={handleSaveSettings}
+          onClose={() => setOpenDrawer(null)}
+        />
 
-      <AgentInspectorModal
-        open={inspectorOpen}
-        loading={inspectorLoading}
-        agent={inspectedAgent}
-        onClose={() => setInspectorOpen(false)}
-      />
+        <AgentInspectorModal
+          open={inspectorOpen}
+          loading={inspectorLoading}
+          agent={inspectedAgent}
+          onClose={() => setInspectorOpen(false)}
+        />
 
-      <VisualArtifactModal artifact={activeVisual} onClose={() => setActiveVisual(null)} />
+        <VisualArtifactModal artifact={activeVisual} onClose={() => setActiveVisual(null)} />
+      </Suspense>
     </div>
   );
 }

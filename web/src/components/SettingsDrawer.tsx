@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Moon, Settings as SettingsIcon, Sun, Volume2, X } from "lucide-react";
 import type { RuntimeSettingsResponse, ThemeMode, VoiceReplyPolicy } from "../types";
 import { ROLE_PROFILES } from "./IanFace";
 import { AgentTitle } from "./AgentTitle";
+import { DrawerShell } from "./uiMotion";
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -19,6 +20,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
   const [agentModels, setAgentModels] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!settings) return;
@@ -29,7 +31,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     setAgentModels(settings.agent_models || {});
   }, [settings]);
 
-  if (!open) return null;
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,59 +51,66 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
         agent_models: agentModels,
       });
       setSavedFeedback(true);
-      window.setTimeout(() => setSavedFeedback(false), 1800);
+      if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setSavedFeedback(false), 1800);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-40 w-full max-w-xl glass-drawer flex flex-col shadow-2xl">
+    <DrawerShell open={open} onClose={onClose} labelledBy="settings-drawer-title" maxWidthClass="max-w-xl">
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-300">
-            <SettingsIcon className="w-4 h-4" />
+            <SettingsIcon className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">Configuración</h2>
+            <h2 id="settings-drawer-title" className="text-base font-semibold text-white">
+              Configuración
+            </h2>
             <p className="text-xs text-slate-400">Apariencia, voz por tipo de entrada, modelos y memoria</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+          aria-label="Cerrar configuración"
+          className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+          title="Cerrar (Esc)"
         >
-          <X className="w-4 h-4" />
+          <X className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
       <form onSubmit={handleApply} className="flex-1 overflow-y-auto p-6 space-y-6">
         {/* Theme */}
         <div className="glass-pill rounded-2xl p-4 space-y-3">
-          <label className="text-xs uppercase tracking-wider text-slate-400 block">Apariencia</label>
-          <div className="grid grid-cols-2 gap-2.5">
+          <span className="text-xs uppercase tracking-wider text-slate-400 block">Apariencia</span>
+          <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Tema de apariencia">
             <button
               type="button"
+              aria-pressed={theme === "dark"}
               onClick={() => setTheme("dark")}
-              className={`p-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition ${
+              className={`pressable p-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
                 theme === "dark"
                   ? "border-cyan-400/60 bg-cyan-500/15 text-white"
                   : "border-white/10 text-slate-400 hover:text-white"
               }`}
             >
-              <Moon className="w-4 h-4" /> Modo Oscuro
+              <Moon className="w-4 h-4" aria-hidden="true" /> Modo Oscuro
             </button>
             <button
               type="button"
+              aria-pressed={theme === "light"}
               onClick={() => setTheme("light")}
-              className={`p-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition ${
+              className={`pressable p-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
                 theme === "light"
                   ? "border-cyan-400/60 bg-cyan-500/15 text-white"
                   : "border-white/10 text-slate-400 hover:text-white"
               }`}
             >
-              <Sun className="w-4 h-4" /> Modo Claro
+              <Sun className="w-4 h-4" aria-hidden="true" /> Modo Claro
             </button>
           </div>
         </div>
@@ -103,15 +118,15 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
         {/* Voice reply policy */}
         <div className="glass-pill rounded-2xl p-4 space-y-3">
           <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-slate-400">
-            <Volume2 className="w-3.5 h-3.5" /> Respuesta por voz (es-ES)
+            <Volume2 className="w-3.5 h-3.5" aria-hidden="true" /> Respuesta por voz (es-ES)
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2" role="radiogroup" aria-label="Política de respuesta por voz">
             {(
               [
                 {
                   id: "match_input",
                   title: "Solo cuando hablo (Por defecto)",
-                  desc: "Texto -> responde por escrito. Llamada/Audio -> responde hablando.",
+                  desc: "Texto → responde por escrito. Llamada/Audio → responde hablando.",
                 },
                 {
                   id: "always",
@@ -128,8 +143,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
               <button
                 key={opt.id}
                 type="button"
+                role="radio"
+                aria-checked={voicePolicy === opt.id}
                 onClick={() => setVoicePolicy(opt.id)}
-                className={`w-full text-left p-3 rounded-xl border transition ${
+                className={`pressable w-full text-left p-3 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
                   voicePolicy === opt.id
                     ? "border-cyan-400/55 bg-cyan-500/12"
                     : "border-white/10 bg-white/[0.02] hover:border-white/25"
@@ -143,17 +160,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
 
           <div className="pt-2">
             <div className="flex justify-between text-xs text-slate-400 mb-1">
-              <span>Límite de caracteres hablados (TTS)</span>
+              <label htmlFor="settings-tts-max-chars">Límite de caracteres hablados (TTS)</label>
               <span className="font-mono-tabular text-slate-200">{ttsMaxChars}</span>
             </div>
             <input
+              id="settings-tts-max-chars"
               type="range"
               min={150}
               max={1500}
               step={50}
               value={ttsMaxChars}
               onChange={(e) => setTtsMaxChars(Number(e.target.value))}
-              className="w-full accent-cyan-400"
+              className="w-full accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 rounded"
             />
           </div>
         </div>
@@ -161,66 +179,75 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
         {/* Context window */}
         <div className="glass-pill rounded-2xl p-4 space-y-2">
           <div className="flex justify-between text-xs text-slate-400">
-            <span>Mensajes de contexto que recuerda el agente</span>
+            <label htmlFor="settings-max-history">Mensajes de contexto que recuerda el agente</label>
             <span className="font-mono-tabular text-cyan-300">{maxHistory} mensajes</span>
           </div>
           <input
+            id="settings-max-history"
             type="range"
             min={4}
             max={40}
             step={2}
             value={maxHistory}
             onChange={(e) => setMaxHistory(Number(e.target.value))}
-            className="w-full accent-cyan-400"
+            className="w-full accent-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 rounded"
           />
         </div>
 
         {/* Models per agent */}
         <div className="glass-pill rounded-2xl p-4 space-y-3">
-          <label className="text-xs uppercase tracking-wider text-slate-400 block">
+          <span className="text-xs uppercase tracking-wider text-slate-400 block">
             Modelos por Agente (Gemini / Antigravity)
-          </label>
+          </span>
           <div className="space-y-2.5">
-            {Object.values(ROLE_PROFILES).map((prof) => (
-              <div key={prof.id} className="flex items-center justify-between gap-3">
-                <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
-                <select
-                  value={agentModels[prof.id] || settings?.specialist_model || "gemini-3.1-flash-lite"}
-                  onChange={(e) =>
-                    setAgentModels((prev) => ({
-                      ...prev,
-                      [prof.id]: e.target.value,
-                    }))
-                  }
-                  className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 max-w-[230px]"
-                >
-                  {(settings?.available_models || []).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            ))}
+            {Object.values(ROLE_PROFILES).map((prof) => {
+              const selectId = `agent-model-${prof.id}`;
+              return (
+                <div key={prof.id} className="flex items-center justify-between gap-3">
+                  <label htmlFor={selectId} className="cursor-pointer">
+                    <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  </label>
+                  <select
+                    id={selectId}
+                    value={agentModels[prof.id] || settings?.specialist_model || "gemini-3.1-flash-lite"}
+                    onChange={(e) =>
+                      setAgentModels((prev) => ({
+                        ...prev,
+                        [prof.id]: e.target.value,
+                      }))
+                    }
+                    style={{ backgroundColor: "var(--surface-select)" }}
+                    className="border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 max-w-[230px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                  >
+                    {(settings?.available_models || []).map((m) => (
+                      <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
           </div>
         </div>
 
         <button
           type="submit"
           disabled={saving}
-          className="w-full py-2.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/40 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+          aria-live="polite"
+          className="pressable w-full py-2.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/40 text-white text-xs font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 disabled:opacity-60"
         >
           {savedFeedback ? (
             <>
-              <Check className="w-4 h-4 text-emerald-300" /> Guardado en tiempo real
+              <Check className="w-4 h-4 text-emerald-300" aria-hidden="true" /> Guardado en tiempo real
             </>
           ) : saving ? (
-            "Aplicando..."
+            "Aplicando…"
           ) : (
             "Guardar configuración"
           )}
         </button>
       </form>
-    </aside>
+    </DrawerShell>
   );
 };

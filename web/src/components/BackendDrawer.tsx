@@ -1,7 +1,8 @@
 import React from "react";
-import { Activity, Database, RefreshCw, Trash2, X } from "lucide-react";
+import { Activity, Database, RefreshCw, X } from "lucide-react";
 import type { BackendOverviewResponse } from "../types";
 import { AgentTitle } from "./AgentTitle";
+import { ConfirmClearButton, DrawerShell } from "./uiMotion";
 
 interface BackendDrawerProps {
   open: boolean;
@@ -20,49 +21,47 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
   onClearHistory,
   onClose,
 }) => {
-  if (!open) return null;
-
   return (
-    <aside className="fixed inset-y-0 right-0 z-40 w-full max-w-3xl glass-drawer flex flex-col shadow-2xl">
+    <DrawerShell open={open} onClose={onClose} labelledBy="backend-drawer-title" maxWidthClass="max-w-3xl">
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center text-violet-300">
-            <Database className="w-4 h-4" />
+            <Database className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-semibold text-white">Gestión & Backend</h2>
+            <h2 id="backend-drawer-title" className="text-base font-semibold text-white">
+              Gestión & Backend
+            </h2>
             <p className="text-xs text-slate-400">Consumo, logs SQLite, herramientas y estado de la flota</p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onClearHistory}
-            className="px-3 py-1.5 rounded-lg bg-rose-500/15 border border-rose-400/30 text-rose-200 text-xs flex items-center gap-1.5 hover:bg-rose-500/25 transition"
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Limpiar contexto
-          </button>
+          <ConfirmClearButton onConfirm={onClearHistory} variant="pill" />
           <button
             type="button"
             onClick={onRefresh}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition"
+            aria-label="Actualizar telemetría"
+            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+            title="Actualizar"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition"
+            aria-label="Cerrar panel de backend"
+            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+            title="Cerrar (Esc)"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
         {!data ? (
-          <p className="text-sm text-slate-400 text-center py-12">Cargando telemetría del backend...</p>
+          <p className="text-sm text-slate-400 text-center py-12">Cargando telemetría del backend…</p>
         ) : (
           <>
             {/* Services & Totals */}
@@ -92,10 +91,10 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             {/* By agent & model breakdown */}
             <div className="glass-pill rounded-2xl p-4">
               <h3 className="text-xs uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5" /> Consumo por Agente y Modelo
+                <Activity className="w-3.5 h-3.5" aria-hidden="true" /> Consumo por Agente y Modelo
               </h3>
               {data.by_agent_model.length === 0 ? (
-                <p className="text-xs text-slate-500">Aún no hay ejecuciones registradas.</p>
+                <p className="text-xs text-slate-400">Aún no hay ejecuciones registradas.</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
@@ -136,7 +135,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                 Preferencias Activas ({data.preferences.length})
               </h3>
               {data.preferences.length === 0 ? (
-                <p className="text-xs text-slate-500">Sin preferencias aprendidas todavía.</p>
+                <p className="text-xs text-slate-400">Sin preferencias aprendidas todavía.</p>
               ) : (
                 <div className="space-y-1.5">
                   {data.preferences.map((p) => (
@@ -183,6 +182,6 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
           </>
         )}
       </div>
-    </aside>
+    </DrawerShell>
   );
 };

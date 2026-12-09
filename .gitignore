@@ -12,3 +12,4 @@ vault_demo/
 venv/
 web/node_modules/
 web/dist/
+web/*.tsbuildinfo

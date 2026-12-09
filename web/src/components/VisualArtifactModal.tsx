@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Download, Maximize2, Minimize2, X } from "lucide-react";
 import type { VisualArtifactItem } from "../types";
+import { ModalShell } from "./uiMotion";
 
 interface VisualArtifactModalProps {
   artifact: VisualArtifactItem | null;
@@ -11,9 +12,12 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
   const [expanded, setExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<"interactive" | "svg">("interactive");
 
-  if (!artifact) return null;
+  useEffect(() => {
+    setViewMode("interactive");
+  }, [artifact?.artifact_id]);
 
-  const downloadSvg = () => {
+  const downloadArtifact = () => {
+    if (!artifact) return;
     const blob = new Blob([artifact.svg || artifact.html], {
       type: artifact.svg ? "image/svg+xml" : "text/html",
     });
@@ -26,92 +30,104 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className={`${
-          expanded ? "w-[95vw] h-[90vh]" : "w-full max-w-3xl max-h-[85vh]"
-        } glass-drawer rounded-3xl border border-rose-400/25 shadow-2xl flex flex-col overflow-hidden transition-all duration-300`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0" />
-              <h2 className="text-sm sm:text-base font-semibold text-white truncate">{artifact.title}</h2>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/30">
-                Natalia · Grafista
-              </span>
-            </div>
-            {artifact.summary && <p className="text-xs text-slate-400 mt-0.5 truncate">{artifact.summary}</p>}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {artifact.svg && (
-              <div className="glass-pill rounded-lg p-0.5 flex text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("interactive")}
-                  className={`px-2 py-1 rounded-md transition ${
-                    viewMode === "interactive" ? "bg-rose-500/25 text-white" : "text-slate-400"
-                  }`}
-                >
-                  Interactivo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("svg")}
-                  className={`px-2 py-1 rounded-md transition ${
-                    viewMode === "svg" ? "bg-rose-500/25 text-white" : "text-slate-400"
-                  }`}
-                >
-                  SVG
-                </button>
+    <ModalShell
+      open={Boolean(artifact)}
+      onClose={onClose}
+      labelledBy="visual-artifact-title"
+      backdropClassName="bg-black/65 backdrop-blur-sm"
+      panelClassName={`${
+        expanded ? "w-[95vw] h-[90vh]" : "w-full max-w-3xl max-h-[85vh]"
+      } glass-drawer rounded-3xl border border-rose-400/25 shadow-2xl flex flex-col overflow-hidden`}
+    >
+      {artifact && (
+        <>
+          <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0" />
+                <h2 id="visual-artifact-title" className="text-sm sm:text-base font-semibold text-white truncate">
+                  {artifact.title}
+                </h2>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/30 shrink-0">
+                  Natalia · Grafista
+                </span>
               </div>
-            )}
+              {artifact.summary && <p className="text-xs text-slate-400 mt-0.5 truncate">{artifact.summary}</p>}
+            </div>
 
-            <button
-              type="button"
-              onClick={downloadSvg}
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
-              title="Descargar visualización"
-            >
-              <Download className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
-              title={expanded ? "Reducir" : "Ampliar"}
-            >
-              {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
-              title="Cerrar"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {artifact.svg && (
+                <div className="glass-pill rounded-lg p-0.5 flex text-[11px]">
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === "interactive"}
+                    onClick={() => setViewMode("interactive")}
+                    className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
+                      viewMode === "interactive" ? "bg-rose-500/25 text-white" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Interactivo
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === "svg"}
+                    onClick={() => setViewMode("svg")}
+                    className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
+                      viewMode === "svg" ? "bg-rose-500/25 text-white" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    SVG
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={downloadArtifact}
+                aria-label="Descargar visualización"
+                className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                title="Descargar visualización"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-label={expanded ? "Reducir visualización" : "Ampliar visualización"}
+                className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                title={expanded ? "Reducir" : "Ampliar"}
+              >
+                {expanded ? <Minimize2 className="w-4 h-4" aria-hidden="true" /> : <Maximize2 className="w-4 h-4" aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar visualización"
+                className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                title="Cerrar (Esc)"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="flex-1 bg-[#0b101b] overflow-auto">
-          {viewMode === "interactive" && artifact.html ? (
-            <iframe
-              title={artifact.title}
-              sandbox="allow-scripts"
-              srcDoc={artifact.html}
-              className="w-full h-full min-h-[420px] border-0"
-            />
-          ) : (
-            <div
-              className="p-6 flex items-center justify-center min-h-[380px]"
-              dangerouslySetInnerHTML={{ __html: artifact.svg }}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+          <div className="flex-1 overflow-auto" style={{ backgroundColor: "var(--artifact-canvas)" }}>
+            {viewMode === "interactive" && artifact.html ? (
+              <iframe
+                title={artifact.title}
+                sandbox="allow-scripts"
+                srcDoc={artifact.html}
+                className="w-full h-full min-h-[420px] border-0"
+              />
+            ) : (
+              <div
+                className="p-6 flex items-center justify-center min-h-[380px]"
+                dangerouslySetInnerHTML={{ __html: artifact.svg }}
+              />
+            )}
+          </div>
+        </>
+      )}
+    </ModalShell>
   );
 };

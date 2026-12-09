@@ -21,7 +21,7 @@ export const AgentTitle: React.FC<AgentTitleProps> = ({ name, profession, color,
     renderedName = (
       <>
         {name.slice(0, start)}
-        <span style={{ color, textShadow: `0 0 12px ${color}66` }} className="font-bold">
+        <span style={{ color, textShadow: `0 0 12px ${color}55` }} className="font-bold">
           {name.slice(start, end)}
         </span>
         {name.slice(end)}
@@ -30,9 +30,14 @@ export const AgentTitle: React.FC<AgentTitleProps> = ({ name, profession, color,
   }
 
   return (
-    <span className={`inline-flex items-baseline gap-1.5 tracking-wide ${compact ? "text-[11px]" : "text-xs sm:text-sm"}`}>
+    <span
+      translate="no"
+      className={`inline-flex items-baseline gap-1.5 tracking-wide ${compact ? "text-[11px]" : "text-xs sm:text-sm"}`}
+    >
       <span className="font-semibold text-slate-100">{renderedName}</span>
-      <span className="text-slate-500">-</span>
+      <span className="text-slate-500" aria-hidden="true">
+        -
+      </span>
       <span className="text-slate-400 font-normal">{profession}</span>
     </span>
   );
