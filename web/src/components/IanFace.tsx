@@ -28,6 +28,7 @@ interface IanFaceProps {
   auraRef?: React.RefObject<HTMLDivElement>;
   callActive?: boolean;
   paused?: boolean;
+  compactStage?: boolean;
   onInspectAgent: (agentId: string) => void;
   onRetry?: () => void;
   onInterruptVoice?: () => void;
@@ -751,6 +752,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
   auraRef,
   callActive = false,
   paused = false,
+  compactStage = false,
   onInspectAgent,
   onRetry,
   onInterruptVoice,
@@ -830,13 +832,18 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
   const scaleVoice = state === "listening" && callActive && voiceLevel > 0 ? 1 + Math.min(0.14, voiceLevel * 0.25) : 1;
   const stagePaused = paused || docHidden;
+  const showDesktopOrbit = isDesktop && !compactStage;
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none w-full max-w-5xl">
       {/* Main stage: Center active orb(s) + Orbital mini-agents */}
-      <div className="relative flex items-center justify-center min-h-[260px] sm:min-h-[340px] w-full">
+      <div
+        className={`relative flex items-center justify-center w-full ${
+          compactStage ? "min-h-[220px] sm:min-h-[260px]" : "min-h-[260px] sm:min-h-[340px]"
+        }`}
+      >
         {/* Subtle theatrical arc framing the perimeter seats */}
-        {isDesktop && (
+        {showDesktopOrbit && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute w-[540px] h-[540px] rounded-full border border-dashed transition-colors duration-300"
@@ -852,15 +859,17 @@ export const IanFace: React.FC<IanFaceProps> = ({
           ref={auraRef}
           className={`${
             callActive && state === "listening" ? "" : "animate-aura-breathe"
-          } pointer-events-none absolute w-[340px] h-[340px] sm:w-[480px] sm:h-[480px] rounded-full transition-opacity duration-300`}
+          } pointer-events-none absolute ${
+            compactStage ? "w-[280px] h-[280px] sm:w-[340px] sm:h-[340px]" : "w-[340px] h-[340px] sm:w-[480px] sm:h-[480px]"
+          } rounded-full transition-opacity duration-300`}
           style={{
             background: activeHalo,
             transform: callActive && state === "listening" ? `scale(${scaleVoice})` : undefined,
           }}
         />
 
-        {/* Orbital mini-avatars only mounted on desktop */}
-        {isDesktop && (
+        {/* Orbital mini-avatars only mounted when full stage is visible */}
+        {showDesktopOrbit && (
           <div className="pointer-events-none absolute inset-0">
             {orbitRoles.map((role, idx) => {
               const prof = ROLE_PROFILES[role];
@@ -997,8 +1006,8 @@ export const IanFace: React.FC<IanFaceProps> = ({
         </div>
       </div>
 
-      {/* Mobile compact strip of orbiting specialists (clickable to inspect) */}
-      <div className="flex md:hidden flex-wrap items-center justify-center gap-2 mt-2 px-3">
+      {/* Compact strip of orbiting specialists (shown on mobile, or on desktop when an artifact is on stage) */}
+      <div className={`${compactStage ? "flex" : "flex md:hidden"} flex-wrap items-center justify-center gap-2 mt-2 px-3`}>
         {orbitRoles.map((role) => {
           const prof = ROLE_PROFILES[role];
           return (
