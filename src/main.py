@@ -34,6 +34,7 @@ async def _run_services(settings: Settings) -> None:
     )
     tg_app = bot_adapter.build_application()
 
+    monitor_task: asyncio.Task[None] | None = None
     try:
         async with tg_app:
             await tg_app.initialize()
@@ -44,6 +45,26 @@ async def _run_services(settings: Settings) -> None:
                 "Telegram long-polling activo (usuario permitido=%s, web_enabled=%s)",
                 settings.telegram_allowed_user_id,
                 settings.web_enabled,
+            )
+
+            async def _send_proactive_tg(msg_text: str) -> None:
+                try:
+                    await tg_app.bot.send_message(
+                        chat_id=settings.telegram_allowed_user_id,
+                        text=msg_text,
+                        parse_mode="Markdown",
+                    )
+                except Exception:
+                    await tg_app.bot.send_message(
+                        chat_id=settings.telegram_allowed_user_id,
+                        text=msg_text,
+                    )
+
+            monitor_task = asyncio.create_task(
+                container.reminder_service.run_loop(
+                    telegram_send_fn=_send_proactive_tg,
+                    interval_seconds=45.0,
+                )
             )
 
             if settings.web_enabled:
@@ -59,9 +80,23 @@ async def _run_services(settings: Settings) -> None:
             else:
                 await asyncio.Event().wait()
 
+            if monitor_task is not None:
+                monitor_task.cancel()
+                try:
+                    await monitor_task
+                except asyncio.CancelledError:
+                    pass
+                monitor_task = None
+
             await tg_app.updater.stop()
             await tg_app.stop()
     finally:
+        if monitor_task is not None and not monitor_task.done():
+            monitor_task.cancel()
+            try:
+                await monitor_task
+            except asyncio.CancelledError:
+                pass
         container.db.close()
 
 

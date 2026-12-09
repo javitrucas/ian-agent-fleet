@@ -317,5 +317,41 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         assert r_lib.status_code == 200
         assert "Agrupa recetas en 04_Recursos/Recetas" in r_lib.json()["custom_instructions"]
         assert "Agrupa recetas en 04_Recursos/Recetas" in r_lib.json()["system_prompt_preview"]
+
+        # Reminders + Web Notifications Inbox API
+        created_rem = container.reminder_service.create_reminder(
+            title="Comprar café en grano",
+            due_at="",
+            notes="Tueste natural",
+            sync_to_personal_calendar=False,
+        )
+        rem_id = created_rem["reminder"]["id"]
+        notif = container.db.create_notification(
+            title="Recordatorio: Comprar café en grano",
+            body="Tueste natural",
+            kind="reminder",
+            source_agent="librarian",
+            reminder_id=rem_id,
+            link_path=created_rem["obsidian_path"],
+        )
+        r_notifs = client.get("/api/notifications")
+        assert r_notifs.status_code == 200
+        n_json = r_notifs.json()
+        assert n_json["unread_count"] >= 1
+        assert any(n["id"] == notif["id"] for n in n_json["notifications"])
+        assert any(r["id"] == rem_id for r in n_json["reminders"])
+
+        r_read_one = client.post(f"/api/notifications/{notif['id']}/read")
+        assert r_read_one.status_code == 200
+        assert r_read_one.json()["unread_count"] == 0
+
+        r_complete = client.post(f"/api/reminders/{rem_id}/complete")
+        assert r_complete.status_code == 200
+        assert r_complete.json()["reminder"]["status"] == "done"
+
+        # Dynamic folders exposed by /api/notes
+        r_notes_dyn = client.get("/api/notes")
+        assert r_notes_dyn.status_code == 200
+        assert "Recordatorios" in r_notes_dyn.json()["folders"]
     finally:
         container.db.close()

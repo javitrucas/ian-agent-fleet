@@ -18,10 +18,21 @@ const FOLDER_COLORS: Record<string, string> = {
   "01_Proyectos": "#FBBF24",
   "02_Areas": "#34D399",
   "03_Diario": "#A78BFA",
+  Recetas: "#FB923C",
+  Gimnasio: "#F472B6",
+  Ideas: "#2DD4BF",
+  Recordatorios: "#F87171",
 };
 
+const DYNAMIC_PALETTE = ["#38BDF8", "#FB923C", "#F472B6", "#2DD4BF", "#A78BFA", "#34D399", "#FBBF24", "#818CF8"];
+
 function folderColor(folder: string): string {
-  return FOLDER_COLORS[folder] || "#94A3B8";
+  if (FOLDER_COLORS[folder]) return FOLDER_COLORS[folder];
+  let hash = 0;
+  for (let i = 0; i < folder.length; i++) {
+    hash = (hash * 31 + folder.charCodeAt(i)) >>> 0;
+  }
+  return DYNAMIC_PALETTE[hash % DYNAMIC_PALETTE.length];
 }
 
 function computeForceLayout(nodes: NoteGraphNode[], edges: NoteGraphEdge[]): Map<string, { x: number; y: number }> {

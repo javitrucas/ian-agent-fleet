@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   BarChart3,
+  Bell,
   ChevronDown,
   ChevronUp,
   LayoutGrid,
@@ -31,6 +32,7 @@ import type {
   NoteDetailResponse,
   NotesGraphResponse,
   NotesListResponse,
+  NotificationsResponse,
   PendingConfirmation,
   RuntimeSettingsResponse,
   VisualArtifactItem,
@@ -50,6 +52,9 @@ const FinancesDrawer = lazy(() =>
 );
 const NotesDrawer = lazy(() =>
   import("./components/NotesDrawer").then((m) => ({ default: m.NotesDrawer })),
+);
+const NotificationsDrawer = lazy(() =>
+  import("./components/NotificationsDrawer").then((m) => ({ default: m.NotificationsDrawer })),
 );
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
@@ -245,6 +250,9 @@ export function App() {
   const [backendData, setBackendData] = useState<BackendOverviewResponse | null>(null);
   const [backendLoading, setBackendLoading] = useState(false);
 
+  const [notificationsData, setNotificationsData] = useState<NotificationsResponse | null>(null);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+
   // Live Call Mode (VAD continuous hands-free conversation; voice level updated via DOM refs)
   const [callActive, setCallActive] = useState(false);
   const [callSpeakingDetected, setCallSpeakingDetected] = useState(false);
@@ -327,10 +335,25 @@ export function App() {
     }
   }, []);
 
+  const fetchNotifications = useCallback(async () => {
+    setNotificationsLoading(true);
+    try {
+      const res = await fetch("/api/notifications");
+      if (res.ok) setNotificationsData(await res.json());
+    } catch {
+      // ignore offline
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchSettings();
     fetchChatHistory();
-  }, [fetchSettings, fetchChatHistory]);
+    fetchNotifications();
+    const timer = window.setInterval(fetchNotifications, 30000);
+    return () => window.clearInterval(timer);
+  }, [fetchSettings, fetchChatHistory, fetchNotifications]);
 
   // Auto-scroll conversation panel
   useEffect(() => {
@@ -558,6 +581,7 @@ export function App() {
     if (kind === "finances") fetchFinances(selectedMonth);
     if (kind === "backend") fetchBackend();
     if (kind === "settings") fetchSettings();
+    if (kind === "notifications") fetchNotifications();
   };
 
   const handleSaveSettings = async (patch: Partial<RuntimeSettingsResponse>) => {
@@ -603,12 +627,13 @@ export function App() {
   };
 
   const refreshOpenDrawer = useCallback(() => {
+    fetchNotifications();
     const d = openDrawerRef.current;
     if (d === "calendar") fetchCalendar();
     if (d === "notes") fetchNotes();
     if (d === "finances") fetchFinances();
     if (d === "backend") fetchBackend();
-  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotes]);
+  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotes, fetchNotifications]);
 
   const sendTextMessage = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
@@ -993,57 +1018,77 @@ export function App() {
           </span>
         </div>
 
-        {/* Sleek compact dropdown menu */}
-        <div className="relative" ref={menuRef}>
+        {/* Sleek notifications bell + compact dropdown menu */}
+        <div className="flex items-center gap-2">
           <button
-            ref={menuTriggerRef}
             type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            aria-label="Abrir menú de vistas"
-            className={`pressable glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-              menuOpen || openDrawer
+            onClick={() => toggleDrawer("notifications")}
+            aria-label="Abrir buzón de avisos y recordatorios"
+            className={`relative pressable glass-pill p-2 rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+              openDrawer === "notifications"
                 ? "border-amber-400/50 text-amber-200 bg-white/10"
                 : "text-slate-300 hover:text-white hover:border-white/25"
             }`}
           >
-            <LayoutGrid className="w-4 h-4" aria-hidden="true" />
-            <ChevronDown
-              aria-hidden="true"
-              className={`w-3.5 h-3.5 transition-transform duration-150 ${menuOpen ? "rotate-180" : ""}`}
-            />
+            <Bell className="w-4 h-4" aria-hidden="true" />
+            {(notificationsData?.unread_count || 0) > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-semibold flex items-center justify-center leading-none shadow">
+                {notificationsData!.unread_count > 9 ? "9+" : notificationsData!.unread_count}
+              </span>
+            )}
           </button>
 
-          {menuPresence.mounted && (
-            <div
-              role="menu"
-              data-state={menuPresence.state}
-              onKeyDown={handleMenuKeyDown}
-              className="dropdown-panel absolute right-0 mt-2 w-52 glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
+          <div className="relative" ref={menuRef}>
+            <button
+              ref={menuTriggerRef}
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label="Abrir menú de vistas"
+              className={`pressable glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+                menuOpen || openDrawer
+                  ? "border-amber-400/50 text-amber-200 bg-white/10"
+                  : "text-slate-300 hover:text-white hover:border-white/25"
+              }`}
             >
-              {DRAWER_MENU_ITEMS.map((item) => {
-                const isActive = openDrawer === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    role="menuitem"
-                    type="button"
-                    onClick={() => toggleDrawer(item.id)}
-                    className={`pressable w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
-                      isActive ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span
-                      aria-hidden="true"
-                      className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-50"}`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          )}
+              <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+              <ChevronDown
+                aria-hidden="true"
+                className={`w-3.5 h-3.5 transition-transform duration-150 ${menuOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            {menuPresence.mounted && (
+              <div
+                role="menu"
+                data-state={menuPresence.state}
+                onKeyDown={handleMenuKeyDown}
+                className="dropdown-panel absolute right-0 mt-2 w-52 glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
+              >
+                {DRAWER_MENU_ITEMS.map((item) => {
+                  const isActive = openDrawer === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      role="menuitem"
+                      type="button"
+                      onClick={() => toggleDrawer(item.id)}
+                      className={`pressable w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
+                        isActive ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-50"}`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1403,6 +1448,31 @@ export function App() {
           open={openDrawer === "settings"}
           settings={runtimeSettings}
           onSave={handleSaveSettings}
+          onClose={() => setOpenDrawer(null)}
+        />
+
+        <NotificationsDrawer
+          open={openDrawer === "notifications"}
+          loading={notificationsLoading}
+          data={notificationsData}
+          onRefresh={fetchNotifications}
+          onMarkRead={async (id) => {
+            await fetch(`/api/notifications/${id}/read`, { method: "POST" });
+            fetchNotifications();
+          }}
+          onMarkAllRead={async () => {
+            await fetch("/api/notifications/read-all", { method: "POST" });
+            fetchNotifications();
+          }}
+          onCompleteReminder={async (id) => {
+            await fetch(`/api/reminders/${id}/complete`, { method: "POST" });
+            fetchNotifications();
+          }}
+          onOpenNote={(path) => {
+            setOpenDrawer("notes");
+            fetchNotes("");
+            selectNote(path);
+          }}
           onClose={() => setOpenDrawer(null)}
         />
 

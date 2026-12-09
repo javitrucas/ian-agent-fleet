@@ -104,6 +104,42 @@ class Database:
                     value_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS note_embeddings (
+                    path TEXT PRIMARY KEY,
+                    content_hash TEXT NOT NULL,
+                    embedding_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS reminders (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    due_at TEXT NOT NULL DEFAULT '',
+                    notify_before_minutes INTEGER NOT NULL DEFAULT 15,
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'notified', 'done')),
+                    obsidian_path TEXT NOT NULL DEFAULT '',
+                    calendar_event_id TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    notified_at TEXT,
+                    completed_at TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_reminders_status_due ON reminders(status, due_at);
+
+                CREATE TABLE IF NOT EXISTS notifications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'reminder',
+                    source_agent TEXT NOT NULL DEFAULT 'librarian',
+                    reminder_id INTEGER,
+                    event_uid TEXT NOT NULL DEFAULT '',
+                    link_path TEXT NOT NULL DEFAULT '',
+                    is_read INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(is_read, id);
                 """
             )
 
@@ -573,3 +609,166 @@ class Database:
             "recent_tools": [dict(t) for t in recent_tools],
             "total_messages": int(msg_count_row["cnt"]) if msg_count_row else 0,
         }
+
+    # --- Note Embeddings Cache ---
+
+    def get_note_embeddings_map(self) -> dict[str, tuple[str, list[float]]]:
+        with self._lock:
+            rows = self._conn.execute("SELECT path, content_hash, embedding_json FROM note_embeddings").fetchall()
+        out: dict[str, tuple[str, list[float]]] = {}
+        for r in rows:
+            try:
+                vec = json.loads(str(r["embedding_json"]))
+                if isinstance(vec, list):
+                    out[str(r["path"])] = (str(r["content_hash"]), [float(x) for x in vec])
+            except (json.JSONDecodeError, TypeError, ValueError):
+                continue
+        return out
+
+    def upsert_note_embedding(self, path: str, content_hash: str, vector: list[float]) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO note_embeddings (path, content_hash, embedding_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    content_hash = excluded.content_hash,
+                    embedding_json = excluded.embedding_json,
+                    updated_at = excluded.updated_at
+                """,
+                (path, content_hash, json.dumps(vector), _utc_now_iso()),
+            )
+
+    # --- Reminders & Proactive Web Notification Inbox ---
+
+    def create_reminder(
+        self,
+        *,
+        title: str,
+        notes: str = "",
+        due_at: str = "",
+        notify_before_minutes: int = 15,
+        obsidian_path: str = "",
+        calendar_event_id: str = "",
+    ) -> dict[str, Any]:
+        now = _utc_now_iso()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                """
+                INSERT INTO reminders
+                    (title, notes, due_at, notify_before_minutes, status, obsidian_path, calendar_event_id, created_at)
+                VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+                """,
+                (
+                    title.strip(),
+                    notes.strip(),
+                    due_at.strip(),
+                    max(0, int(notify_before_minutes)),
+                    obsidian_path,
+                    calendar_event_id,
+                    now,
+                ),
+            )
+            rid = int(cur.lastrowid)
+        return self.get_reminder(rid) or {"id": rid, "title": title}
+
+    def get_reminder(self, reminder_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_reminders(self, status: str = "") -> list[dict[str, Any]]:
+        with self._lock:
+            if status.strip():
+                rows = self._conn.execute(
+                    "SELECT * FROM reminders WHERE status = ? ORDER BY CASE WHEN due_at='' THEN 1 ELSE 0 END, due_at ASC, id DESC",
+                    (status.strip(),),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM reminders ORDER BY CASE WHEN status='done' THEN 1 ELSE 0 END, CASE WHEN due_at='' THEN 1 ELSE 0 END, due_at ASC, id DESC"
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_reminder_notified(self, reminder_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE reminders SET status = 'notified', notified_at = ? WHERE id = ? AND status = 'pending'",
+                (_utc_now_iso(), reminder_id),
+            )
+
+    def complete_reminder(self, reminder_id_or_title: str | int) -> dict[str, Any] | None:
+        now = _utc_now_iso()
+        with self._lock, self._conn:
+            key = str(reminder_id_or_title).strip()
+            if key.isdigit():
+                row = self._conn.execute("SELECT * FROM reminders WHERE id = ?", (int(key),)).fetchone()
+            else:
+                row = self._conn.execute(
+                    "SELECT * FROM reminders WHERE LOWER(title) LIKE ? AND status != 'done' ORDER BY id DESC LIMIT 1",
+                    (f"%{key.lower()}%",),
+                ).fetchone()
+            if not row:
+                return None
+            rid = int(row["id"])
+            self._conn.execute(
+                "UPDATE reminders SET status = 'done', completed_at = ? WHERE id = ?",
+                (now, rid),
+            )
+        return self.get_reminder(rid)
+
+    def create_notification(
+        self,
+        *,
+        title: str,
+        body: str,
+        kind: str = "reminder",
+        source_agent: str = "librarian",
+        reminder_id: int | None = None,
+        event_uid: str = "",
+        link_path: str = "",
+    ) -> dict[str, Any]:
+        now = _utc_now_iso()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                """
+                INSERT INTO notifications
+                    (title, body, kind, source_agent, reminder_id, event_uid, link_path, is_read, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                (title.strip(), body.strip(), kind, source_agent, reminder_id, event_uid, link_path, now),
+            )
+            nid = int(cur.lastrowid)
+            row = self._conn.execute("SELECT * FROM notifications WHERE id = ?", (nid,)).fetchone()
+        return dict(row) if row else {"id": nid, "title": title}
+
+    def has_event_notification(self, event_uid: str) -> bool:
+        if not event_uid.strip():
+            return False
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM notifications WHERE event_uid = ? LIMIT 1",
+                (event_uid.strip(),),
+            ).fetchone()
+        return row is not None
+
+    def list_notifications(self, limit: int = 40) -> dict[str, Any]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM notifications ORDER BY is_read ASC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            unread_row = self._conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0").fetchone()
+        return {
+            "unread_count": int(unread_row["cnt"]) if unread_row else 0,
+            "notifications": [dict(r) for r in rows],
+        }
+
+    def mark_notification_read(self, notification_id: int) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE notifications SET is_read = 1 WHERE id = ?", (notification_id,))
+
+    def mark_all_notifications_read(self) -> int:
+        with self._lock, self._conn:
+            cur = self._conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
+            return cur.rowcount

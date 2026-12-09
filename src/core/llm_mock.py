@@ -6,11 +6,15 @@ import json
 import uuid
 from typing import Any
 
+from src.core.embeddings import local_semantic_vector
 from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
 
 
 class MockLLMClient:
     """Simulates orchestrator and specialist tool routing without calling any external API."""
+
+    def embed_text(self, text: str) -> list[float]:
+        return local_semantic_vector(text)
 
     def make_user_message(self, text: str) -> dict[str, Any]:
         return {"role": "user", "text": text}

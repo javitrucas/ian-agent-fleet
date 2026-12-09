@@ -64,9 +64,9 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="-6%",
         pitch="-6Hz",
         skills=(
-            "Búsqueda semántica en Obsidian",
-            "Deduplicación antes de crear notas",
-            "Plantillas YAML y diario",
+            "Organización dinámica y tags en Obsidian",
+            "Enlazado semántico (embeddings + lectura)",
+            "Recordatorios unificados y avisos",
             "Respaldo automático con Git",
         ),
     ),

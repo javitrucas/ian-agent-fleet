@@ -10,7 +10,7 @@ export type AgentId =
   | "memory"
   | "stt";
 
-export type DrawerKind = "calendar" | "notes" | "finances" | "backend" | "settings" | null;
+export type DrawerKind = "calendar" | "notes" | "finances" | "backend" | "settings" | "notifications" | null;
 
 export type ThemeMode = "dark" | "light";
 export type VoiceReplyPolicy = "match_input" | "always" | "never";
@@ -272,4 +272,36 @@ export interface FinancesDashboardResponse {
     tipo: string;
     metodo: string;
   }>;
+}
+
+export interface NotificationItem {
+  id: number;
+  title: string;
+  body: string;
+  kind: string;
+  source_agent: string;
+  reminder_id: number | null;
+  event_uid: string;
+  link_path: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface ReminderItem {
+  id: number;
+  title: string;
+  notes: string;
+  due_at: string;
+  notify_before_minutes: number;
+  status: "pending" | "notified" | "done" | string;
+  obsidian_path: string;
+  calendar_event_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationsResponse {
+  unread_count: number;
+  notifications: NotificationItem[];
+  reminders: ReminderItem[];
 }
