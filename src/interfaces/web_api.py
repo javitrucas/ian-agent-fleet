@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 _DEFAULT_WEB_SESSION = "web:local"
 _VALID_VOICE_POLICIES = {"match_input", "always", "never"}
 _VALID_THEMES = {"dark", "light"}
+_VALID_WRITING_TONES = {"cercano", "equilibrado", "directo"}
 
 
 class ChatRequest(BaseModel):
@@ -59,6 +60,7 @@ class QuickCalendarEventRequest(BaseModel):
 class RuntimeSettingsPatch(BaseModel):
     theme: str | None = None
     voice_reply_policy: str | None = None
+    writing_tone: str | None = None
     tts_max_chars: int | None = None
     max_history_messages: int | None = None
     orchestrator_model: str | None = None
@@ -104,6 +106,9 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
     theme = str(saved.get("theme") or "dark")
     if theme not in _VALID_THEMES:
         theme = "dark"
+    writing_tone = str(saved.get("writing_tone") or "cercano").strip().lower()
+    if writing_tone not in _VALID_WRITING_TONES:
+        writing_tone = "cercano"
 
     agent_models: dict[str, str] = {"orchestrator": container.orchestrator.orchestrator_model}
     for key, spec in container.orchestrator.specialists.items():
@@ -121,6 +126,7 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
     return {
         "theme": theme,
         "voice_reply_policy": policy,
+        "writing_tone": writing_tone,
         "tts_max_chars": getattr(container.tts_provider, "max_chars", container.settings.tts_max_chars),
         "max_history_messages": container.orchestrator.max_history_messages,
         "orchestrator_model": container.orchestrator.orchestrator_model,
@@ -658,6 +664,12 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             if patch.voice_reply_policy not in _VALID_VOICE_POLICIES:
                 raise HTTPException(status_code=400, detail="Política de voz inválida.")
             updates["voice_reply_policy"] = patch.voice_reply_policy
+
+        if patch.writing_tone is not None:
+            tone_clean = patch.writing_tone.strip().lower()
+            if tone_clean not in _VALID_WRITING_TONES:
+                raise HTTPException(status_code=400, detail="Tono inválido (usa 'cercano', 'equilibrado' o 'directo').")
+            updates["writing_tone"] = tone_clean
 
         if patch.tts_max_chars is not None:
             val = max(100, min(2000, int(patch.tts_max_chars)))

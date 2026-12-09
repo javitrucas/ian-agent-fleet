@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Moon, Settings as SettingsIcon, Sun, Volume2, X } from "lucide-react";
-import type { RuntimeSettingsResponse, ThemeMode, VoiceReplyPolicy } from "../types";
+import type { RuntimeSettingsResponse, ThemeMode, VoiceReplyPolicy, WritingTone } from "../types";
 import { ROLE_PROFILES } from "./IanFace";
 import { AgentTitle } from "./AgentTitle";
 import { DrawerShell } from "./uiMotion";
@@ -15,6 +15,7 @@ interface SettingsDrawerProps {
 export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, onSave, onClose }) => {
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [voicePolicy, setVoicePolicy] = useState<VoiceReplyPolicy>("match_input");
+  const [writingTone, setWritingTone] = useState<WritingTone>("cercano");
   const [maxHistory, setMaxHistory] = useState(12);
   const [ttsMaxChars, setTtsMaxChars] = useState(600);
   const [agentModels, setAgentModels] = useState<Record<string, string>>({});
@@ -28,6 +29,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     if (!settings) return;
     setTheme(settings.theme);
     setVoicePolicy(settings.voice_reply_policy);
+    setWritingTone((settings.writing_tone as WritingTone) || "cercano");
     setMaxHistory(settings.max_history_messages);
     setTtsMaxChars(settings.tts_max_chars);
     setAgentModels(settings.agent_models || {});
@@ -50,6 +52,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
       await onSave({
         theme,
         voice_reply_policy: voicePolicy,
+        writing_tone: writingTone,
         max_history_messages: maxHistory,
         tts_max_chars: ttsMaxChars,
         agent_models: agentModels,
@@ -242,6 +245,37 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Writing tone selector for the entire fleet */}
+        <div className="glass-pill rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs uppercase tracking-wider text-slate-400 block">Tono de escritura</span>
+            <span className="text-[11px] text-slate-500">Aplicado a Ian y especialistas</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ["cercano", "Cercano y humano"],
+                ["equilibrado", "Equilibrado"],
+                ["directo", "Directo"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                aria-pressed={writingTone === val}
+                onClick={() => setWritingTone(val)}
+                className={`pressable py-2 px-2 rounded-xl border text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70 ${
+                  writingTone === val
+                    ? "border-cyan-400/50 bg-cyan-500/15 text-white font-medium"
+                    : "border-white/10 text-slate-400 hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 

@@ -44,7 +44,7 @@ def build_engineer_agent(
             "   - Verifica obligatoriamente con `run_tests` y guarda commit en la rama (`commit_feature_branch(..., confirmed=true)`).\n"
             "   - Si el usuario te pide además mergear a `main` tras ver los tests en verde, llama a `merge_feature_to_main(..., confirmed=true)` e infórmale del `rollback_before_commit`.\n"
             "   - Acceso estrictamente bloqueado a `.env`, `credentials/`, `data/` y secretos.\n\n"
-            "Responde siempre en español de forma clara, técnica, honesta y directa."
+            "Responde en español con claridad humana, rigor técnico y honestidad, sin muletillas robóticas."
             f"{prefs_block}"
         )
 

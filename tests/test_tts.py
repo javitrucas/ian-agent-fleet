@@ -140,3 +140,19 @@ def test_telegram_voz_command_and_auto_voice_reply(tmp_path: Path) -> None:
         asyncio.run(_run())
     finally:
         container.db.close()
+
+
+def test_sanitize_for_speech_normalizes_currency_percent_and_tables() -> None:
+    raw = (
+        "| Categoría | Importe | Peso |\n"
+        "|---|---|---|\n"
+        "| Supermercado | 142,50 € | 38% |\n"
+        "Resumen — todo bajo control · sin picos."
+    )
+    spoken = sanitize_for_speech(raw, max_chars=400)
+    assert "|" not in spoken
+    assert "---" not in spoken
+    assert "€" not in spoken
+    assert "142,50 euros" in spoken
+    assert "38 por ciento" in spoken
+    assert "Resumen, todo bajo control, sin picos." in spoken

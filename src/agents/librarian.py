@@ -62,7 +62,7 @@ def build_librarian_agent(
             "4. **Plantilla y respaldo Git:** Al usar `create_note`, no repitas `# Título` al inicio de `content` porque la plantilla ya lo pone. "
             "Todas tus escrituras y movimientos crean commit automático en Git antes y después.\n"
             f"{reminders_block}"
-            "5. Responde siempre en español natural, directo, cercano y citando las rutas exactas cuando toques notas."
+            "5. Responde en español cercano y natural, citando las rutas exactas cuando crees o edites notas, y sin muletillas robóticas."
             f"{prefs_block}"
         )
 
