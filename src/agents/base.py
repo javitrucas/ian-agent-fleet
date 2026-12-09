@@ -219,16 +219,42 @@ def current_datetime_context(timezone_name: str) -> str:
     return f"Fecha y hora actual ({timezone_name}): {now.strftime('%Y-%m-%d %H:%M')} (ISO: {now.isoformat()})"
 
 
+_WRITING_TONE_INSTRUCTIONS: dict[str, str] = {
+    "cercano": (
+        "ESTILO DE COMUNICACIÓN (CERCANO Y HUMANO):\n"
+        "- Habla como una persona de confianza en español de España: natural, cálida, clara y directa.\n"
+        "- Evita por completo muletillas robóticas ('Entendido, procedo a...', 'He realizado la gestión...', 'Como IA...'), "
+        "repetir mecánicamente la pregunta del usuario o volcar JSON crudo.\n"
+        "- Ve al grano con naturalidad, usa negritas o listas ligeras cuando aporten claridad, y confirma los pasos críticos sin sonar burocrático."
+    ),
+    "equilibrado": (
+        "ESTILO DE COMUNICACIÓN (EQUILIBRADO):\n"
+        "- Mantén un tono amable, claro, ordenado y natural en español, evitando frases robóticas o burocráticas.\n"
+        "- Prioriza respuestas bien estructuradas con los datos exactos y un cierre útil."
+    ),
+    "directo": (
+        "ESTILO DE COMUNICACIÓN (DIRECTO AL GRANO):\n"
+        "- Sé breve, preciso y natural en español: prioriza el dato, la acción ejecutada o el resumen en pocas líneas, "
+        "sin rodeos ni fórmulas de cortesía innecesarias."
+    ),
+}
+
+
 def apply_runtime_personality(db: Database, agent_name: str, base_prompt: str) -> str:
-    """Append user-customized personality/instructions stored in SQLite for `agent_name`."""
+    """Append active writing tone guidance and user-customized instructions stored in SQLite."""
     try:
         saved = db.get_runtime_settings()
     except Exception:
         return base_prompt
+
+    result = base_prompt
+    tone = str(saved.get("writing_tone") or "cercano").strip().lower()
+    tone_block = _WRITING_TONE_INSTRUCTIONS.get(tone) or _WRITING_TONE_INSTRUCTIONS["cercano"]
+    result = f"{result}\n\n{tone_block}"
+
     custom_map = saved.get("agent_custom_prompts")
-    if not isinstance(custom_map, dict):
-        return base_prompt
-    custom_text = str(custom_map.get(agent_name, "") or "").strip()
-    if not custom_text:
-        return base_prompt
-    return f"{base_prompt}\n\nPERSONALIDAD E INSTRUCCIONES PERSONALIZADAS DEL USUARIO:\n{custom_text}"
+    if isinstance(custom_map, dict):
+        custom_text = str(custom_map.get(agent_name, "") or "").strip()
+        if custom_text:
+            result = f"{result}\n\nPERSONALIDAD E INSTRUCCIONES PERSONALIZADAS DEL USUARIO:\n{custom_text}"
+    return result

@@ -17,10 +17,14 @@ from src.core.agent_catalog import get_agent_profile
 logger = logging.getLogger(__name__)
 
 _CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
+_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$", re.MULTILINE)
+_TABLE_PIPE_RE = re.compile(r"\s*\|\s*")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 _INLINE_CODE_RE = re.compile(r"`([^`]*)`")
 _HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+", re.MULTILINE)
 _BULLET_RE = re.compile(r"^\s*[-*•]\s+", re.MULTILINE)
+_EURO_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*€")
+_PCT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 _MULTISPACE_RE = re.compile(r"\s+")
 _EMOJI_NOISE_RE = re.compile(r"[🎙️🤖📚📅💰🧠✅❌⚠️«»]")
 
@@ -49,16 +53,22 @@ class TTSProvider(Protocol):
 
 
 def sanitize_for_speech(text: str, max_chars: int = 600) -> str:
-    """Strip Markdown/JSON/symbols and cap length so spoken replies sound natural."""
+    """Strip Markdown/JSON/symbols and normalize units so spoken replies sound natural."""
     cleaned = _CODE_BLOCK_RE.sub(" (tienes los detalles técnicos en el mensaje) ", text or "")
+    cleaned = _TABLE_SEP_RE.sub("", cleaned)
+    cleaned = _TABLE_PIPE_RE.sub(", ", cleaned)
     cleaned = _LINK_RE.sub(r"\1", cleaned)
     cleaned = _INLINE_CODE_RE.sub(r"\1", cleaned)
     cleaned = _HEADING_RE.sub("", cleaned)
     cleaned = _BULLET_RE.sub(". ", cleaned)
     cleaned = cleaned.replace("**", "").replace("__", "").replace("~~", "")
+    cleaned = _EURO_RE.sub(r"\1 euros", cleaned).replace("€", " euros")
+    cleaned = _PCT_RE.sub(r"\1 por ciento", cleaned)
+    cleaned = cleaned.replace(" — ", ", ").replace(" · ", ", ")
     cleaned = _EMOJI_NOISE_RE.sub("", cleaned)
-    cleaned = _MULTISPACE_RE.sub(" ", cleaned).strip()
+    cleaned = _MULTISPACE_RE.sub(" ", cleaned).strip(" ,")
     cleaned = re.sub(r"^\.\s*", "", cleaned)
+    cleaned = re.sub(r"(,\s*){2,}", ", ", cleaned)
 
     if not cleaned:
         return ""

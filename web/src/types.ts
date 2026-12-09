@@ -14,6 +14,7 @@ export type DrawerKind = "calendar" | "notes" | "finances" | "backend" | "settin
 
 export type ThemeMode = "dark" | "light";
 export type VoiceReplyPolicy = "match_input" | "always" | "never";
+export type WritingTone = "cercano" | "equilibrado" | "directo";
 
 export interface PendingConfirmation {
   confirmation_id: number;
@@ -161,6 +162,7 @@ export interface BackendOverviewResponse {
 export interface RuntimeSettingsResponse {
   theme: ThemeMode;
   voice_reply_policy: VoiceReplyPolicy;
+  writing_tone?: WritingTone;
   tts_max_chars: number;
   max_history_messages: number;
   orchestrator_model: string;

@@ -68,3 +68,43 @@ def test_orchestrator_routes_all_three_specialists_and_logs_sqlite(tmp_path: Pat
         assert "delete_event" in tool_names
     finally:
         container.db.close()
+
+
+def test_orchestrator_prompt_fleet_map_writing_tone_and_hydrogen_dispatch(monkeypatch, tmp_path: Path) -> None:
+    container = build_app_container(_make_test_settings(tmp_path))
+    try:
+        # Fleet capability map must describe all 6 specialists cleanly
+        prompt_default = container.orchestrator._build_orchestrator_prompt("web:test")
+        for agent_name in ("Aitor", "Claudia", "Jaime", "Natalia", "Valencia", "Maia"):
+            assert agent_name in prompt_default
+        assert "CERCANO Y HUMANO" in prompt_default
+
+        # Switching writing_tone in runtime settings updates Ian & specialists
+        container.db.set_runtime_settings({"writing_tone": "directo"})
+        prompt_directo = container.orchestrator._build_orchestrator_prompt("web:test")
+        assert "DIRECTO AL GRANO" in prompt_directo
+
+        # Dispatch via Antigravity SDK when Ian uses gemini-4-hydrogen (with live LLM mode enabled)
+        from dataclasses import replace
+
+        container.orchestrator.settings = replace(
+            container.orchestrator.settings, use_mock_llm=False, gemini_api_key="dummy-key"
+        )
+        container.orchestrator.orchestrator_model = "gemini-4-hydrogen"
+        captured: dict[str, str] = {}
+
+        def _fake_antigravity_sdk(**kwargs):
+            captured["model"] = kwargs["model_name"]
+            return {
+                "reply": "Aquí tienes tu semana organizada con calma.",
+                "tools_executed": [],
+                "input_tokens": 120,
+                "output_tokens": 45,
+            }
+
+        monkeypatch.setattr("src.agents.orchestrator.run_agent_via_antigravity_sdk", _fake_antigravity_sdk)
+        res = container.orchestrator.handle_user_message("web:test", "¿Qué agentes tenemos listos?")
+        assert captured["model"] == "gemini-4-hydrogen"
+        assert "organizada con calma" in res.reply
+    finally:
+        container.db.close()

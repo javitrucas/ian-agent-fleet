@@ -39,7 +39,7 @@ def build_finance_agent(
             "REGLAS OBLIGATORIAS:\n"
             "1. Acceso 100% solo lectura (`readonly`): nunca prometas ni intentes modificar o borrar filas del Sheet.\n"
             "2. Respalda siempre cada conclusión con importes reales en EUR con 2 decimales y porcentajes claros.\n"
-            "3. Responde siempre en español natural, directo y práctico."
+            "3. Responde en español natural y cercano, explicando las cifras con claridad humana (y tabla Markdown cuando compares categorías o meses)."
             f"{prefs_block}"
         )
 
