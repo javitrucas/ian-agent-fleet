@@ -319,6 +319,191 @@ class CalendarService:
             "multiday_or_allday_conflicts": multiday_conflicts,
         }
 
+    def find_free_slots(
+        self,
+        date_from: str = "",
+        date_to: str = "",
+        duration_minutes: int = 60,
+        start_hour: int = 9,
+        end_hour: int = 21,
+        ignore_allday: bool = False,
+    ) -> dict[str, Any]:
+        """Find available free time blocks >= duration_minutes across all calendars for each day in range."""
+        tz = _get_tz(self.timezone_name)
+        now_local = datetime.now(tz)
+        try:
+            d_start = (
+                _parse_iso(date_from, self.timezone_name).date()
+                if date_from.strip()
+                else now_local.date()
+            )
+            d_end = (
+                _parse_iso(date_to, self.timezone_name).date()
+                if date_to.strip()
+                else d_start
+            )
+        except Exception as exc:
+            return {"status": "error", "message": f"Formato de fecha inválido: {exc}", "slots": []}
+
+        if d_end < d_start:
+            d_end = d_start
+        # Cap scan at 14 days so tool calls stay fast and readable
+        if (d_end - d_start).days > 14:
+            d_end = d_start + timedelta(days=14)
+
+        dur_min = max(15, int(duration_minutes or 60))
+        h_start = max(0, min(23, int(start_hour)))
+        h_end = max(h_start + 1, min(24, int(end_hour)))
+
+        win_start = datetime(d_start.year, d_start.month, d_start.day, 0, 0, tzinfo=tz)
+        win_end = datetime(d_end.year, d_end.month, d_end.day, 23, 59, 59, tzinfo=tz)
+        listed = self.list_events(start_iso=win_start.isoformat(), end_iso=win_end.isoformat(), max_results=200)
+
+        busy_raw: list[tuple[datetime, datetime]] = []
+        for ev in listed.get("events", []):
+            ev_s = _parse_iso(ev["start"], self.timezone_name).astimezone(tz)
+            ev_e = _parse_iso(ev["end"], self.timezone_name).astimezone(tz)
+            if ignore_allday and (_is_date_only(ev["start"]) or (ev_e - ev_s) >= timedelta(hours=24)):
+                continue
+            busy_raw.append((ev_s, ev_e))
+
+        slots: list[dict[str, Any]] = []
+        cur_day = d_start
+        while cur_day <= d_end:
+            day_open = datetime(cur_day.year, cur_day.month, cur_day.day, h_start, 0, tzinfo=tz)
+            if cur_day == now_local.date() and now_local > day_open:
+                # Round up to next quarter hour for today
+                q_min = ((now_local.minute // 15) + 1) * 15
+                day_open = now_local.replace(minute=0, second=0, microsecond=0) + timedelta(minutes=q_min)
+            if h_end == 24:
+                day_close = datetime(cur_day.year, cur_day.month, cur_day.day, 0, 0, tzinfo=tz) + timedelta(days=1)
+            else:
+                day_close = datetime(cur_day.year, cur_day.month, cur_day.day, h_end, 0, tzinfo=tz)
+
+            if day_open < day_close:
+                intervals = sorted(
+                    (
+                        (max(day_open, s), min(day_close, e))
+                        for s, e in busy_raw
+                        if _overlaps(day_open, day_close, s, e)
+                    ),
+                    key=lambda x: x[0],
+                )
+                merged_busy: list[tuple[datetime, datetime]] = []
+                for s, e in intervals:
+                    if not merged_busy or s > merged_busy[-1][1]:
+                        merged_busy.append((s, e))
+                    else:
+                        merged_busy[-1] = (merged_busy[-1][0], max(merged_busy[-1][1], e))
+
+                cursor = day_open
+                for bs, be in merged_busy:
+                    gap_min = int((bs - cursor).total_seconds() // 60)
+                    if gap_min >= dur_min:
+                        slots.append(
+                            {
+                                "date": cur_day.isoformat(),
+                                "start": cursor.isoformat(),
+                                "end": bs.isoformat(),
+                                "duration_minutes": gap_min,
+                                "label": f"{cursor.strftime('%H:%M')} - {bs.strftime('%H:%M')}",
+                            }
+                        )
+                    cursor = max(cursor, be)
+                tail_min = int((day_close - cursor).total_seconds() // 60)
+                if tail_min >= dur_min:
+                    slots.append(
+                        {
+                            "date": cur_day.isoformat(),
+                            "start": cursor.isoformat(),
+                            "end": day_close.isoformat(),
+                            "duration_minutes": tail_min,
+                            "label": f"{cursor.strftime('%H:%M')} - {day_close.strftime('%H:%M')}",
+                        }
+                    )
+            cur_day += timedelta(days=1)
+
+        return {
+            "status": "ok",
+            "date_from": d_start.isoformat(),
+            "date_to": d_end.isoformat(),
+            "min_duration_minutes": dur_min,
+            "ignore_allday": ignore_allday,
+            "count": len(slots),
+            "slots": slots,
+        }
+
+    def quick_reschedule(
+        self,
+        event_query: str,
+        new_start_iso: str,
+        new_end_iso: str = "",
+        target_calendar: str = "",
+        confirmed: bool = False,
+        allow_overlap: bool = False,
+    ) -> dict[str, Any]:
+        """Find an event by title fragment and delegate to update_event (preserving duration & confirmation guard)."""
+        query = (event_query or "").strip().lower()
+        if not query:
+            return {"status": "error", "message": "Indica parte del título del evento a reprogramar."}
+
+        tz = _get_tz(self.timezone_name)
+        now_local = datetime.now(tz)
+        listed = self.list_events(
+            start_iso=(now_local - timedelta(days=7)).isoformat(),
+            end_iso=(now_local + timedelta(days=60)).isoformat(),
+            max_results=200,
+        )
+        matches = [ev for ev in listed.get("events", []) if query in ev.get("title", "").lower()]
+        if not matches:
+            return {
+                "status": "not_found",
+                "query": event_query,
+                "message": f"No encontré ningún evento próximo cuyo título incluya '{event_query}'.",
+            }
+        if len(matches) > 1:
+            exact = [ev for ev in matches if ev.get("title", "").strip().lower() == query]
+            if len(exact) == 1:
+                matches = exact
+            else:
+                return {
+                    "status": "ambiguous",
+                    "query": event_query,
+                    "matches": [
+                        {
+                            "id": ev["id"],
+                            "title": ev["title"],
+                            "start": ev["start"],
+                            "end": ev["end"],
+                            "calendar_name": ev.get("calendar_name", ""),
+                        }
+                        for ev in matches[:6]
+                    ],
+                    "message": "Hay varios eventos que coinciden. Indica cuál exacto o su ID.",
+                }
+
+        ev = matches[0]
+        resolved_end = new_end_iso.strip()
+        if not resolved_end:
+            old_s = _parse_iso(ev["start"], self.timezone_name)
+            old_e = _parse_iso(ev["end"], self.timezone_name)
+            orig_delta = old_e - old_s if old_e > old_s else timedelta(hours=1)
+            if _is_date_only(new_start_iso):
+                resolved_end = new_start_iso.strip()
+            else:
+                new_s_dt = _parse_iso(new_start_iso, self.timezone_name)
+                resolved_end = (new_s_dt + orig_delta).isoformat()
+
+        return self.update_event(
+            event_id=ev["id"],
+            start_iso=new_start_iso,
+            end_iso=resolved_end,
+            calendar_id=ev.get("calendar_id", ""),
+            target_calendar=target_calendar,
+            confirmed=confirmed,
+            allow_overlap=allow_overlap,
+        )
+
     def create_event(
         self,
         title: str,
@@ -603,7 +788,7 @@ class CalendarService:
         return {"status": "cancelled", "summary_text": row["summary_text"]}
 
     def build_tools(self) -> list[ToolSpec]:
-        """Expose the 5 Calendar tools as provider-agnostic ToolSpecs."""
+        """Expose Calendar tools as provider-agnostic ToolSpecs."""
         return [
             ToolSpec(
                 name="list_events",
@@ -631,6 +816,25 @@ class CalendarService:
                     "required": ["start_iso", "end_iso"],
                 },
                 func=self.check_availability,
+            ),
+            ToolSpec(
+                name="find_free_slots",
+                description=(
+                    "Busca bloques horarios libres en uno o varios días (por defecto hoy, horario 09:00-21:00) "
+                    "para recomendar huecos disponibles de al menos `duration_minutes`."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "date_from": {"type": "string", "description": "Fecha inicio AAAA-MM-DD (por defecto hoy)."},
+                        "date_to": {"type": "string", "description": "Fecha fin AAAA-MM-DD (por defecto igual a date_from)."},
+                        "duration_minutes": {"type": "integer", "description": "Duración mínima del hueco en minutos (por defecto 60)."},
+                        "start_hour": {"type": "integer", "description": "Hora inicio del tramo diario (0-23, defecto 9)."},
+                        "end_hour": {"type": "integer", "description": "Hora fin del tramo diario (1-24, defecto 21)."},
+                        "ignore_allday": {"type": "boolean", "description": "Si true, ignora eventos de todo el día/varios días al calcular huecos por horas."},
+                    },
+                },
+                func=self.find_free_slots,
             ),
             ToolSpec(
                 name="create_event",
@@ -690,6 +894,27 @@ class CalendarService:
                 func=self.update_event,
             ),
             ToolSpec(
+                name="quick_reschedule",
+                description=(
+                    "Reprograma o mueve un evento buscándolo por su título (sin necesitar el ID previo), "
+                    "manteniendo la duración si no pasas `new_end_iso`. OBLIGATORIO: deja confirmed=false "
+                    "salvo que el usuario ya haya confirmado explícitamente mover ese evento."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "event_query": {"type": "string", "description": "Título o fragmento del evento a mover."},
+                        "new_start_iso": {"type": "string", "description": "Nuevo inicio ISO-8601 local o AAAA-MM-DD."},
+                        "new_end_iso": {"type": "string", "description": "Nuevo fin opcional (si se omite conserva la duración original)."},
+                        "target_calendar": {"type": "string", "description": "Calendario destino opcional (ej. 'Nuestra Calendario')."},
+                        "confirmed": {"type": "boolean", "description": "False inicialmente; true solo si el usuario confirmó."},
+                        "allow_overlap": {"type": "boolean", "description": "True solo si el usuario pidió ignorar solapamientos."},
+                    },
+                    "required": ["event_query", "new_start_iso"],
+                },
+                func=self.quick_reschedule,
+            ),
+            ToolSpec(
                 name="delete_event",
                 description=(
                     "Elimina un evento existente. OBLIGATORIO: deja confirmed=false salvo que el usuario "
@@ -700,10 +925,6 @@ class CalendarService:
                     "properties": {
                         "event_id": {"type": "string", "description": "ID del evento a eliminar."},
                         "calendar_id": {"type": "string", "description": "ID del calendario actual al que pertenece el evento."},
-                        "target_calendar": {
-                            "type": "string",
-                            "description": "Calendario destino opcional si hay que mover el evento a otro calendario (ej. 'Nuestra Calendario').",
-                        },
                         "confirmed": {
                             "type": "boolean",
                             "description": "Debe ser false inicialmente para pedir confirmación al usuario.",

@@ -256,3 +256,61 @@ def test_finance_compare_anomalies_recurring_and_forecast(monkeypatch, tmp_path:
     assert fc["current_fixed_eur"] == 850.0
     assert fc["projected_consumption_eur"] >= fc["current_consumption_eur"]
     assert fc["projected_savings_eur"] == round(2600.0 - fc["projected_consumption_eur"], 2)
+
+
+def test_calendar_find_free_slots_and_quick_reschedule(tmp_path: Path) -> None:
+    db = Database(tmp_path / "demo.db")
+    cal = CalendarService(
+        use_mock=True,
+        db=db,
+        data_dir=tmp_path,
+        credentials_path=tmp_path / "missing.json",
+        token_path=tmp_path / "token.json",
+        timezone_name="Europe/Madrid",
+    )
+
+    tz = ZoneInfo("Europe/Madrid")
+    target_day = (datetime.now(tz) + timedelta(days=4)).date()
+    day_str = target_day.isoformat()
+
+    # Add an all-day banner and a 12:00-13:00 meeting on target_day
+    cal.create_event(title="Viaje de todo el día", start_iso=day_str, end_iso=day_str)
+    cal.create_event(
+        title="Comida equipo",
+        start_iso=f"{day_str}T12:00:00",
+        end_iso=f"{day_str}T13:00:00",
+        allow_overlap=True,
+    )
+
+    # Ignoring all-day should expose morning & afternoon free blocks around 12:00-13:00
+    free = cal.find_free_slots(
+        date_from=day_str,
+        date_to=day_str,
+        duration_minutes=60,
+        start_hour=9,
+        end_hour=18,
+        ignore_allday=True,
+    )
+    assert free["status"] == "ok"
+    assert any("09:00 - 12:00" == s["label"] for s in free["slots"])
+    assert any("13:00 - 18:00" == s["label"] for s in free["slots"])
+
+    # Quick reschedule by title fragment must ask confirmation first and preserve 1h duration
+    token = current_session_var.set("web:claudia-test")
+    try:
+        req = cal.quick_reschedule(
+            event_query="Comida equipo",
+            new_start_iso=f"{day_str}T15:00:00",
+            confirmed=False,
+            allow_overlap=True,
+        )
+        assert req["status"] == "confirmation_required"
+        assert "16:00:00" in req["proposed_changes"]["end_iso"]
+
+        done = cal.execute_pending_confirmation(req["confirmation_id"], session_id="web:claudia-test", allow_overlap=True)
+        assert done["status"] == "updated"
+        assert done["event"]["start"].startswith(f"{day_str}T15:00:00")
+        assert done["event"]["end"].startswith(f"{day_str}T16:00:00")
+    finally:
+        current_session_var.reset(token)
+        db.close()
