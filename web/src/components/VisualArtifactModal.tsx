@@ -39,13 +39,29 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
 
   const downloadArtifact = () => {
     if (!artifact) return;
-    const blob = new Blob([artifact.svg || artifact.html], {
-      type: artifact.svg ? "image/svg+xml" : "text/html",
+    const isSvg = viewMode === "svg" && Boolean(artifact.svg);
+    const content = isSvg ? artifact.svg : themedHtml || artifact.svg;
+    const blob = new Blob([content], {
+      type: isSvg ? "image/svg+xml" : "text/html",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${artifact.artifact_id}.${artifact.svg ? "svg" : "html"}`;
+    a.download = `${artifact.artifact_id}.${isSvg ? "svg" : "html"}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadPng = () => {
+    if (!artifact?.png_b64) return;
+    const bin = atob(artifact.png_b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: "image/png" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${artifact.artifact_id}.png`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -102,12 +118,23 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                 </div>
               )}
 
+              {artifact.png_b64 && (
+                <button
+                  type="button"
+                  onClick={downloadPng}
+                  aria-label="Descargar imagen PNG"
+                  className="pressable px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                  title="Descargar PNG"
+                >
+                  PNG
+                </button>
+              )}
               <button
                 type="button"
                 onClick={downloadArtifact}
-                aria-label="Descargar visualización"
+                aria-label={`Descargar visualización (${viewMode === "svg" && artifact.svg ? "SVG" : "HTML"})`}
                 className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
-                title="Descargar visualización"
+                title={viewMode === "svg" && artifact.svg ? "Descargar SVG" : "Descargar HTML"}
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
               </button>

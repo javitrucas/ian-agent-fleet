@@ -252,11 +252,41 @@ def _build_static_svg(
         parts.append("</svg>")
         return "".join(parts)
 
-    # Bar / Grouped Bar / Line
+    # KPI Cards Grid (for executive / financial summaries)
+    if chart_type == "kpi_grid" and series:
+        vals = series[0]["values"]
+        cols = min(3, max(1, len(labels)))
+        rows_cnt = math.ceil(len(labels) / cols)
+        card_w = (w - 68 - (cols - 1) * 14) / cols
+        card_h = min(132, max(84, (h - 118 - (rows_cnt - 1) * 14) / max(1, rows_cnt)))
+        for idx, lbl in enumerate(labels[:6]):
+            r_idx, c_idx = divmod(idx, cols)
+            cx = 34 + c_idx * (card_w + 14)
+            cy = 96 + r_idx * (card_h + 14)
+            col = _TEATRO_PALETTE[idx % len(_TEATRO_PALETTE)]
+            val = vals[idx] if idx < len(vals) else 0.0
+            parts.append(
+                f'<rect x="{cx:.1f}" y="{cy:.1f}" width="{card_w:.1f}" height="{card_h:.1f}" rx="12" fill="#1F1C27" stroke="#2F2A3A" stroke-width="1"/>'
+            )
+            parts.append(f'<circle cx="{cx + 18:.1f}" cy="{cy + 24:.1f}" r="4.5" fill="{col}"/>')
+            parts.append(
+                f'<text x="{cx + 30:.1f}" y="{cy + 28:.1f}" fill="#A0978B" font-size="11.5" font-family="sans-serif">{esc(lbl[:24])}</text>'
+            )
+            parts.append(
+                f'<text x="{cx + 18:.1f}" y="{cy + card_h - 24:.1f}" fill="#ECE6DB" font-size="22" font-weight="700" font-family="monospace">{esc(_fmt_num(val, unit))}</text>'
+            )
+        parts.append("</svg>")
+        return "".join(parts)
+
+    # Bar / Grouped Bar / Stacked Bar / Line
     pad_l, pad_r, pad_t, pad_b = 70, 36, 108, 68
     plot_w = w - pad_l - pad_r
     plot_h = h - pad_t - pad_b
-    max_val = max([v for s in series for v in s["values"]] + [1.0]) * 1.15
+    if chart_type == "stacked_bar":
+        cat_totals = [sum(max(0.0, s["values"][ci]) for s in series) for ci in range(len(labels))]
+        max_val = max(cat_totals + [1.0]) * 1.15
+    else:
+        max_val = max([v for s in series for v in s["values"]] + [1.0]) * 1.15
     if max_val <= 0:
         max_val = 1.0
 
@@ -291,6 +321,31 @@ def _build_static_svg(
         for ci, lbl in enumerate(labels):
             px = pad_l + (ci * step_x if n_cats > 1 else plot_w / 2)
             parts.append(f'<text x="{px:.1f}" y="{h - 28}" text-anchor="middle" fill="#A0978B" font-size="10.5" font-family="sans-serif">{esc(lbl[:12])}</text>')
+    elif chart_type == "stacked_bar":
+        group_w = plot_w / max(1, n_cats)
+        bar_w = min(48.0, max(16.0, group_w * 0.54))
+        for ci, lbl in enumerate(labels):
+            gx = pad_l + ci * group_w + group_w / 2
+            bx = gx - bar_w / 2
+            acc_h = 0.0
+            total_cat = 0.0
+            for s in series:
+                v = max(0.0, s["values"][ci])
+                total_cat += v
+                bh = (v / max_val) * plot_h if v > 0 else 0.0
+                acc_h += bh
+                by = pad_t + plot_h - acc_h
+                if bh > 1.0:
+                    parts.append(
+                        f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="3" fill="{s["color"]}"/>'
+                    )
+            if acc_h > 6 and n_cats <= 8:
+                parts.append(
+                    f'<text x="{gx:.1f}" y="{pad_t + plot_h - acc_h - 6:.1f}" text-anchor="middle" fill="#ECE6DB" font-size="10" font-family="monospace">{esc(_fmt_num(total_cat, unit))}</text>'
+                )
+            parts.append(
+                f'<text x="{gx:.1f}" y="{h - 28}" text-anchor="middle" fill="#A0978B" font-size="10.5" font-family="sans-serif">{esc(lbl[:12])}</text>'
+            )
     else:
         group_w = plot_w / max(1, n_cats)
         n_ser = max(1, len(series))
@@ -438,6 +493,12 @@ def build_teatro_visual(
   tr:hover td {{ background: var(--track); }}
   .microbar {{ height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 4px; }}
   .microfill {{ height: 100%; border-radius: 999px; }}
+  .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-top: 4px; }}
+  .kpi-card {{ background: var(--track); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; transition: border-color .16s, transform .16s; }}
+  .kpi-card:hover {{ border-color: var(--tip-border); transform: translateY(-1px); }}
+  .kpi-head {{ display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }}
+  .kpi-val {{ margin-top: 10px; font-family: "Fraunces", Georgia, serif; font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); }}
+  .kpi-sub {{ margin-top: 4px; font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; }}
 </style>
 </head>
 <body>
@@ -465,7 +526,11 @@ const hiddenSeries = new Set();
 const preferRanked = DATA.series.length === 1 && DATA.labels.length >= 3 && (DATA.chartType === "bar" || DATA.chartType === "horizontal_bar" || !DATA.chartType);
 let mode = DATA.columns.length && !DATA.series.length
   ? "table"
-  : (DATA.chartType === "donut" ? "donut" : (DATA.chartType === "line" || DATA.chartType === "area" ? "line" : (preferRanked ? "hbar" : "bar")));
+  : (DATA.chartType === "kpi_grid"
+      ? "kpi"
+      : (DATA.chartType === "stacked_bar"
+          ? "stacked"
+          : (DATA.chartType === "donut" ? "donut" : (DATA.chartType === "line" || DATA.chartType === "area" ? "line" : (preferRanked ? "hbar" : "bar")))));
 
 function fmt(v) {{
   const n = Number(v || 0);
@@ -508,8 +573,10 @@ function renderHero(active) {{
 
 function renderTabs() {{
   const opts = DATA.series.length ? [
+    ...(DATA.chartType === "kpi_grid" ? [["kpi", "KPIs"]] : []),
     ["hbar", "Ranking"],
     ["bar", "Columnas"],
+    ...(DATA.series.length >= 2 ? [["stacked", "Apilado"]] : []),
     ...(DATA.series.length === 1 ? [["donut", "Anillo"]] : [["line", "Tendencia"]]),
     ...(DATA.series.length === 1 ? [["line", "Curva"]] : []),
     ["table", "Tabla"],
@@ -563,6 +630,17 @@ function render() {{
   renderHero(active);
   renderLegend();
   if (mode === "table") {{ renderTable(); return; }}
+  if (mode === "kpi" && active.length) {{
+    const s0 = active[0];
+    const total = s0.values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    stage.innerHTML = `<div class="kpi-grid">${{DATA.labels.map((lb, i) => {{
+      const v = s0.values[i] ?? 0;
+      const pct = ((Math.max(0, v) / total) * 100).toFixed(1);
+      const col = DATA.palette[i % DATA.palette.length];
+      return `<div class="kpi-card"><div class="kpi-head"><span class="dot" style="background:${{col}}"></span><span>${{lb}}</span></div><div class="kpi-val">${{fmt(v)}}</div><div class="kpi-sub">${{s0.name}} · ${{pct}}%</div></div>`;
+    }}).join("")}}</div>`;
+    return;
+  }}
 
   const inkCol = cssVar("--ink", "#F6F1E7");
   const mutedCol = cssVar("--muted", "#A99F91");
@@ -643,7 +721,9 @@ function render() {{
     return;
   }}
 
-  const maxV = Math.max(...active.flatMap(s => s.values), 1) * 1.12;
+  const maxV = mode === "stacked"
+    ? Math.max(...DATA.labels.map((_, ci) => active.reduce((acc, s) => acc + Math.max(0, s.values[ci] || 0), 0)), 1) * 1.12
+    : Math.max(...active.flatMap(s => s.values), 1) * 1.12;
   if (mode === "hbar") {{
     const pL = 136, pR = 114, pT = 10, rowH = 44;
     const pW = W - pL - pR;
@@ -716,6 +796,43 @@ function render() {{
     DATA.labels.forEach((lb, ci) => {{
       const x = pL + (DATA.labels.length > 1 ? ci * sx : pW / 2);
       svg.insertAdjacentHTML("beforeend", `<text x="${{x}}" y="${{H - 12}}" text-anchor="middle" fill="${{mutedCol}}" font-size="10.5">${{lb.slice(0, 12)}}</text>`);
+    }});
+    return;
+  }}
+
+  if (mode === "stacked") {{
+    const gw = pW / Math.max(1, DATA.labels.length);
+    const bw = Math.min(44, Math.max(14, gw * 0.56));
+    DATA.labels.forEach((lb, ci) => {{
+      const gx = pL + ci * gw + gw / 2;
+      const bx = gx - bw / 2;
+      let accH = 0;
+      let totalCat = 0;
+      const g = document.createElementNS(ns, "g");
+      g.setAttribute("class", "datum");
+      active.forEach((s) => {{
+        const v = Math.max(0, s.values[ci] || 0);
+        totalCat += v;
+        const bh = v > 0 ? Math.max(2, (v / maxV) * pH) : 0;
+        accH += bh;
+        const by = pT + pH - accH;
+        if (bh > 0.5) {{
+          const r = document.createElementNS(ns, "rect");
+          r.setAttribute("x", bx); r.setAttribute("y", by); r.setAttribute("width", bw); r.setAttribute("height", bh); r.setAttribute("rx", 3);
+          r.setAttribute("fill", s.color);
+          g.appendChild(r);
+        }}
+      }});
+      if (DATA.labels.length <= 8 && accH > 8) {{
+        g.insertAdjacentHTML("beforeend", `<text x="${{gx}}" y="${{pT + pH - accH - 7}}" text-anchor="middle" fill="${{inkCol}}" font-size="10.5" font-family="ui-monospace, monospace">${{fmt(totalCat)}}</text>`);
+      }}
+      g.addEventListener("mousemove", (e) => {{
+        const lines = active.map(s => `${{s.name}}: <strong>${{fmt(s.values[ci] || 0)}}</strong>`).join("<br/>");
+        showTip(e, `<strong>${{lb}}</strong> · Total ${{fmt(totalCat)}}<br/>${{lines}}`);
+      }});
+      attachDim(g);
+      svg.appendChild(g);
+      svg.insertAdjacentHTML("beforeend", `<text x="${{gx}}" y="${{H - 12}}" text-anchor="middle" fill="${{mutedCol}}" font-size="10.5">${{lb.slice(0, 12)}}</text>`);
     }});
     return;
   }}

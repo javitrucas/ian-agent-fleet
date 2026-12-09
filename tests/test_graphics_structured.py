@@ -46,3 +46,42 @@ def test_structured_table_generates_html_and_svg():
     assert artifacts is not None and len(artifacts) == 1
     assert "Supermercado" in artifacts[0].html
     assert "45,37 €" in artifacts[0].svg
+
+
+def test_stacked_bar_and_kpi_grid_generate_clean_html_and_svg():
+    svc = GraphicsService()
+    token = current_artifacts_var.set([])
+    try:
+        res_stacked = svc.create_visual_artifact(
+            title="Fijos vs Variables",
+            kind="chart",
+            summary="Composición mensual",
+            chart_type="stacked_bar",
+            labels=["Oct", "Nov", "Dic"],
+            series=[
+                {"name": "Fijos", "values": [700, 710, 720]},
+                {"name": "Variables", "values": [320, 410, 290]},
+            ],
+            unit="€",
+        )
+        res_kpi = svc.create_visual_artifact(
+            title="Resumen Ejecutivo",
+            kind="dashboard",
+            summary="Métricas clave",
+            chart_type="kpi_grid",
+            labels=["Ingresos", "Gastos", "Ahorro"],
+            series=[{"name": "Diciembre", "values": [2400, 1010, 1390]}],
+            unit="€",
+        )
+        artifacts = current_artifacts_var.get()
+    finally:
+        current_artifacts_var.reset(token)
+
+    assert res_stacked["status"] == "ok"
+    assert res_kpi["status"] == "ok"
+    assert artifacts is not None and len(artifacts) == 2
+    assert "stacked_bar" in artifacts[0].html
+    assert "Fijos" in artifacts[0].svg
+    assert "kpi-grid" in artifacts[1].html
+    assert "Ingresos" in artifacts[1].svg
+    assert "2.400 €" in artifacts[1].svg
