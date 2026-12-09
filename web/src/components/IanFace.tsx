@@ -61,11 +61,11 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
     id: "orchestrator",
     name: "Ian",
     profession: "Orquestador",
-    color: "#38BDF8",
-    fill: "#F1F5F9",
-    listeningFill: "#A5F3FC",
-    speakingFill: "#E0F2FE",
-    ringStyle: "rgba(56, 189, 248, 0.45)",
+    color: "#E89B48",
+    fill: "#F6F1E7",
+    listeningFill: "#FDE68A",
+    speakingFill: "#FFFBEB",
+    ringStyle: "rgba(232, 155, 72, 0.52)",
     lRx: 20.5,
     lRy: 23.5,
     rRx: 19.5,
@@ -751,12 +751,21 @@ export const IanFace: React.FC<IanFaceProps> = ({
     <div className="relative flex flex-col items-center justify-center select-none w-full max-w-5xl">
       {/* Main stage: Center active orb(s) + Orbital mini-agents */}
       <div className="relative flex items-center justify-center min-h-[270px] sm:min-h-[340px] w-full">
-        {/* Ambient breathing aura behind active center */}
+        {/* Subtle theatrical arc framing the perimeter seats */}
+        {isDesktop && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute w-[540px] h-[540px] rounded-full border border-dashed"
+            style={{ borderColor: "var(--stage-arc)" }}
+          />
+        )}
+
+        {/* Ambient breathing spotlight behind active center */}
         <div
           ref={auraRef}
           className={`${
             callActive && state === "listening" ? "" : "animate-aura-breathe"
-          } pointer-events-none absolute w-[340px] h-[340px] sm:w-[460px] sm:h-[460px] rounded-full transition-opacity duration-300`}
+          } pointer-events-none absolute w-[340px] h-[340px] sm:w-[480px] sm:h-[480px] rounded-full transition-opacity duration-300`}
           style={{
             background: activeHalo,
             transform: callActive && state === "listening" ? `scale(${scaleVoice})` : undefined,

@@ -63,8 +63,21 @@ const DRAWER_MENU_ITEMS = [
   { id: "notes", label: "Notas", dot: "bg-amber-400" },
   { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
   { id: "backend", label: "Backend & Gestión", dot: "bg-violet-400" },
-  { id: "settings", label: "Configuración", dot: "bg-cyan-400" },
+  { id: "settings", label: "Configuración", dot: "bg-orange-400" },
 ] as const;
+
+const QUICK_PROMPTS = [
+  "¿Qué tengo hoy en agenda?",
+  "Resumen de gastos del mes",
+  "Últimas notas del vault",
+] as const;
+
+function getSpanishGreeting(): string {
+  const h = new Date().getHours();
+  if (h >= 6 && h < 13) return "Buenos días, Javi.";
+  if (h >= 13 && h < 21) return "Buenas tardes, Javi.";
+  return "Buenas noches, Javi.";
+}
 
 function toIsoStartEnd(view: CalendarViewMode, anchor: Date): { start: string; end: string } {
   const y = anchor.getFullYear();
@@ -280,7 +293,7 @@ export function App() {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta) {
-      meta.content = theme === "light" ? "#f1f5f9" : "#06080d";
+      meta.content = theme === "light" ? "#f7f4ee" : "#100f14";
     }
   }, [runtimeSettings?.theme]);
 
@@ -969,20 +982,34 @@ export function App() {
 
   const voicePolicy = runtimeSettings?.voice_reply_policy || "match_input";
   const stageCovered = openDrawer !== null || inspectorOpen || Boolean(activeVisual);
+  const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
+  const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
+  const showStageGreeting = !chatExpanded && avatarState === "idle" && !callActive;
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden flex flex-col justify-between">
-      {/* Top bar: subtle identity + icon-only futuristic dropdown */}
+      {/* Warm atmospheric spotlight layer */}
+      <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
+
+      {/* Top bar: subtle live identity + sleek compact dropdown menu */}
       <header className="relative z-20 flex items-center justify-between px-6 py-4 pt-[max(1rem,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-2.5 text-xs tracking-[0.22em] uppercase text-slate-400">
-          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
-          <span translate="no">Ian</span>
-          <span className="hidden sm:inline text-[10px] tracking-normal normal-case text-slate-400">
-            · {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
+        <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-slate-400">
+          <span
+            aria-hidden="true"
+            className="w-2 h-2 rounded-full transition-colors duration-300"
+            style={{ backgroundColor: activeLead.color, boxShadow: `0 0 12px ${activeLead.color}` }}
+          />
+          <span translate="no" className="text-slate-200 font-medium">
+            {activeLead.name}
+          </span>
+          <span className="hidden sm:inline text-[11px] tracking-normal normal-case text-slate-400">
+            · {avatarState === "idle" ? "En escena" : avatarState === "listening" ? "Escuchando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Aviso"}
+            {" · "}
+            {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
           </span>
         </div>
 
-        {/* Sleek icon-only dropdown menu */}
+        {/* Sleek compact dropdown menu */}
         <div className="relative" ref={menuRef}>
           <button
             ref={menuTriggerRef}
@@ -991,9 +1018,9 @@ export function App() {
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             aria-label="Abrir menú de vistas"
-            className={`pressable glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
+            className={`pressable glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
               menuOpen || openDrawer
-                ? "border-cyan-400/50 text-cyan-200 bg-white/10"
+                ? "border-amber-400/50 text-amber-200 bg-white/10"
                 : "text-slate-300 hover:text-white hover:border-white/25"
             }`}
           >
@@ -1037,7 +1064,7 @@ export function App() {
       </header>
 
       {/* Center focal point: Orbital multi-agent stage */}
-      <main className="flex-1 flex flex-col items-center justify-center px-4 min-h-0 overflow-hidden">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 min-h-0 overflow-hidden">
         <IanFace
           state={avatarState}
           activeAgents={activeAgents}
@@ -1051,10 +1078,35 @@ export function App() {
           onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
           onInterruptVoice={() => stopAudioPlayback(true)}
         />
+
+        {showStageGreeting && (
+          <div className="mt-1 text-center space-y-1 pointer-events-none animate-specialist-enter">
+            <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-slate-100">
+              {getSpanishGreeting()}
+            </h1>
+            <p className="text-xs text-slate-400">
+              Tu equipo está en escena. Pulsa sobre cualquiera para ver su ficha o háblale a Ian.
+            </p>
+          </div>
+        )}
       </main>
 
-      {/* Bottom: Collapsible conversation history + floating input / live call bar */}
+      {/* Bottom: Quick chips, collapsible conversation history + floating input / live call bar */}
       <footer className="relative z-20 w-full max-w-3xl mx-auto px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2.5">
+        {showStageGreeting && (
+          <div className="flex flex-wrap items-center justify-center gap-2 pb-0.5">
+            {QUICK_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => sendTextMessage(prompt)}
+                className="pressable glass-pill px-3.5 py-1.5 rounded-full text-xs text-slate-300 hover:text-white hover:border-amber-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        )}
         {/* Pending confirmations quick bar */}
         {pendingConfs.length > 0 && (
           <div className="glass-pill rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-amber-400/35">
@@ -1229,7 +1281,7 @@ export function App() {
               type="submit"
               disabled={!inputText.trim() || avatarState === "thinking"}
               aria-label="Enviar mensaje"
-              className="pressable p-2.5 rounded-full bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-cyan-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
+              className="pressable p-2.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               title="Enviar mensaje"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
