@@ -102,17 +102,6 @@ class MockLLMClient:
                         )
                     ],
                 )
-            if any(k in lower for k in ["gasto", "finanza", "dinero", "presupuesto", "sheet", "hoja", "mes", "euro"]):
-                return LLMTurnResult(
-                    text="",
-                    function_calls=[
-                        ToolCallRequest(
-                            id=str(uuid.uuid4()),
-                            name="delegate_to_finance",
-                            args={"task": user_text},
-                        )
-                    ],
-                )
             if any(k in lower for k in ["gráfica", "grafica", "gráfico", "grafico", "diagrama", "natalia", "visual"]):
                 return LLMTurnResult(
                     text="",
@@ -120,6 +109,17 @@ class MockLLMClient:
                         ToolCallRequest(
                             id=str(uuid.uuid4()),
                             name="delegate_to_graphics",
+                            args={"task": user_text},
+                        )
+                    ],
+                )
+            if any(k in lower for k in ["gasto", "finanza", "dinero", "presupuesto", "sheet", "hoja", "mes", "euro"]):
+                return LLMTurnResult(
+                    text="",
+                    function_calls=[
+                        ToolCallRequest(
+                            id=str(uuid.uuid4()),
+                            name="delegate_to_finance",
                             args={"task": user_text},
                         )
                     ],

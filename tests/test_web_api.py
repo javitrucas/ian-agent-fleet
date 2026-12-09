@@ -304,5 +304,18 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         assert "edges" in g_json
         assert "tags" in g_json
         assert len(g_json["nodes"]) >= 1
+
+        # Custom agent personality / prompt persistence
+        r_prompt = client.patch(
+            "/api/agents/librarian/prompt",
+            json={"custom_instructions": "Agrupa recetas en 04_Recursos/Recetas y añade wikilinks."},
+        )
+        assert r_prompt.status_code == 200
+        assert r_prompt.json()["custom_instructions"].startswith("Agrupa recetas")
+
+        r_lib = client.get("/api/agents/librarian")
+        assert r_lib.status_code == 200
+        assert "Agrupa recetas en 04_Recursos/Recetas" in r_lib.json()["custom_instructions"]
+        assert "Agrupa recetas en 04_Recursos/Recetas" in r_lib.json()["system_prompt_preview"]
     finally:
         container.db.close()

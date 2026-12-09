@@ -65,6 +65,10 @@ class RuntimeSettingsPatch(BaseModel):
     agent_models: dict[str, str] | None = None
 
 
+class AgentPromptPatch(BaseModel):
+    custom_instructions: str = ""
+
+
 def _sse_line(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -348,7 +352,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     end_iso=req.end_iso,
                     description=req.description,
                     location=req.location,
-                    calendar_id=req.calendar_id,
+                    calendar_name=req.calendar_id,
                     allow_overlap=req.allow_overlap,
                 )
             finally:
@@ -438,6 +442,21 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             for m in metrics["by_model"]
         )
 
+        saved_runtime = await asyncio.to_thread(container.db.get_runtime_settings)
+        custom_prompts = saved_runtime.get("agent_custom_prompts", {})
+        custom_instructions = (
+            str(custom_prompts.get(key, "") or "") if isinstance(custom_prompts, dict) else ""
+        )
+        if key == "orchestrator":
+            prompt_preview = container.orchestrator._build_orchestrator_prompt()
+        elif key in container.orchestrator.specialists:
+            from src.agents.base import apply_runtime_personality
+
+            spec_obj = container.orchestrator.specialists[key]
+            prompt_preview = apply_runtime_personality(container.db, key, spec_obj.system_prompt_builder())
+        else:
+            prompt_preview = ""
+
         return {
             "id": profile.id,
             "name": profile.name,
@@ -450,6 +469,8 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "description": description,
             "skills": list(profile.skills),
             "tools": tools_meta,
+            "custom_instructions": custom_instructions,
+            "system_prompt_preview": prompt_preview,
             "learned_preferences": scoped_prefs,
             "metrics": {
                 "runs_count": metrics["runs_count"],
@@ -461,6 +482,27 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 "recent_tools": metrics["recent_tools"],
             },
         }
+
+    @app.patch("/api/agents/{agent_name}/prompt")
+    async def patch_agent_prompt(agent_name: str, req: AgentPromptPatch) -> dict[str, Any]:
+        key = agent_name.strip().lower()
+        if key not in AGENT_CATALOG:
+            raise HTTPException(status_code=404, detail=f"Agente desconocido: {agent_name}")
+
+        def _save() -> str:
+            saved = container.db.get_runtime_settings()
+            existing = saved.get("agent_custom_prompts")
+            merged = dict(existing) if isinstance(existing, dict) else {}
+            cleaned = req.custom_instructions.strip()
+            if cleaned:
+                merged[key] = cleaned
+            else:
+                merged.pop(key, None)
+            container.db.set_runtime_settings({"agent_custom_prompts": merged})
+            return cleaned
+
+        saved_text = await asyncio.to_thread(_save)
+        return {"status": "ok", "agent": key, "custom_instructions": saved_text}
 
     @app.get("/api/backend/overview")
     async def get_backend_overview() -> dict[str, Any]:

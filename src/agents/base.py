@@ -62,7 +62,7 @@ class SpecialistAgent:
         total_out = 0
         final_text = ""
 
-        system_prompt = self.system_prompt_builder()
+        system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
 
         token_limit = getattr(self, "max_output_tokens_override", None) or self.settings.max_output_tokens
         for step in range(self.settings.max_tool_iterations):
@@ -171,3 +171,18 @@ def current_datetime_context(timezone_name: str) -> str:
         tz = timezone.utc
     now = datetime.now(tz)
     return f"Fecha y hora actual ({timezone_name}): {now.strftime('%Y-%m-%d %H:%M')} (ISO: {now.isoformat()})"
+
+
+def apply_runtime_personality(db: Database, agent_name: str, base_prompt: str) -> str:
+    """Append user-customized personality/instructions stored in SQLite for `agent_name`."""
+    try:
+        saved = db.get_runtime_settings()
+    except Exception:
+        return base_prompt
+    custom_map = saved.get("agent_custom_prompts")
+    if not isinstance(custom_map, dict):
+        return base_prompt
+    custom_text = str(custom_map.get(agent_name, "") or "").strip()
+    if not custom_text:
+        return base_prompt
+    return f"{base_prompt}\n\nPERSONALIDAD E INSTRUCCIONES PERSONALIZADAS DEL USUARIO:\n{custom_text}"

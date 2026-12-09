@@ -1412,6 +1412,17 @@ export function App() {
           agent={inspectedAgent}
           onClose={() => setInspectorOpen(false)}
           onQuickAsk={(prompt) => sendTextMessage(prompt)}
+          onSavePrompt={async (agentId, customInstructions) => {
+            const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/prompt`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ custom_instructions: customInstructions }),
+            });
+            if (res.ok) {
+              const refreshed = await fetch(`/api/agents/${encodeURIComponent(agentId)}`);
+              if (refreshed.ok) setInspectedAgent(await refreshed.json());
+            }
+          }}
         />
 
         <VisualArtifactModal artifact={fullscreenVisual} onClose={() => setFullscreenVisual(null)} />
