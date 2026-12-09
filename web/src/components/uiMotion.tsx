@@ -52,12 +52,14 @@ export function usePresence(open: boolean, exitMs = 220): { mounted: boolean; st
 /**
  * Saves and restores focus to the trigger element when an overlay closes.
  */
-function useFocusRestoration(open: boolean, containerRef: React.RefObject<HTMLElement | null>) {
+function useFocusRestoration(open: boolean, mounted: boolean, containerRef: React.RefObject<HTMLElement | null>) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (open) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
+    if (open && mounted) {
+      if (!previousFocusRef.current) {
+        previousFocusRef.current = document.activeElement as HTMLElement | null;
+      }
       const raf = window.requestAnimationFrame(() => {
         const el = containerRef.current;
         if (!el) return;
@@ -73,11 +75,25 @@ function useFocusRestoration(open: boolean, containerRef: React.RefObject<HTMLEl
       return () => window.cancelAnimationFrame(raf);
     }
 
-    if (previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
+    if (!open && previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
       previousFocusRef.current.focus({ preventScroll: true });
       previousFocusRef.current = null;
     }
-  }, [open, containerRef]);
+  }, [open, mounted, containerRef]);
+}
+
+function useEscapeClose(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 }
 
 interface DrawerShellProps {
@@ -98,7 +114,8 @@ export const DrawerShell: React.FC<DrawerShellProps> = ({
   const { mounted, state } = usePresence(open, 220);
   const panelRef = useRef<HTMLElement | null>(null);
 
-  useFocusRestoration(open, panelRef);
+  useFocusRestoration(open, mounted, panelRef);
+  useEscapeClose(open, onClose);
 
   if (!mounted) return null;
 
@@ -143,7 +160,8 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   const { mounted, state } = usePresence(open, 200);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  useFocusRestoration(open, panelRef);
+  useFocusRestoration(open, mounted, panelRef);
+  useEscapeClose(open, onClose);
 
   if (!mounted) return null;
 

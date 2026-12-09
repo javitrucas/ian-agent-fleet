@@ -138,6 +138,15 @@ class GoogleGenAIClient:
         usage = getattr(response, "usage_metadata", None)
         input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
         output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+        finish_reason = str(getattr(candidate, "finish_reason", "") or "")
+        if "MAX_TOKENS" in finish_reason.upper():
+            logger.warning(
+                "Respuesta de %s alcanzo MAX_TOKENS (in=%d, out=%d, function_calls=%d).",
+                model,
+                input_tokens,
+                output_tokens,
+                len(function_calls),
+            )
 
         return LLMTurnResult(
             text="\n".join(text_chunks).strip(),
