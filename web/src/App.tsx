@@ -248,7 +248,8 @@ export function App() {
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const speakingTimeoutRef = useRef<number | null>(null);
   const auraRef = useRef<HTMLDivElement | null>(null);
-  const voiceMeterBarRef = useRef<HTMLDivElement | null>(null);
+  const voiceEnergyRef = useRef<number>(0);
+  const voiceBarRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   // Stable refs for callbacks & abort controllers
   const callActiveRef = useRef(false);
@@ -806,8 +807,11 @@ export function App() {
     setCallSpeakingDetected(false);
     speechStartedAtRef.current = null;
     if (vadRafRef.current) window.cancelAnimationFrame(vadRafRef.current);
+    voiceEnergyRef.current = 0;
     if (auraRef.current) auraRef.current.style.transform = "";
-    if (voiceMeterBarRef.current) voiceMeterBarRef.current.style.transform = "scaleX(0.08)";
+    for (const bar of voiceBarRefs.current) {
+      if (bar) bar.style.transform = "scaleY(0.22)";
+    }
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.onstop = null;
       recorderRef.current.stop();
@@ -841,7 +845,8 @@ export function App() {
       audioCtxRef.current = audioCtx;
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 1024;
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
       source.connect(analyser);
       analyserRef.current = analyser;
 
@@ -849,6 +854,8 @@ export function App() {
       setAvatarState("listening");
 
       const dataArray = new Uint8Array(analyser.fftSize);
+      const freqArray = new Uint8Array(analyser.frequencyBinCount);
+      const VOICE_BINS = [2, 3, 5, 7, 10, 14, 18, 23, 29, 36, 44];
       const SPEECH_THRESHOLD = 0.032;
       const SILENCE_HANG_MS = 1350;
       const MIN_SPEECH_MS = 380;
@@ -874,6 +881,7 @@ export function App() {
       const monitor = () => {
         if (!callActiveRef.current || !analyserRef.current) return;
         analyserRef.current.getByteTimeDomainData(dataArray);
+        analyserRef.current.getByteFrequencyData(freqArray);
         let sumSq = 0;
         for (let i = 0; i < dataArray.length; i++) {
           const norm = (dataArray[i] - 128) / 128;
@@ -881,10 +889,15 @@ export function App() {
         }
         const rms = Math.sqrt(sumSq / dataArray.length);
         const level = Math.min(1, rms * 6);
+        voiceEnergyRef.current = level;
 
-        // Update meter & aura directly via DOM refs to avoid 60fps React re-renders
-        if (voiceMeterBarRef.current) {
-          voiceMeterBarRef.current.style.transform = `scaleX(${Math.max(0.08, level).toFixed(3)})`;
+        // Update 11-band acoustic pulse & stage spotlight via DOM refs (zero React re-renders)
+        for (let b = 0; b < VOICE_BINS.length; b++) {
+          const bar = voiceBarRefs.current[b];
+          if (!bar) continue;
+          const mag = (freqArray[VOICE_BINS[b]] || 0) / 255;
+          const ratio = Math.max(0.22, Math.min(1, mag * 1.35 + level * 0.25));
+          bar.style.transform = `scaleY(${ratio.toFixed(3)})`;
         }
         if (auraRef.current && avatarStateRef.current === "listening") {
           auraRef.current.style.transform = `scale(${(1 + Math.min(0.14, level * 0.25)).toFixed(3)})`;
@@ -1071,6 +1084,7 @@ export function App() {
           activeToolLabel={activeToolLabel}
           steps={processSteps}
           errorMessage={errorMsg}
+          voiceEnergyRef={voiceEnergyRef}
           auraRef={auraRef}
           callActive={callActive}
           paused={stageCovered}
@@ -1210,17 +1224,22 @@ export function App() {
 
           {callActive ? (
             <div className="flex-1 flex items-center gap-3 px-2 min-w-0">
-              {/* Real-time voice level meter driven directly by ref */}
-              <div className="flex-1 h-2 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
-                <div
-                  ref={voiceMeterBarRef}
-                  className="h-full w-full rounded-full transition-colors duration-150"
-                  style={{
-                    transform: "scaleX(0.08)",
-                    transformOrigin: "left center",
-                    backgroundColor: callSpeakingDetected ? "#22D3EE" : "#64748B",
-                  }}
-                />
+              {/* 11-band acoustic pulse equalizer driven directly by DOM refs */}
+              <div className="flex-1 h-7 flex items-center justify-center gap-1 px-2" aria-hidden="true">
+                {Array.from({ length: 11 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    ref={(el) => {
+                      voiceBarRefs.current[idx] = el;
+                    }}
+                    className="w-1 h-6 rounded-full transition-colors duration-150"
+                    style={{
+                      transform: "scaleY(0.22)",
+                      transformOrigin: "center",
+                      backgroundColor: callSpeakingDetected ? "#E89B48" : "#64748B",
+                    }}
+                  />
+                ))}
               </div>
               <span className="text-xs text-slate-300 shrink-0" aria-live="polite">
                 {avatarState === "speaking"
@@ -1235,7 +1254,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={flushCallSegmentNow}
-                  className="pressable px-2.5 py-1 rounded-full bg-cyan-500/25 border border-cyan-400/40 text-cyan-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
+                  className="pressable px-2.5 py-1 rounded-full bg-amber-500/25 border border-amber-400/40 text-amber-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   Enviar turno
                 </button>
