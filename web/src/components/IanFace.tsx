@@ -11,6 +11,12 @@ export interface ProcessStep {
   status: "active" | "done" | "error";
 }
 
+interface PointerNorm {
+  x: number;
+  y: number;
+  activeUntil: number;
+}
+
 interface IanFaceProps {
   state: AvatarState;
   activeAgents: string[];
@@ -18,6 +24,7 @@ interface IanFaceProps {
   steps?: ProcessStep[];
   errorMessage?: string | null;
   voiceLevel?: number;
+  voiceEnergyRef?: React.MutableRefObject<number>;
   auraRef?: React.RefObject<HTMLDivElement>;
   callActive?: boolean;
   paused?: boolean;
@@ -323,10 +330,27 @@ interface OrganicFaceSvgProps {
   phaseOffset?: number;
   paused?: boolean;
   reducedMotion: boolean;
+  isOrbit?: boolean;
+  homeBias?: { x: number; y: number };
+  hovered?: boolean;
+  pointerNormRef?: React.MutableRefObject<PointerNorm>;
+  voiceEnergyRef?: React.MutableRefObject<number>;
 }
 
 const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
-  ({ role, state, sizeClass, phaseOffset = 0, paused = false, reducedMotion }) => {
+  ({
+    role,
+    state,
+    sizeClass,
+    phaseOffset = 0,
+    paused = false,
+    reducedMotion,
+    isOrbit = false,
+    homeBias,
+    hovered = false,
+    pointerNormRef,
+    voiceEnergyRef,
+  }) => {
     const profile = ROLE_PROFILES[role];
     const leftEyeRef = useRef<SVGPathElement>(null);
     const rightEyeRef = useRef<SVGPathElement>(null);
@@ -337,6 +361,10 @@ const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
     stateRef.current = state;
     const profileRef = useRef(profile);
     profileRef.current = profile;
+    const hoveredRef = useRef(hovered);
+    hoveredRef.current = hovered;
+    const homeBiasRef = useRef(homeBias);
+    homeBiasRef.current = homeBias;
 
     useEffect(() => {
       const applyStaticPose = (curState: AvatarState, p: RoleProfile) => {
@@ -407,17 +435,23 @@ const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
       let gazeTargetY = 0;
       let curGazeX = 0;
       let curGazeY = 0;
+      let gazeVelX = 0;
+      let gazeVelY = 0;
       let nextGazeSwitchMs = performance.now() + 900 + phaseOffset * 400;
       let curTilt = 0;
+      let tiltVel = 0;
       let prevNowMs = performance.now();
 
-      // Blink & speech timing tracked in closure (zero React re-renders)
+      // Blink timing tracked in closure (zero React re-renders)
       let nextBlinkMs = prevNowMs + 2200 + Math.random() * 2400;
       let leftBlinkStart = -1;
       let leftBlinkEnd = -1;
       let rightBlinkStart = -1;
       let rightBlinkEnd = -1;
       let doubleBlinkQueuedAt = -1;
+
+      const stiffness = isOrbit ? 95 : 135;
+      const damping = isOrbit ? 16 : 18;
 
       const tick = (nowMs: number) => {
         const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevNowMs) * 0.001));
@@ -427,8 +461,13 @@ const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
         const t = nowMs * 0.001 + phaseOffset;
         const p = profileRef.current;
         const curState = stateRef.current;
+        const isHovered = hoveredRef.current;
+        const bias = homeBiasRef.current;
+        const ptr = pointerNormRef?.current;
+        const pointerActive = Boolean(ptr && nowMs < ptr.activeUntil);
+        const voiceEnergy = voiceEnergyRef?.current || 0;
 
-        // Schedule next blink without timers or setState
+        // Autonomous blink scheduling
         if (curState !== "error") {
           if (nowMs >= nextBlinkMs) {
             leftBlinkStart = nowMs;
@@ -449,57 +488,72 @@ const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
         const isBlinkL = nowMs >= leftBlinkStart && nowMs <= leftBlinkEnd;
         const isBlinkR = nowMs >= rightBlinkStart && nowMs <= rightBlinkEnd;
 
-        if (nowMs >= nextGazeSwitchMs) {
-          const rangeX = curState === "idle" ? 11.5 : 5.5;
-          const rangeY = curState === "idle" ? 6.5 : 3.2;
-          gazeTargetX = (Math.random() * 2 - 1) * rangeX;
-          gazeTargetY = (Math.random() * 2 - 1) * rangeY;
-          nextGazeSwitchMs = nowMs + (1400 + Math.random() * 2100);
+        // Gaze target: follow pointer smoothly with spring physics when active, else natural curiosity
+        if (pointerActive && ptr && (curState === "idle" || curState === "listening" || isHovered)) {
+          const maxPtrX = isOrbit ? (isHovered ? 6 : 7.5) : 13.5;
+          const maxPtrY = isOrbit ? (isHovered ? 4 : 4.8) : 8.5;
+          gazeTargetX = ptr.x * maxPtrX;
+          gazeTargetY = ptr.y * maxPtrY;
+        } else {
+          if (nowMs >= nextGazeSwitchMs) {
+            const rangeX = curState === "idle" ? 10.5 : 5.0;
+            const rangeY = curState === "idle" ? 6.0 : 3.0;
+            const biasX = bias ? bias.x * 5.0 : 0;
+            const biasY = bias ? bias.y * 3.0 : 0;
+            gazeTargetX = biasX + (Math.random() * 2 - 1) * rangeX * (bias ? 0.55 : 1);
+            gazeTargetY = biasY + (Math.random() * 2 - 1) * rangeY * (bias ? 0.55 : 1);
+            nextGazeSwitchMs = nowMs + (1500 + Math.random() * 2200);
+          }
         }
 
-        const gazeStep = 1 - Math.pow(1 - 0.085, dtScale);
-        curGazeX += (gazeTargetX - curGazeX) * gazeStep;
-        curGazeY += (gazeTargetY - curGazeY) * gazeStep;
+        // Spring-damped gaze integration (smooth momentum, frame-rate independent)
+        const expDamp = Math.exp(-damping * dt);
+        gazeVelX = (gazeVelX + (gazeTargetX - curGazeX) * stiffness * dt) * expDamp;
+        gazeVelY = (gazeVelY + (gazeTargetY - curGazeY) * stiffness * dt) * expDamp;
+        curGazeX += gazeVelX * dt;
+        curGazeY += gazeVelY * dt;
 
         const breath = Math.sin(t * 2.15) * 1.45;
         const breathAlt = Math.cos(t * 1.65) * 1.15;
         const microMood = Math.sin(t * 0.72);
         const organicRipple = Math.sin(t * 2.9) * 0.055;
 
-        let lCx = 120 - p.eyeSpacing + curGazeX * 0.75;
-        let lCy = p.eyeY + curGazeY * 0.6;
-        let lRx = p.lRx + breath * 0.75 + microMood * 0.9;
-        let lRy = p.lRy - breath * 0.55 + (microMood > 0.35 ? 1.8 : 0);
+        const hoverBoost = isHovered ? 1.12 : 1;
+        let lCx = 120 - p.eyeSpacing + curGazeX * 0.78;
+        let lCy = p.eyeY + curGazeY * 0.62;
+        let lRx = (p.lRx + breath * 0.75 + microMood * 0.9) * hoverBoost;
+        let lRy = (p.lRy - breath * 0.55 + (microMood > 0.35 ? 1.8 : 0)) * hoverBoost;
 
-        let rCx = 120 + p.eyeSpacing + curGazeX * 0.75;
-        let rCy = p.eyeY + curGazeY * 0.6 - (microMood > 0.45 ? 1.6 : 0);
-        let rRx = p.rRx - breathAlt * 0.65;
-        let rRy = p.rRy + breathAlt * 0.75 - (microMood < -0.4 ? 1.5 : 0);
+        let rCx = 120 + p.eyeSpacing + curGazeX * 0.78;
+        let rCy = p.eyeY + curGazeY * 0.62 - (microMood > 0.45 ? 1.6 : 0);
+        let rRx = (p.rRx - breathAlt * 0.65) * hoverBoost;
+        let rRy = (p.rRy + breathAlt * 0.75 - (microMood < -0.4 ? 1.5 : 0)) * hoverBoost;
 
-        let mCx = 120 + curGazeX * 0.3;
+        let mCx = 120 + curGazeX * 0.32;
         let mCy = p.mouthY + curGazeY * 0.28 + Math.sin(t * 1.9) * 1.1;
-        let mRx = p.mouthRx + breath * 1.2 + Math.sin(t * 1.1) * 2.2;
-        let mRy = p.mouthRy + breathAlt * 0.8 + (microMood > 0.3 ? 1.4 : -0.6);
+        let mRx = p.mouthRx + breath * 1.2 + Math.sin(t * 1.1) * 2.2 + (isHovered ? 3.5 : 0);
+        let mRy = p.mouthRy + breathAlt * 0.8 + (microMood > 0.3 ? 1.4 : -0.6) + (isHovered ? 2.2 : 0);
         let mSkewX = 1.5 + Math.sin(t * 1.4) * 1.6;
         let mSkewY = 0.7 + Math.cos(t * 1.2) * 1.1;
-        let targetTilt = curGazeX * 0.28 + Math.sin(t * 0.95) * 1.6;
+        let targetTilt = curGazeX * 0.34 + Math.sin(t * 0.95) * 1.5;
 
         if (curState === "listening") {
-          const pulse = Math.sin(t * 4.4) * 1.2;
-          lCx = 120 - p.eyeSpacing + curGazeX * 0.25;
-          rCx = 120 + p.eyeSpacing + curGazeX * 0.25;
-          lCy = p.eyeY + 5 + Math.sin(t * 2.6) * 1.5;
-          rCy = p.eyeY + 5 + Math.cos(t * 2.6) * 1.5;
-          lRx = p.lRx * 1.12 + pulse * 0.7;
-          lRy = p.lRy * 1.12 - pulse * 0.4;
-          rRx = p.rRx * 1.12 - pulse * 0.5;
-          rRy = p.rRy * 1.12 + pulse * 0.6;
-          mCx = 120;
+          // Attentive lean-in + live voice energy reactivity during call mode
+          const pulse = Math.sin(t * 4.4) * 1.1 + voiceEnergy * 3.8;
+          lCx = 120 - p.eyeSpacing + curGazeX * 0.45;
+          rCx = 120 + p.eyeSpacing + curGazeX * 0.45;
+          lCy = p.eyeY + 4.5 + Math.sin(t * 2.6) * 1.2;
+          rCy = p.eyeY + 4.5 + Math.cos(t * 2.6) * 1.2;
+          lRx = p.lRx * 1.1 + pulse * 0.55;
+          lRy = p.lRy * 1.12 - pulse * 0.25;
+          rRx = p.rRx * 1.1 - pulse * 0.4;
+          rRy = p.rRy * 1.12 + pulse * 0.45;
+          mCx = 120 + curGazeX * 0.2;
           mCy = p.mouthY + 1.5;
-          mRx = 13.5 + Math.sin(t * 5.2) * 1.9;
-          mRy = 10.5 + Math.cos(t * 5.2) * 1.5;
+          mRx = 14.5 + Math.sin(t * 5.2) * 1.8 + voiceEnergy * 6.5;
+          mRy = 10.2 + Math.cos(t * 5.2) * 1.4 + voiceEnergy * 4.2;
           mSkewX = Math.sin(t * 3.1) * 1.4;
-          targetTilt = Math.sin(t * 2.2) * 2.4;
+          targetTilt = curGazeX * 0.28 + Math.sin(t * 2.2) * 2.2;
         } else if (curState === "thinking") {
           let driftX = Math.sin(t * 2.9) * 10.5;
           let driftY = Math.cos(t * 2.1) * 4.5 - 5.5;
@@ -621,14 +675,16 @@ const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
           0.53,
         );
 
-        const baseAlpha = curState === "speaking" ? 0.34 : isBlinkL || isBlinkR ? 0.46 : 0.17;
+        const baseAlpha = curState === "speaking" ? 0.34 : isBlinkL || isBlinkR ? 0.46 : 0.19;
         const frameAlpha = 1 - Math.pow(1 - baseAlpha, dtScale);
-        const tiltAlpha = 1 - Math.pow(1 - 0.12, dtScale);
 
         lerpCoordsInPlace(curLeft, targetLeft, frameAlpha);
         lerpCoordsInPlace(curRight, targetRight, frameAlpha);
         lerpCoordsInPlace(curMouth, targetMouth, frameAlpha);
-        curTilt += (targetTilt - curTilt) * tiltAlpha;
+
+        // Spring-damped head tilt
+        tiltVel = (tiltVel + (targetTilt - curTilt) * 110 * dt) * Math.exp(-15 * dt);
+        curTilt += tiltVel * dt;
 
         if (leftEyeRef.current) leftEyeRef.current.setAttribute("d", coordsToPath(curLeft));
         if (rightEyeRef.current) rightEyeRef.current.setAttribute("d", coordsToPath(curRight));
@@ -642,7 +698,7 @@ const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
 
       rafId = window.requestAnimationFrame(tick);
       return () => window.cancelAnimationFrame(rafId);
-    }, [phaseOffset, paused, reducedMotion, role, state, profile]);
+    }, [phaseOffset, paused, reducedMotion, role, state, profile, isOrbit, pointerNormRef, voiceEnergyRef]);
 
     const fillColor =
       state === "error"
@@ -691,6 +747,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
   steps = [],
   errorMessage,
   voiceLevel = 0,
+  voiceEnergyRef,
   auraRef,
   callActive = false,
   paused = false,
@@ -699,6 +756,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
   onInterruptVoice,
 }) => {
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [hoveredOrbitRole, setHoveredOrbitRole] = useState<AvatarRole | null>(null);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true,
   );
@@ -706,6 +764,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
     typeof document !== "undefined" ? document.hidden : false,
   );
   const reducedMotion = useReducedMotion();
+  const pointerNormRef = useRef<PointerNorm>({ x: 0, y: 0, activeUntil: 0 });
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
@@ -720,6 +779,31 @@ export const IanFace: React.FC<IanFaceProps> = ({
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
+
+  // Track pointer globally on desktop with fine pointer so faces react with natural spring gaze
+  useEffect(() => {
+    if (reducedMotion || paused) return;
+    const finePointer = window.matchMedia("(pointer: fine)").matches;
+    if (!finePointer) return;
+
+    const onMove = (e: PointerEvent) => {
+      const w = window.innerWidth || 1;
+      const h = window.innerHeight || 1;
+      pointerNormRef.current.x = Math.max(-1, Math.min(1, (e.clientX / w) * 2 - 1));
+      pointerNormRef.current.y = Math.max(-1, Math.min(1, (e.clientY / h) * 2 - 1));
+      pointerNormRef.current.activeUntil = performance.now() + 2600;
+    };
+    const onLeave = () => {
+      pointerNormRef.current.activeUntil = 0;
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    document.addEventListener("mouseleave", onLeave);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      document.removeEventListener("mouseleave", onLeave);
+    };
+  }, [paused, reducedMotion]);
 
   useEffect(() => {
     if (state !== "thinking") {
@@ -750,13 +834,16 @@ export const IanFace: React.FC<IanFaceProps> = ({
   return (
     <div className="relative flex flex-col items-center justify-center select-none w-full max-w-5xl">
       {/* Main stage: Center active orb(s) + Orbital mini-agents */}
-      <div className="relative flex items-center justify-center min-h-[270px] sm:min-h-[340px] w-full">
+      <div className="relative flex items-center justify-center min-h-[260px] sm:min-h-[340px] w-full">
         {/* Subtle theatrical arc framing the perimeter seats */}
         {isDesktop && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute w-[540px] h-[540px] rounded-full border border-dashed"
-            style={{ borderColor: "var(--stage-arc)" }}
+            className="pointer-events-none absolute w-[540px] h-[540px] rounded-full border border-dashed transition-colors duration-300"
+            style={{
+              borderColor:
+                state === "idle" ? "var(--stage-arc)" : `${primaryProfile.color}30`,
+            }}
           />
         )}
 
@@ -772,17 +859,26 @@ export const IanFace: React.FC<IanFaceProps> = ({
           }}
         />
 
-        {/* Orbital mini-avatars only mounted on desktop so mobile skips 6 hidden rAF loops */}
+        {/* Orbital mini-avatars only mounted on desktop */}
         {isDesktop && (
           <div className="pointer-events-none absolute inset-0">
             {orbitRoles.map((role, idx) => {
               const prof = ROLE_PROFILES[role];
               const pos = ORBIT_COORDS[idx % ORBIT_COORDS.length];
+              // Look gently inward toward the center speaker when idle
+              const towardCenter = {
+                x: -Math.sign(pos.x),
+                y: -Math.sign(pos.y) * 0.5,
+              };
+              const isHov = hoveredOrbitRole === role;
+
               return (
                 <button
                   key={role}
                   type="button"
                   onClick={() => onInspectAgent(role)}
+                  onPointerEnter={() => setHoveredOrbitRole(role)}
+                  onPointerLeave={() => setHoveredOrbitRole((cur) => (cur === role ? null : cur))}
                   style={{
                     left: `calc(50% + ${pos.x}px)`,
                     top: `calc(50% + ${pos.y}px)`,
@@ -790,15 +886,17 @@ export const IanFace: React.FC<IanFaceProps> = ({
                   }}
                   aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
                   title={`Inspeccionar a ${prof.name} — ${prof.profession}`}
-                  className="pointer-events-auto group absolute flex flex-col items-center gap-1 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
+                  className="pointer-events-auto group absolute flex flex-col items-center gap-1 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   <div
                     className="animate-orbit-bob orb-hover-scale orb-hover-scale-sm w-[78px] h-[78px] rounded-full flex items-center justify-center"
                     style={{
                       animationDelay: `${idx * 0.45}s`,
-                      border: `1.5px solid ${prof.ringStyle}`,
-                      boxShadow: `0 4px 20px ${prof.color}28, inset 0 0 18px ${prof.color}18`,
-                      background: `radial-gradient(circle, ${prof.color}1f 0%, var(--orb-bg) 74%)`,
+                      border: `1.5px solid ${isHov ? prof.color : prof.ringStyle}`,
+                      boxShadow: isHov
+                        ? `0 6px 26px ${prof.color}44, inset 0 0 22px ${prof.color}28`
+                        : `0 4px 20px ${prof.color}28, inset 0 0 18px ${prof.color}18`,
+                      background: `radial-gradient(circle, ${prof.color}${isHov ? "2e" : "1f"} 0%, var(--orb-bg) 74%)`,
                     }}
                   >
                     <OrganicFaceSvg
@@ -808,6 +906,10 @@ export const IanFace: React.FC<IanFaceProps> = ({
                       phaseOffset={idx * 1.1}
                       paused={stagePaused}
                       reducedMotion={reducedMotion}
+                      isOrbit
+                      homeBias={towardCenter}
+                      hovered={isHov}
+                      pointerNormRef={pointerNormRef}
                     />
                   </div>
                   <div className="opacity-80 group-hover:opacity-100 transition-opacity duration-150 whitespace-nowrap">
@@ -842,9 +944,10 @@ export const IanFace: React.FC<IanFaceProps> = ({
                 key={role}
                 type="button"
                 onClick={() => onInspectAgent(role)}
+                style={{ animationDelay: `${idx * 55}ms` }}
                 aria-label={`Ver ficha técnica, tokens y modelo de ${prof.name}`}
                 title={`Ver ficha técnica, tokens y modelo de ${prof.name}`}
-                className="animate-specialist-enter group flex flex-col items-center gap-3 rounded-3xl p-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
+                className="animate-specialist-enter group flex flex-col items-center gap-3 rounded-3xl p-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               >
                 <div
                   className={`${ringDim} orb-hover-scale orb-hover-scale-lg rounded-full flex items-center justify-center relative`}
@@ -852,18 +955,18 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     border: `2px solid ${ringBorder}`,
                     boxShadow:
                       state === "listening" && callActive
-                        ? `0 8px ${32 + voiceLevel * 40}px ${prof.color}55, inset 0 0 30px ${prof.color}25`
-                        : `0 10px 36px ${prof.color}36, inset 0 0 28px ${prof.color}1a`,
-                    background: `radial-gradient(circle, ${prof.color}22 0%, var(--orb-bg) 74%)`,
+                        ? `0 8px ${34 + voiceLevel * 40}px ${prof.color}55, inset 0 0 30px ${prof.color}25`
+                        : `0 12px 38px ${prof.color}38, inset 0 0 28px ${prof.color}1a`,
+                    background: `radial-gradient(circle, ${prof.color}24 0%, var(--orb-bg) 74%)`,
                   }}
                 >
-                  {/* Subtle concentric outer halo ring */}
+                  {/* Concentric outer halo ring */}
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute -inset-2.5 rounded-full border transition-opacity duration-300"
                     style={{
-                      borderColor: `${prof.color}38`,
-                      opacity: state === "idle" ? 0.45 : 0.9,
+                      borderColor: `${prof.color}3a`,
+                      opacity: state === "idle" ? 0.45 : 0.92,
                     }}
                   />
                   <OrganicFaceSvg
@@ -873,11 +976,20 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     phaseOffset={idx * 0.7}
                     paused={stagePaused}
                     reducedMotion={reducedMotion}
+                    pointerNormRef={pointerNormRef}
+                    voiceEnergyRef={voiceEnergyRef}
                   />
                 </div>
 
-                <div className="px-3 py-1 rounded-full glass-pill">
+                <div className="px-3.5 py-1 rounded-full glass-pill flex items-center gap-2">
                   <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} />
+                  {state === "speaking" && (
+                    <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
+                      <span className="w-0.5 rounded-full animate-voice-bar-1" style={{ backgroundColor: prof.color }} />
+                      <span className="w-0.5 rounded-full animate-voice-bar-2" style={{ backgroundColor: prof.color }} />
+                      <span className="w-0.5 rounded-full animate-voice-bar-3" style={{ backgroundColor: prof.color }} />
+                    </span>
+                  )}
                 </div>
               </button>
             );
@@ -894,7 +1006,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
               key={role}
               type="button"
               onClick={() => onInspectAgent(role)}
-              className="pressable glass-pill px-2.5 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75"
+              className="pressable glass-pill px-2.5 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               style={{ borderColor: `${prof.color}45` }}
             >
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: prof.color }} />
@@ -905,9 +1017,9 @@ export const IanFace: React.FC<IanFaceProps> = ({
       </div>
 
       {/* Live state feedback / progress steps / persistent error */}
-      <div aria-live="polite" className="min-h-[44px] mt-3 flex flex-col items-center justify-center gap-2 px-4">
+      <div aria-live="polite" className="min-h-[44px] mt-2 flex flex-col items-center justify-center gap-2 px-4">
         {state === "thinking" && (
-          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-2.5 border-cyan-400/30">
+          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-2.5 border-amber-400/35">
             <span
               aria-hidden="true"
               className="w-2 h-2 rounded-full animate-ping"
@@ -921,8 +1033,8 @@ export const IanFace: React.FC<IanFaceProps> = ({
         )}
 
         {state === "listening" && (
-          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-cyan-200 flex items-center gap-2.5 border-cyan-400/40">
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-amber-200 flex items-center gap-2.5 border-amber-400/40">
+            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
             <span>{callActive ? "Llamada activa — hablando…" : "Escuchando entrada…"}</span>
           </div>
         )}
@@ -967,7 +1079,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
                 key={st.id}
                 className={`px-2.5 py-0.5 rounded-full text-[11px] border ${
                   st.status === "active"
-                    ? "border-cyan-400/40 bg-cyan-500/10 text-cyan-200"
+                    ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
                     : st.status === "error"
                       ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
                       : "border-white/10 bg-white/5 text-slate-400"
