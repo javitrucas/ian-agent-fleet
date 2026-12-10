@@ -127,7 +127,7 @@ class GoogleGenAIClient:
         if thinking_budget is not None and not (thinking_budget <= 0 and "flash-lite" in (model or "").lower()):
             config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
-        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3-flash-preview"
+        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3.5-flash-lite"
         response = self._call_with_resilience(model=model, fallback_model=fallback_model, messages=messages, config_kwargs=config_kwargs)
 
         candidate = response.candidates[0] if getattr(response, "candidates", None) else None
@@ -179,7 +179,7 @@ class GoogleGenAIClient:
         model: str = "gemini-3.1-flash-lite",
     ) -> str:
         """Transcribe audio bytes natively using Gemini Flash-Lite (with 503 fallback)."""
-        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3-flash-preview"
+        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3.5-flash-lite"
         prompt = (
             "Transcribe literalmente lo que dice la persona en este audio en su idioma original "
             "(habitualmente español). Devuelve ÚNICAMENTE la transcripción exacta, sin comillas ni explicaciones. "
@@ -223,7 +223,15 @@ class GoogleGenAIClient:
     ) -> Any:
         """Execute generate_content with circuit-breaker cooldowns, thinking_config fallback, and 503/429 resilience."""
         ordered_models: list[str] = []
-        for candidate_m in (model, fallback_model, "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3-flash-preview"):
+        for candidate_m in (
+            model,
+            fallback_model,
+            "gemini-flash-lite-latest",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3-flash-preview",
+        ):
             if candidate_m and candidate_m not in ordered_models:
                 ordered_models.append(candidate_m)
 
@@ -276,8 +284,10 @@ class GoogleGenAIClient:
                         raise
                 if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
                     last_exc = exc
-                    self._mark_cooldown(target_model, exc, 180.0)
-                    logger.warning("Modelo %s en cuota 429; en enfriamiento 180s.", target_model)
+                    is_daily = "perday" in str(exc).lower() or "per day" in str(exc).lower()
+                    cd = 600.0 if is_daily else 60.0
+                    self._mark_cooldown(target_model, exc, cd)
+                    logger.warning("Modelo %s en cuota 429; en enfriamiento %.0fs.", target_model, cd)
                     continue
                 if "503" in str(exc) or "UNAVAILABLE" in str(exc) or "timeout" in err_low or "timed out" in err_low:
                     last_exc = exc

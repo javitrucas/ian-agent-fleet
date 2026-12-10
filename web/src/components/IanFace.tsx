@@ -1062,7 +1062,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
             {/* Horizontal scrollable specialist dock (tap any specialist orb to inspect/switch focus) */}
             <div
-              className="flex-1 min-w-0 flex items-center justify-end gap-1 overflow-x-auto no-scrollbar touch-pan-x pl-1"
+              className="flex-1 min-w-0 flex items-center justify-start gap-1 overflow-x-auto no-scrollbar touch-pan-x pl-1"
               aria-label="Especialistas de la flota"
             >
               {orbitRoles.map((role, idx) => {

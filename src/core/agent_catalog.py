@@ -165,6 +165,8 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
     "gemini-flash-lite-latest": (0.075, 0.30),
+    "gemini-3.5-flash-lite": (0.075, 0.30),
+    "gemini-3.5-flash": (0.20, 1.20),
     "gemini-3.1-flash-lite": (0.075, 0.30),
     "gemini-3-flash-preview": (0.20, 1.20),
     "gemini-3.1-pro-preview": (1.25, 10.00),
@@ -211,6 +213,7 @@ _ALL_AGY_GEMINI_MODELS: list[dict[str, str]] = [
 
 _ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
     {"id": "gemini-flash-lite-latest", "label": "Gemini Flash-Lite Latest (Ultra rápido · ~400ms · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Rápido y estable · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Fallback · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación · AI Studio)", "provider": "api_studio"},
@@ -219,24 +222,37 @@ _ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
     {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio SDK · 20/día Free Tier)", "provider": "api_studio"},
 ]
 
+_DIRECT_BY_ID: dict[str, dict[str, str]] = {m["id"]: m for m in _ALL_API_DIRECT_MODELS}
+_AGY_BY_ID: dict[str, dict[str, str]] = {m["id"]: m for m in _ALL_AGY_GEMINI_MODELS}
+
 AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
-    _ALL_API_DIRECT_MODELS[0],
-    _ALL_API_DIRECT_MODELS[1],
+    _DIRECT_BY_ID["gemini-flash-lite-latest"],
+    _DIRECT_BY_ID["gemini-3.5-flash-lite"],
+    _DIRECT_BY_ID["gemini-3-flash-preview"],
     *_ALL_AGY_GEMINI_MODELS,
-    *_ALL_API_DIRECT_MODELS[2:],
+    *[
+        m
+        for m in _ALL_API_DIRECT_MODELS
+        if m["id"] not in {"gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3-flash-preview"}
+    ],
 ]
 
 AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [
-    _ALL_AGY_GEMINI_MODELS[2],   # hydrogen-high
-    _ALL_AGY_GEMINI_MODELS[3],   # hydrogen-xhigh
-    _ALL_AGY_GEMINI_MODELS[0],   # hydrogen-low
-    *[m for m in _ALL_AGY_GEMINI_MODELS if m["id"] not in {"agy-cli/gemini-4-hydrogen-high", "agy-cli/gemini-4-hydrogen-xhigh", "agy-cli/gemini-4-hydrogen-low"}],
-    _ALL_API_DIRECT_MODELS[6],   # gemini-4-hydrogen
-    _ALL_API_DIRECT_MODELS[4],   # 3.1-pro-customtools
-    _ALL_API_DIRECT_MODELS[3],   # 3.1-pro-preview
-    _ALL_API_DIRECT_MODELS[1],   # 3-flash-preview
-    _ALL_API_DIRECT_MODELS[0],   # flash-lite-latest
-    _ALL_API_DIRECT_MODELS[2],   # 3.1-flash-lite
+    _AGY_BY_ID["agy-cli/gemini-4-hydrogen-high"],
+    _AGY_BY_ID["agy-cli/gemini-4-hydrogen-xhigh"],
+    _AGY_BY_ID["agy-cli/gemini-4-hydrogen-low"],
+    *[
+        m
+        for m in _ALL_AGY_GEMINI_MODELS
+        if m["id"] not in {"agy-cli/gemini-4-hydrogen-high", "agy-cli/gemini-4-hydrogen-xhigh", "agy-cli/gemini-4-hydrogen-low"}
+    ],
+    _DIRECT_BY_ID["gemini-4-hydrogen"],
+    _DIRECT_BY_ID["gemini-3.1-pro-preview-customtools"],
+    _DIRECT_BY_ID["gemini-3.1-pro-preview"],
+    _DIRECT_BY_ID["gemini-3-flash-preview"],
+    _DIRECT_BY_ID["gemini-flash-lite-latest"],
+    _DIRECT_BY_ID["gemini-3.5-flash-lite"],
+    _DIRECT_BY_ID["gemini-3.1-flash-lite"],
 ]
 
 

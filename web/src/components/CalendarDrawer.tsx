@@ -403,11 +403,11 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
       )}
 
       {/* Main calendar canvas + side event/day inspector */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5 min-h-0">
-        <div className="lg:col-span-2 flex flex-col min-h-0">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5 min-h-0">
+        <div className="lg:col-span-2 flex flex-col">
           {/* MONTH VIEW */}
           {viewMode === "month" && (
-            <div className="flex-1 flex flex-col">
+            <div className="flex flex-col">
               <div className="grid grid-cols-7 gap-1 mb-1">
                 {WEEKDAYS_SHORT.map((w) => (
                   <div key={w} className="text-[11px] font-medium text-slate-400 text-center py-1">
@@ -415,7 +415,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-7 gap-1 sm:gap-1.5 flex-1">
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                 {monthCells.map((cell) => {
                   const iso = toIsoDate(cell);
                   const inMonth = cell.getMonth() === anchorDate.getMonth();
