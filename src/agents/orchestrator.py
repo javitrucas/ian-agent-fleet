@@ -13,8 +13,24 @@ from typing import Any, Callable
 
 from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
 from src.agents.memory_agent import should_observe_turn
+from src.agents.subagents import run_temporary_subagent
 from src.config import Settings
-from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
+from src.core.agent_catalog import (
+    AVAILABLE_ENGINEER_SDK_MODELS,
+    AVAILABLE_GEMINI_MODELS,
+    THINKING_LEVEL_OPTIONS,
+    normalize_thinking_level,
+    resolve_agent_thinking_level,
+    resolve_model_alias,
+    thinking_level_to_effort,
+    thinking_level_to_gemini_budget,
+)
+from src.core.agy_bridge_client import (
+    check_agy_bridge_health,
+    fetch_agy_bridge_usage,
+    is_agy_cli_model,
+    run_agent_via_agy_bridge,
+)
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.interfaces import (
@@ -56,6 +72,8 @@ class OrchestratorService:
         memory_store: PreferenceMemoryStore | None = None,
         engineer_agent: SpecialistAgent | None = None,
         graphics_agent: SpecialistAgent | None = None,
+        music_agent: SpecialistAgent | None = None,
+        trainer_agent: SpecialistAgent | None = None,
     ) -> None:
         self.llm_client = llm_client
         self.db = db
@@ -68,6 +86,8 @@ class OrchestratorService:
         self.memory_store = memory_store
         self.engineer_agent = engineer_agent
         self.graphics_agent = graphics_agent
+        self.music_agent = music_agent
+        self.trainer_agent = trainer_agent
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
 
@@ -84,6 +104,10 @@ class OrchestratorService:
             mapping["engineer"] = self.engineer_agent
         if self.graphics_agent is not None:
             mapping["graphics"] = self.graphics_agent
+        if self.music_agent is not None:
+            mapping["music"] = self.music_agent
+        if self.trainer_agent is not None:
+            mapping["trainer"] = self.trainer_agent
         return mapping
 
     def _build_orchestrator_prompt(self, query_text: str = "") -> str:
@@ -108,6 +132,18 @@ class OrchestratorService:
             if self.graphics_agent
             else ""
         )
+        music_desc = (
+            "7. `delegate_to_music` (Sofía - Músico, Spotify): Para buscar canciones/artistas/álbumes, ver qué suena ahora mismo, "
+            "consultar top tracks y crear o gestionar playlists en Spotify.\n"
+            if self.music_agent
+            else ""
+        )
+        trainer_desc = (
+            "8. `delegate_to_trainer` (Matías - Entrenador, Strava): Para consultar entrenamientos recientes, analizar volumen semanal/mensual "
+            "por deporte y registrar entrenos manuales en Strava (con confirmación explícita antes de guardar).\n"
+            if self.trainer_agent
+            else ""
+        )
         base_prompt = (
             "Eres **Ian**, el Orquestador de la flota personal de agentes de Javi.\n"
             f"{current_datetime_context(self.settings.timezone)}\n\n"
@@ -128,11 +164,15 @@ class OrchestratorService:
             "   - Analiza gastos, ingresos y ahorro (`summarize_expenses`, `read_expense_rows`) separando Consumo vs Inversión y Fijos vs Variables.\n"
             "   - Compara meses o vs media histórica (`compare_periods`), detecta anomalías/suscripciones (`detect_anomalies_and_recurring`) "
             "y proyecta el cierre de mes (`forecast_month_end`).\n"
-            f"{graphics_desc}{engineer_desc}{memory_desc}\n"
+            f"{graphics_desc}{engineer_desc}{memory_desc}{music_desc}{trainer_desc}\n"
             "CÓMO ORQUESTAR Y ENCADENAR AGENTES CON CRITERIO:\n"
             "- Si una petición combina dominios, coordina pasos claros en secuencia: por ejemplo, consulta cifras reales a **Jaime** o agenda a **Claudia** "
             "antes de pedirle una gráfica a **Natalia**; o tras guardar una receta/entreno/idea con **Aitor**, enlaza notas relacionadas o crea recordatorio si aplica.\n"
             "- **Visuales:** Solo afirma que una gráfica o tabla interactiva está disponible si **Natalia** confirma `artifacts_created >= 1`. Nunca inventes URLs externas ni JSON.\n"
+            "- **Control de modelos, cuotas y subagentes temporales:**\n"
+            "  * Tienes `get_fleet_models_and_quotas` para ver modelos activos, thinking levels, estado del puente `agy` y cuotas reales (Gemini 4 / Claude 5.5 5h y semanal, más Hydrogen API diario).\n"
+            "  * Tienes `set_agent_model(agent_id, model_id, thinking_level)` para cambiar en caliente el modelo y/o el thinking level (`auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`) de Ian, de cualquier especialista (`calendar`/`claudia`, `librarian`/`aitor`, `finance`/`jaime`, `engineer`/`valencia`, `graphics`/`natalia`, `memory`/`maia`), de `all` o de `engineer_sdk`.\n"
+            "  * Tienes `spawn_temporary_subagent` para crear un subagente temporal a medida si una tarea se beneficia de un perfil ad-hoc o segunda opinión.\n"
             "- **Confirmaciones y transparencia:** Si **Claudia** o **Valencia** requieren confirmación para modificar, borrar o tocar código/ramas, trasládalo con claridad. "
             "No inventes datos, importes, rutas ni acciones no confirmadas.\n"
             "- **Formato y voz humana:** Responde siempre en español natural y cercano (usa **tablas Markdown** cuando compares cifras, gastos o días de agenda)."
@@ -245,6 +285,248 @@ class OrchestratorService:
                     func=lambda task: _run_specialist(self.engineer_agent, task),
                 )
             )
+        _AGENT_NAME_ALIASES: dict[str, str] = {
+            "orchestrator": "orchestrator",
+            "ian": "orchestrator",
+            "calendar": "calendar",
+            "claudia": "calendar",
+            "librarian": "librarian",
+            "aitor": "librarian",
+            "finance": "finance",
+            "jaime": "finance",
+            "engineer": "engineer",
+            "valencia": "engineer",
+            "graphics": "graphics",
+            "natalia": "graphics",
+            "memory": "memory",
+            "maia": "memory",
+            "music": "music",
+            "sofia": "music",
+            "sofía": "music",
+            "trainer": "trainer",
+            "matias": "trainer",
+            "matías": "trainer",
+            "engineer_sdk": "engineer_sdk",
+            "sdk": "engineer_sdk",
+            "all": "all",
+            "todos": "all",
+        }
+
+        def _get_fleet_models_and_quotas(refresh_usage: bool = False) -> dict[str, Any]:
+            saved = self.db.get_runtime_settings()
+            active: dict[str, str] = {"orchestrator": self.orchestrator_model}
+            for k, sp in self.specialists.items():
+                active[k] = sp.model_name
+            raw_thinking = saved.get("agent_thinking_levels") if isinstance(saved.get("agent_thinking_levels"), dict) else {}
+            thinking_levels = {k: normalize_thinking_level(raw_thinking.get(k)) for k in active}
+            sdk_model = str(saved.get("engineer_sdk_model") or self.settings.engineer_model or "gemini-4-hydrogen")
+            sdk_effort = normalize_thinking_level(saved.get("engineer_sdk_effort"))
+            bridge = check_agy_bridge_health(
+                self.settings.agy_bridge_url,
+                token=self.settings.agy_bridge_token,
+                timeout_sec=1.0,
+            )
+            usage = (
+                fetch_agy_bridge_usage(
+                    self.settings.agy_bridge_url,
+                    token=self.settings.agy_bridge_token,
+                    force_refresh=bool(refresh_usage),
+                    timeout_sec=3.0,
+                )
+                if bridge.get("reachable") and bridge.get("agy_installed")
+                else {"status": "offline", "groups": [], "message": bridge.get("message", "")}
+            )
+            return {
+                "active_agent_models": active,
+                "agent_thinking_levels": thinking_levels,
+                "engineer_sdk_model": sdk_model,
+                "engineer_sdk_effort": sdk_effort,
+                "engineer_use_vertex": bool(saved.get("engineer_use_vertex", self.settings.engineer_use_vertex)),
+                "agy_bridge_status": bridge,
+                "agy_pro_quotas": usage,
+                "api_quota_summary": self.db.get_today_model_usage_summary(),
+                "available_chat_models": AVAILABLE_GEMINI_MODELS,
+                "available_sdk_models": AVAILABLE_ENGINEER_SDK_MODELS,
+                "available_thinking_levels": THINKING_LEVEL_OPTIONS,
+            }
+
+        def _set_agent_model(agent_id: str, model_id: str = "", thinking_level: str = "") -> dict[str, Any]:
+            norm_target = _AGENT_NAME_ALIASES.get((agent_id or "").strip().lower())
+            if not norm_target:
+                return {
+                    "status": "error",
+                    "message": f"Agente desconocido: '{agent_id}'. Usa orchestrator/ian, calendar/claudia, librarian/aitor, finance/jaime, engineer/valencia, graphics/natalia, memory/maia, engineer_sdk o all.",
+                }
+            resolved_model = resolve_model_alias(model_id) if (model_id or "").strip() else ""
+            has_thinking = bool((thinking_level or "").strip())
+            resolved_thinking = normalize_thinking_level(thinking_level) if has_thinking else ""
+            if not resolved_model and not has_thinking:
+                return {"status": "error", "message": "Indica model_id y/o thinking_level."}
+
+            saved = self.db.get_runtime_settings()
+            agent_map = dict(saved.get("agent_models") or {}) if isinstance(saved.get("agent_models"), dict) else {}
+            thinking_map = (
+                dict(saved.get("agent_thinking_levels") or {})
+                if isinstance(saved.get("agent_thinking_levels"), dict)
+                else {}
+            )
+            changes: dict[str, dict[str, str]] = {}
+            updates: dict[str, Any] = {}
+
+            if norm_target == "engineer_sdk":
+                change_rec: dict[str, str] = {}
+                if resolved_model:
+                    old = str(saved.get("engineer_sdk_model") or self.settings.engineer_model)
+                    updates["engineer_sdk_model"] = resolved_model
+                    change_rec["model_from"] = old
+                    change_rec["model_to"] = resolved_model
+                if has_thinking:
+                    old_eff = normalize_thinking_level(saved.get("engineer_sdk_effort"))
+                    updates["engineer_sdk_effort"] = resolved_thinking
+                    change_rec["thinking_from"] = old_eff
+                    change_rec["thinking_to"] = resolved_thinking
+                changes["engineer_sdk"] = change_rec
+            elif norm_target == "all":
+                target_keys = ["orchestrator", *self.specialists.keys()]
+                for key in target_keys:
+                    change_rec = {}
+                    if resolved_model:
+                        old_m = self.orchestrator_model if key == "orchestrator" else self.specialists[key].model_name
+                        if key == "orchestrator":
+                            self.orchestrator_model = resolved_model
+                            updates["orchestrator_model"] = resolved_model
+                        else:
+                            self.specialists[key].model_name = resolved_model
+                        agent_map[key] = resolved_model
+                        change_rec["model_from"] = old_m
+                        change_rec["model_to"] = resolved_model
+                    if has_thinking:
+                        old_t = normalize_thinking_level(thinking_map.get(key))
+                        thinking_map[key] = resolved_thinking
+                        change_rec["thinking_from"] = old_t
+                        change_rec["thinking_to"] = resolved_thinking
+                    changes[key] = change_rec
+                if resolved_model:
+                    updates["agent_models"] = agent_map
+                if has_thinking:
+                    updates["agent_thinking_levels"] = thinking_map
+            elif norm_target == "orchestrator":
+                change_rec = {}
+                if resolved_model:
+                    change_rec["model_from"] = self.orchestrator_model
+                    change_rec["model_to"] = resolved_model
+                    self.orchestrator_model = resolved_model
+                    updates["orchestrator_model"] = resolved_model
+                    agent_map["orchestrator"] = resolved_model
+                    updates["agent_models"] = agent_map
+                if has_thinking:
+                    change_rec["thinking_from"] = normalize_thinking_level(thinking_map.get("orchestrator"))
+                    change_rec["thinking_to"] = resolved_thinking
+                    thinking_map["orchestrator"] = resolved_thinking
+                    updates["agent_thinking_levels"] = thinking_map
+                changes["orchestrator"] = change_rec
+            elif norm_target in self.specialists:
+                spec = self.specialists[norm_target]
+                change_rec = {}
+                if resolved_model:
+                    change_rec["model_from"] = spec.model_name
+                    change_rec["model_to"] = resolved_model
+                    spec.model_name = resolved_model
+                    agent_map[norm_target] = resolved_model
+                    updates["agent_models"] = agent_map
+                if has_thinking:
+                    change_rec["thinking_from"] = normalize_thinking_level(thinking_map.get(norm_target))
+                    change_rec["thinking_to"] = resolved_thinking
+                    thinking_map[norm_target] = resolved_thinking
+                    updates["agent_thinking_levels"] = thinking_map
+                changes[norm_target] = change_rec
+            else:
+                return {"status": "error", "message": f"El agente '{norm_target}' no está activo."}
+
+            self.db.set_runtime_settings(updates)
+            warning = ""
+            if resolved_model and is_agy_cli_model(resolved_model):
+                bridge = check_agy_bridge_health(self.settings.agy_bridge_url, token=self.settings.agy_bridge_token, timeout_sec=0.8)
+                if not (bridge.get("reachable") and bridge.get("agy_installed")):
+                    warning = "El puente local `agy` está inactivo; enciéndelo en Windows (`scripts/start_agy_bridge.ps1`) antes de usar este modelo."
+            return {
+                "status": "ok",
+                "target": norm_target,
+                **({"model": resolved_model} if resolved_model else {}),
+                **({"thinking_level": resolved_thinking} if has_thinking else {}),
+                "changes": changes,
+                **({"warning": warning} if warning else {}),
+            }
+
+        def _spawn_temporary_subagent(
+            role_name: str,
+            mission: str,
+            instructions: str = "",
+            model_id: str = "",
+            tool_domains: list[str] | None = None,
+        ) -> dict[str, Any]:
+            chosen_model = resolve_model_alias(model_id) if model_id.strip() else self.orchestrator_model
+            domain_tools: list[ToolSpec] = []
+            req_domains = {str(d).strip().lower() for d in (tool_domains or []) if str(d).strip()}
+            domain_to_agent = {
+                "notes": "librarian",
+                "librarian": "librarian",
+                "calendar": "calendar",
+                "finance": "finance",
+                "repo": "engineer",
+                "engineer": "engineer",
+            }
+            seen_tool_names: set[str] = set()
+            read_safe_blocks = {
+                "create_event",
+                "update_event",
+                "delete_event",
+                "quick_reschedule",
+                "create_note",
+                "update_note",
+                "delete_note",
+                "save_preference",
+                "forget_preference",
+            }
+            for dom in req_domains:
+                ag_key = domain_to_agent.get(dom)
+                spec = self.specialists.get(ag_key or "")
+                if spec is None:
+                    continue
+                for t in spec.tools:
+                    if t.name in seen_tool_names or t.name in read_safe_blocks:
+                        continue
+                    seen_tool_names.add(t.name)
+                    domain_tools.append(t)
+
+            sub_res = run_temporary_subagent(
+                role_name=role_name,
+                mission=mission,
+                instructions=instructions,
+                model_name=chosen_model,
+                tools=domain_tools,
+                llm_client=self.llm_client,
+                db=self.db,
+                settings=self.settings,
+                session_id=session_id,
+                turn_id=turn_id,
+                creator="orchestrator",
+                on_event=on_event,
+            )
+            if sub_res.get("status") != "ok":
+                return sub_res
+            token_acc["in"] += int(sub_res.get("input_tokens") or 0)
+            token_acc["out"] += int(sub_res.get("output_tokens") or 0)
+            collected_tools.extend(sub_res.get("tools_executed_records") or [])
+            return {
+                "status": "ok",
+                "subagent_id": sub_res["subagent_id"],
+                "role_name": sub_res["role_name"],
+                "model": sub_res["model"],
+                "tools_used": sub_res["tools_used"],
+                "reply": sub_res["reply"],
+            }
+
         if self.graphics_agent is not None:
             tools.append(
                 ToolSpec(
@@ -260,6 +542,100 @@ class OrchestratorService:
                     func=lambda task: _run_specialist(self.graphics_agent, task),
                 )
             )
+        if self.music_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_music",
+                    description="Delega en Sofía (Músico) tareas de Spotify: búsqueda musical, reproducción actual, top tracks y playlists.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Instrucción musical o de Spotify para Sofía."}
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task: _run_specialist(self.music_agent, task),
+                )
+            )
+        if self.trainer_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_trainer",
+                    description="Delega en Matías (Entrenador) consultas, análisis y registro de entrenamientos en Strava.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Instrucción deportiva o de Strava para Matías."}
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task: _run_specialist(self.trainer_agent, task),
+                )
+            )
+        tools.extend(
+            [
+                ToolSpec(
+                    name="get_fleet_models_and_quotas",
+                    description=(
+                        "Consulta el modelo activo de cada agente (y del SDK de Valencia), el catálogo completo de modelos "
+                        "(AI Studio, Gemini 4 Pro, Claude Opus/Sonnet 5.5) y las cuotas restantes reales (5h/semanal `agy` + API)."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "refresh_usage": {"type": "boolean", "description": "Si true, fuerza lectura fresca de `agy usage`."}
+                        },
+                    },
+                    func=_get_fleet_models_and_quotas,
+                ),
+                ToolSpec(
+                    name="set_agent_model",
+                    description=(
+                        "Cambia en vivo (y persiste en BD) el modelo y/o el thinking level de Ian o de cualquier agente de la flota "
+                        "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `engineer_sdk` o `all`)."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "agent_id": {"type": "string", "description": "Nombre o ID del agente (o `all`, `engineer_sdk`)."},
+                            "model_id": {
+                                "type": "string",
+                                "description": "ID del modelo opcional (ej. `gemini-3.1-flash-lite`, `agy-cli/claude-opus-5-5-high`, `agy-cli/gemini-4-hydrogen-high`).",
+                            },
+                            "thinking_level": {
+                                "type": "string",
+                                "description": "Nivel de pensamiento opcional: `auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`.",
+                            },
+                        },
+                        "required": ["agent_id"],
+                    },
+                    func=_set_agent_model,
+                ),
+                ToolSpec(
+                    name="spawn_temporary_subagent",
+                    description=(
+                        "Crea y ejecuta un subagente temporal con rol, modelo e instrucciones a medida "
+                        "(con acceso opcional de solo lectura a `notes`, `calendar`, `finance`, `repo`)."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "role_name": {"type": "string", "description": "Nombre del rol temporal (ej. 'Auditor de Gastos', 'Revisor Crítico')."},
+                            "mission": {"type": "string", "description": "Tarea concreta que debe resolver el subagente."},
+                            "instructions": {"type": "string", "description": "Reglas o enfoque específico opcional."},
+                            "model_id": {"type": "string", "description": "Modelo opcional (ej. `agy-cli/gemini-4-hydrogen-high` o `gemini-3.1-flash-lite`)."},
+                            "tool_domains": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                                "description": "Dominios de lectura opcionales: `notes`, `calendar`, `finance`, `repo`.",
+                            },
+                        },
+                        "required": ["role_name", "mission"],
+                    },
+                    func=_spawn_temporary_subagent,
+                ),
+            ]
+        )
         return tools
 
     def resolve_confirmation(
@@ -391,6 +767,7 @@ class OrchestratorService:
                     if hist_lines
                     else cleaned_text
                 )
+                orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
                 try:
                     if is_agy_cli_model(active_orch_model):
                         sdk_res = run_agent_via_agy_bridge(
@@ -405,7 +782,7 @@ class OrchestratorService:
                             turn_id=turn_id,
                             db=self.db,
                             max_iterations=self.settings.max_tool_iterations,
-                            effort="low",
+                            effort=thinking_level_to_effort(orch_thinking, active_orch_model, default="low"),
                             on_event=on_event,
                         )
                     else:
@@ -452,8 +829,15 @@ class OrchestratorService:
                             on_event({"type": "thinking", "agent": "orchestrator"})
                     else:
                         raise
+            else:
+                orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
 
             if not used_antigravity_ok:
+                orch_budget = thinking_level_to_gemini_budget(
+                    orch_thinking,
+                    active_orch_model,
+                    default_budget=self.settings.thinking_budget,
+                )
                 for _ in range(self.settings.max_tool_iterations):
                     turn_res = self.llm_client.generate(
                         model=active_orch_model,
@@ -461,7 +845,7 @@ class OrchestratorService:
                         messages=messages,
                         tools=delegation_tools,
                         max_output_tokens=self.settings.max_output_tokens,
-                        thinking_budget=self.settings.thinking_budget,
+                        thinking_budget=orch_budget,
                     )
                     orch_in += turn_res.input_tokens
                     orch_out += turn_res.output_tokens
@@ -542,7 +926,24 @@ class OrchestratorService:
             output_tokens=orch_out,
             summary=final_reply,
         )
-        self.db.add_message(session_id, "assistant", final_reply)
+        persisted_artifacts = [
+            {
+                "artifact_id": art.artifact_id,
+                "title": art.title,
+                "kind": art.kind,
+                "summary": art.summary,
+                "html": art.html,
+                "svg": art.svg,
+                "png_b64": art.png_b64,
+            }
+            for art in collected_artifacts
+        ]
+        self.db.add_message(
+            session_id,
+            "assistant",
+            final_reply,
+            visual_artifacts=persisted_artifacts or None,
+        )
 
         if (
             self.memory_agent is not None

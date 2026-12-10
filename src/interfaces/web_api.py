@@ -19,11 +19,13 @@ from src.core.agent_catalog import (
     AGENT_CATALOG,
     AVAILABLE_ENGINEER_SDK_MODELS,
     AVAILABLE_GEMINI_MODELS,
+    THINKING_LEVEL_OPTIONS,
     catalog_as_dicts,
     estimate_cost_usd,
     get_agent_profile,
+    normalize_thinking_level,
 )
-from src.core.agy_bridge_client import check_agy_bridge_health
+from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
 from src.factory import AppContainer
 from src.tools.calendar_api import _get_tz, current_session_var
 
@@ -67,7 +69,9 @@ class RuntimeSettingsPatch(BaseModel):
     orchestrator_model: str | None = None
     specialist_model: str | None = None
     agent_models: dict[str, str] | None = None
+    agent_thinking_levels: dict[str, str] | None = None
     engineer_sdk_model: str | None = None
+    engineer_sdk_effort: str | None = None
     engineer_use_vertex: bool | None = None
 
 
@@ -99,7 +103,7 @@ def _sse_line(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
+def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool = False) -> dict[str, Any]:
     saved = container.db.get_runtime_settings()
     policy = str(saved.get("voice_reply_policy") or "match_input")
     if policy not in _VALID_VOICE_POLICIES:
@@ -114,6 +118,12 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
     agent_models: dict[str, str] = {"orchestrator": container.orchestrator.orchestrator_model}
     for key, spec in container.orchestrator.specialists.items():
         agent_models[key] = spec.model_name
+
+    raw_thinking = saved.get("agent_thinking_levels") if isinstance(saved.get("agent_thinking_levels"), dict) else {}
+    agent_thinking_levels: dict[str, str] = {
+        key: normalize_thinking_level(raw_thinking.get(key)) for key in agent_models
+    }
+    engineer_sdk_effort = normalize_thinking_level(saved.get("engineer_sdk_effort"))
 
     engineer_sdk_model = str(
         saved.get("engineer_sdk_model") or container.settings.engineer_model or "gemini-4-hydrogen"
@@ -133,15 +143,31 @@ def _effective_runtime_settings(container: AppContainer) -> dict[str, Any]:
         "orchestrator_model": container.orchestrator.orchestrator_model,
         "specialist_model": str(saved.get("specialist_model") or container.settings.specialist_model),
         "agent_models": agent_models,
+        "agent_thinking_levels": agent_thinking_levels,
         "engineer_sdk_model": engineer_sdk_model,
+        "engineer_sdk_effort": engineer_sdk_effort,
         "engineer_use_vertex": engineer_use_vertex,
         "available_models": AVAILABLE_GEMINI_MODELS,
         "available_sdk_models": AVAILABLE_ENGINEER_SDK_MODELS,
-        "agy_bridge_status": check_agy_bridge_health(
-            container.settings.agy_bridge_url,
-            token=container.settings.agy_bridge_token,
-            timeout_sec=0.8,
+        "available_thinking_levels": THINKING_LEVEL_OPTIONS,
+        "agy_bridge_status": (
+            bridge_health := check_agy_bridge_health(
+                container.settings.agy_bridge_url,
+                token=container.settings.agy_bridge_token,
+                timeout_sec=0.8,
+            )
         ),
+        "agy_usage": (
+            fetch_agy_bridge_usage(
+                container.settings.agy_bridge_url,
+                token=container.settings.agy_bridge_token,
+                force_refresh=refresh_usage,
+                timeout_sec=3.0,
+            )
+            if bridge_health.get("reachable") and bridge_health.get("agy_installed")
+            else {"status": "offline", "groups": [], "message": bridge_health.get("message", "")}
+        ),
+        "api_quota_summary": container.db.get_today_model_usage_summary(),
         "use_mock_google": container.settings.use_mock_google,
         "use_mock_llm": container.settings.use_mock_llm,
     }
@@ -663,8 +689,8 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         }
 
     @app.get("/api/settings")
-    async def get_settings() -> dict[str, Any]:
-        return await asyncio.to_thread(_effective_runtime_settings, container)
+    async def get_settings(refresh_usage: bool = Query(False)) -> dict[str, Any]:
+        return await asyncio.to_thread(_effective_runtime_settings, container, refresh_usage=refresh_usage)
 
     @app.patch("/api/settings")
     async def patch_settings(patch: RuntimeSettingsPatch) -> dict[str, Any]:
@@ -723,8 +749,20 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     merged_map[aid] = clean_m
             updates["agent_models"] = merged_map
 
+        if patch.agent_thinking_levels is not None:
+            saved_think = container.db.get_runtime_settings().get("agent_thinking_levels", {})
+            merged_think = dict(saved_think) if isinstance(saved_think, dict) else {}
+            valid_agents = {"orchestrator", *container.orchestrator.specialists.keys()}
+            for aid, lvl in patch.agent_thinking_levels.items():
+                if aid in valid_agents:
+                    merged_think[aid] = normalize_thinking_level(lvl)
+            updates["agent_thinking_levels"] = merged_think
+
         if patch.engineer_sdk_model is not None and patch.engineer_sdk_model.strip():
             updates["engineer_sdk_model"] = patch.engineer_sdk_model.strip()
+
+        if patch.engineer_sdk_effort is not None:
+            updates["engineer_sdk_effort"] = normalize_thinking_level(patch.engineer_sdk_effort)
 
         if patch.engineer_use_vertex is not None:
             updates["engineer_use_vertex"] = bool(patch.engineer_use_vertex)

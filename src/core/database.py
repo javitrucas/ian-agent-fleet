@@ -198,15 +198,30 @@ class Database:
                 if col_name not in existing_pref_cols:
                     self._conn.execute(f"ALTER TABLE learned_preferences ADD COLUMN {col_name} {col_def}")
 
+            existing_msg_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(messages)").fetchall()
+            }
+            if "artifacts_json" not in existing_msg_cols:
+                self._conn.execute("ALTER TABLE messages ADD COLUMN artifacts_json TEXT NOT NULL DEFAULT '[]'")
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
 
-    def add_message(self, session_id: str, role: str, content: str) -> int:
+    def add_message(
+        self,
+        session_id: str,
+        role: str,
+        content: str,
+        *,
+        visual_artifacts: list[dict[str, Any]] | None = None,
+    ) -> int:
+        artifacts_payload = json.dumps(visual_artifacts or [], ensure_ascii=False)
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                (session_id, role, content, _utc_now_iso()),
+                "INSERT INTO messages (session_id, role, content, artifacts_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, artifacts_payload, _utc_now_iso()),
             )
             return int(cur.lastrowid)
 
@@ -746,7 +761,7 @@ class Database:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, role, content, created_at
+                SELECT id, role, content, artifacts_json, created_at
                 FROM messages
                 WHERE session_id = ?
                 ORDER BY id DESC
@@ -754,7 +769,16 @@ class Database:
                 """,
                 (session_id, limit),
             ).fetchall()
-        chronological = [dict(r) for r in reversed(rows)]
+        chronological: list[dict[str, Any]] = []
+        for r in reversed(rows):
+            item = dict(r)
+            raw_arts = item.pop("artifacts_json", "[]") or "[]"
+            try:
+                parsed = json.loads(raw_arts)
+                item["visual_artifacts"] = parsed if isinstance(parsed, list) else []
+            except Exception:
+                item["visual_artifacts"] = []
+            chronological.append(item)
         cutoff = max(0, len(chronological) - max(0, active_limit))
         for idx, item in enumerate(chronological):
             item["in_active_context"] = idx >= cutoff
@@ -846,6 +870,40 @@ class Database:
             "recent_runs": [dict(r) for r in recent_runs],
             "recent_tools": [dict(t) for t in recent_tools],
             "total_messages": int(msg_count_row["cnt"]) if msg_count_row else 0,
+        }
+
+    def get_today_model_usage_summary(self, hydrogen_daily_limit: int = 20) -> dict[str, Any]:
+        """Return today's UTC usage counts per model and remaining free-tier Hydrogen quota."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT
+                    model_name,
+                    COUNT(*) AS runs_today,
+                    COALESCE(SUM(input_tokens), 0) AS input_tokens_today,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens_today
+                FROM agent_runs
+                WHERE substr(created_at, 1, 10) = date('now')
+                GROUP BY model_name
+                ORDER BY runs_today DESC
+                """
+            ).fetchall()
+        models_today = [dict(r) for r in rows]
+        hydrogen_used = sum(
+            int(r["runs_today"])
+            for r in models_today
+            if str(r.get("model_name") or "").strip().lower() == "gemini-4-hydrogen"
+        )
+        rem_h = max(0, hydrogen_daily_limit - hydrogen_used)
+        rem_pct = round((rem_h / max(1, hydrogen_daily_limit)) * 100.0, 1)
+        return {
+            "date_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "hydrogen_daily_limit": hydrogen_daily_limit,
+            "hydrogen_used_today": hydrogen_used,
+            "hydrogen_remaining_today": rem_h,
+            "hydrogen_remaining_pct": rem_pct,
+            "hydrogen_used_pct": round(100.0 - rem_pct, 1),
+            "by_model_today": models_today,
         }
 
     # --- Note Embeddings Cache ---

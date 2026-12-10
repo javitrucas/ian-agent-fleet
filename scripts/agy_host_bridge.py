@@ -12,11 +12,15 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+_USAGE_CACHE_LOCK = threading.Lock()
+_USAGE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 
 
 def resolve_agy_binary() -> str | None:
@@ -173,6 +177,94 @@ def execute_agy_prompt(
     }
 
 
+def _parse_agy_usage(stdout_text: str) -> dict[str, Any]:
+    """Parse `agy usage --json` output into normalized % remaining/used buckets."""
+    raw = (stdout_text or "").strip()
+    parsed: dict[str, Any] = {}
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = {}
+
+    groups_raw = (((parsed.get("command") or {}).get("data") or {}).get("groups")) or []
+    groups_out: list[dict[str, Any]] = []
+    for grp in groups_raw:
+        if not isinstance(grp, dict):
+            continue
+        buckets_out: list[dict[str, Any]] = []
+        for b in grp.get("buckets") or []:
+            if not isinstance(b, dict):
+                continue
+            rem_frac = b.get("remaining_fraction")
+            try:
+                rem_pct = round(max(0.0, min(1.0, float(rem_frac))) * 100.0, 1)
+            except (TypeError, ValueError):
+                rem_pct = 0.0
+            buckets_out.append(
+                {
+                    "id": str(b.get("id") or ""),
+                    "name": str(b.get("name") or ""),
+                    "window": str(b.get("window") or ""),
+                    "remaining_pct": rem_pct,
+                    "used_pct": round(max(0.0, 100.0 - rem_pct), 1),
+                    "reset_time": str(b.get("reset_time") or ""),
+                    "description": str(b.get("description") or ""),
+                }
+            )
+        groups_out.append(
+            {
+                "name": str(grp.get("name") or "Quota"),
+                "description": str(grp.get("description") or ""),
+                "buckets": buckets_out,
+            }
+        )
+
+    return {
+        "status": "ok" if groups_out else "empty",
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "description": str((((parsed.get("command") or {}).get("data") or {}).get("description")) or ""),
+        "groups": groups_out,
+        "raw_summary": str(parsed.get("response") or "")[:600],
+    }
+
+
+def get_agy_usage(force_refresh: bool = False, cache_ttl_sec: float = 20.0) -> dict[str, Any]:
+    """Query `agy usage --json` with a short thread-safe TTL cache."""
+    now = time.monotonic()
+    with _USAGE_CACHE_LOCK:
+        cached = _USAGE_CACHE["data"]
+        if not force_refresh and cached is not None and (now - float(_USAGE_CACHE["ts"])) < cache_ttl_sec:
+            return cached
+
+    agy_bin = resolve_agy_binary()
+    if not agy_bin:
+        return {"status": "agy_missing", "groups": [], "message": "`agy` no está instalado en el host."}
+
+    try:
+        proc = subprocess.run(
+            [agy_bin, "usage", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+    except Exception as exc:
+        return {"status": "error", "groups": [], "message": str(exc)}
+
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+        return {"status": "error", "groups": [], "message": err[:400]}
+
+    result = _parse_agy_usage(proc.stdout)
+    with _USAGE_CACHE_LOCK:
+        _USAGE_CACHE["ts"] = time.monotonic()
+        _USAGE_CACHE["data"] = result
+    return result
+
+
 def make_handler(bridge_token: str = "", default_cwd: str | None = None):
     """Build an HTTP handler bound to optional bearer token and workspace cwd."""
 
@@ -194,7 +286,8 @@ def make_handler(bridge_token: str = "", default_cwd: str | None = None):
             return  # keep console clean
 
         def do_GET(self) -> None:
-            if self.path == "/health":
+            path_only, _, query_str = self.path.partition("?")
+            if path_only == "/health":
                 agy_bin = resolve_agy_binary()
                 self._send_json(
                     HTTPStatus.OK,
@@ -209,6 +302,13 @@ def make_handler(bridge_token: str = "", default_cwd: str | None = None):
                         ),
                     },
                 )
+                return
+            if path_only == "/usage":
+                if not self._authorized():
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"status": "error", "message": "Invalid bridge token"})
+                    return
+                force = "refresh=1" in query_str or "refresh=true" in query_str.lower()
+                self._send_json(HTTPStatus.OK, get_agy_usage(force_refresh=force))
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"status": "error", "message": "Not found"})
 

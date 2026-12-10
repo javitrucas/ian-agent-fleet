@@ -159,6 +159,57 @@ export interface BackendOverviewResponse {
   }>;
 }
 
+export interface AgyUsageBucket {
+  id: string;
+  name: string;
+  window: string;
+  remaining_pct: number;
+  used_pct: number;
+  reset_time: string;
+  description: string;
+}
+
+export interface AgyUsageGroup {
+  name: string;
+  description: string;
+  buckets: AgyUsageBucket[];
+}
+
+export interface AgyUsageInfo {
+  status: string;
+  fetched_at?: string;
+  description?: string;
+  message?: string;
+  groups: AgyUsageGroup[];
+}
+
+export interface ApiQuotaSummary {
+  date_utc: string;
+  hydrogen_daily_limit: number;
+  hydrogen_used_today: number;
+  hydrogen_remaining_today: number;
+  hydrogen_remaining_pct: number;
+  hydrogen_used_pct: number;
+  by_model_today: Array<{
+    model_name: string;
+    runs_today: number;
+    input_tokens_today: number;
+    output_tokens_today: number;
+  }>;
+}
+
+export interface ModelCatalogOption {
+  id: string;
+  label: string;
+  provider?: "agy_gemini" | "agy_claude" | "api_studio" | string;
+}
+
+export interface ThinkingLevelOption {
+  id: string;
+  label: string;
+  short_label?: string;
+}
+
 export interface RuntimeSettingsResponse {
   theme: ThemeMode;
   voice_reply_policy: VoiceReplyPolicy;
@@ -168,16 +219,21 @@ export interface RuntimeSettingsResponse {
   orchestrator_model: string;
   specialist_model: string;
   agent_models: Record<string, string>;
+  agent_thinking_levels?: Record<string, string>;
   engineer_sdk_model?: string;
+  engineer_sdk_effort?: string;
   engineer_use_vertex?: boolean;
-  available_models: Array<{ id: string; label: string }>;
-  available_sdk_models?: Array<{ id: string; label: string }>;
+  available_models: ModelCatalogOption[];
+  available_sdk_models?: ModelCatalogOption[];
+  available_thinking_levels?: ThinkingLevelOption[];
   agy_bridge_status?: {
     reachable: boolean;
     agy_installed: boolean;
     bridge_url: string;
     message: string;
   };
+  agy_usage?: AgyUsageInfo;
+  api_quota_summary?: ApiQuotaSummary;
   use_mock_google: boolean;
   use_mock_llm: boolean;
 }

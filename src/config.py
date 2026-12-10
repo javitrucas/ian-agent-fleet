@@ -84,6 +84,16 @@ class Settings:
     engineer_use_vertex: bool = False
     agy_bridge_url: str = "http://host.docker.internal:8765"
     agy_bridge_token: str = ""
+    use_mock_spotify: bool = True
+    spotify_client_id: str = ""
+    spotify_client_secret: str = ""
+    spotify_redirect_uri: str = "http://localhost:8000/callback/spotify"
+    spotify_token_path: Path = Path("data/spotify_token.json")
+    use_mock_strava: bool = True
+    strava_client_id: str = ""
+    strava_client_secret: str = ""
+    strava_redirect_uri: str = "http://localhost:8000/callback/strava"
+    strava_token_path: Path = Path("data/strava_token.json")
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -144,6 +154,28 @@ class Settings:
             engineer_use_vertex=_as_bool(os.getenv("ENGINEER_USE_VERTEX"), False),
             agy_bridge_url=os.getenv("AGY_BRIDGE_URL", "http://host.docker.internal:8765").strip(),
             agy_bridge_token=os.getenv("AGY_BRIDGE_TOKEN", "").strip(),
+            use_mock_spotify=_as_bool(os.getenv("USE_MOCK_SPOTIFY"), True),
+            spotify_client_id=os.getenv("SPOTIFY_CLIENT_ID", "").strip(),
+            spotify_client_secret=os.getenv("SPOTIFY_CLIENT_SECRET", "").strip(),
+            spotify_redirect_uri=(
+                os.getenv("SPOTIFY_REDIRECT_URI", "http://localhost:8000/callback/spotify").strip()
+                or "http://localhost:8000/callback/spotify"
+            ),
+            spotify_token_path=_resolve_container_or_local_path(
+                os.getenv("SPOTIFY_TOKEN_PATH", "/app/data/spotify_token.json"),
+                "data/spotify_token.json",
+            ),
+            use_mock_strava=_as_bool(os.getenv("USE_MOCK_STRAVA"), True),
+            strava_client_id=os.getenv("STRAVA_CLIENT_ID", "").strip(),
+            strava_client_secret=os.getenv("STRAVA_CLIENT_SECRET", "").strip(),
+            strava_redirect_uri=(
+                os.getenv("STRAVA_REDIRECT_URI", "http://localhost:8000/callback/strava").strip()
+                or "http://localhost:8000/callback/strava"
+            ),
+            strava_token_path=_resolve_container_or_local_path(
+                os.getenv("STRAVA_TOKEN_PATH", "/app/data/strava_token.json"),
+                "data/strava_token.json",
+            ),
         )
 
     def validate_for_runtime(self) -> None:

@@ -6,6 +6,7 @@ import {
   Cpu,
   KeyRound,
   Moon,
+  RefreshCw,
   RotateCcw,
   Settings as SettingsIcon,
   Sliders,
@@ -16,7 +17,15 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import type { RuntimeSettingsResponse, ThemeMode, VoiceReplyPolicy, WritingTone } from "../types";
+import type {
+  AgyUsageBucket,
+  ModelCatalogOption,
+  RuntimeSettingsResponse,
+  ThemeMode,
+  ThinkingLevelOption,
+  VoiceReplyPolicy,
+  WritingTone,
+} from "../types";
 import { ROLE_PROFILES } from "./IanFace";
 import { AgentTitle } from "./AgentTitle";
 import { DrawerShell } from "./uiMotion";
@@ -25,22 +34,58 @@ interface SettingsDrawerProps {
   open: boolean;
   settings: RuntimeSettingsResponse | null;
   onSave: (patch: Partial<RuntimeSettingsResponse>) => Promise<void>;
+  onRefreshQuotas?: () => Promise<void>;
   onClose: () => void;
 }
 
 type SettingsTab = "general" | "models" | "sdk";
+
+const DEFAULT_THINKING_OPTIONS: ThinkingLevelOption[] = [
+  { id: "auto", label: "Auto (según modelo)", short_label: "Auto" },
+  { id: "none", label: "Sin razonamiento (none)", short_label: "Off" },
+  { id: "low", label: "Bajo (low)", short_label: "Low" },
+  { id: "medium", label: "Medio (medium)", short_label: "Med" },
+  { id: "high", label: "Alto (high)", short_label: "High" },
+  { id: "xhigh", label: "Muy alto (xhigh)", short_label: "XHigh" },
+  { id: "max", label: "Máximo (max)", short_label: "Max" },
+];
 
 function isAgyBridgeModel(modelId: string | undefined): boolean {
   const clean = (modelId || "").trim().toLowerCase();
   return clean.startsWith("agy-cli/") || clean === "agy-cli";
 }
 
-function sameModelsMap(a: Record<string, string>, b: Record<string, string>): boolean {
-  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)]));
-  return keys.every((k) => (a[k] || "") === (b[k] || ""));
+function isClaudeModel(modelId: string | undefined): boolean {
+  return (modelId || "").trim().toLowerCase().includes("claude");
 }
 
-export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, onSave, onClose }) => {
+function formatResetCountdown(isoStr: string): string {
+  if (!isoStr) return "";
+  const ts = Date.parse(isoStr);
+  if (Number.isNaN(ts)) return isoStr;
+  const diffMs = ts - Date.now();
+  if (diffMs <= 0) return "reinicio inminente";
+  const mins = Math.round(diffMs / 60000);
+  if (mins < 60) return `reinicio en ${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  if (hrs < 24) return `reinicio en ${hrs}h ${remM}m`;
+  const days = Math.floor(hrs / 24);
+  return `reinicio en ${days}d ${hrs % 24}h`;
+}
+
+function sameModelsMap(a: Record<string, string>, b: Record<string, string>, defaultVal = ""): boolean {
+  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)]));
+  return keys.every((k) => (a[k] || defaultVal) === (b[k] || defaultVal));
+}
+
+export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
+  open,
+  settings,
+  onSave,
+  onRefreshQuotas,
+  onClose,
+}) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [theme, setTheme] = useState<ThemeMode>("dark");
   const [voicePolicy, setVoicePolicy] = useState<VoiceReplyPolicy>("match_input");
@@ -48,10 +93,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
   const [maxHistory, setMaxHistory] = useState(12);
   const [ttsMaxChars, setTtsMaxChars] = useState(600);
   const [agentModels, setAgentModels] = useState<Record<string, string>>({});
+  const [agentThinkingLevels, setAgentThinkingLevels] = useState<Record<string, string>>({});
   const [engineerSdkModel, setEngineerSdkModel] = useState("gemini-4-hydrogen");
+  const [engineerSdkEffort, setEngineerSdkEffort] = useState("auto");
   const [engineerUseVertex, setEngineerUseVertex] = useState(false);
   const [customSdkInput, setCustomSdkInput] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
   const savedTimerRef = useRef<number | null>(null);
 
@@ -63,8 +111,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     setMaxHistory(s.max_history_messages);
     setTtsMaxChars(s.tts_max_chars);
     setAgentModels(s.agent_models || {});
+    setAgentThinkingLevels(s.agent_thinking_levels || {});
     const sdkModel = s.engineer_sdk_model || "gemini-4-hydrogen";
     setEngineerSdkModel(sdkModel);
+    setEngineerSdkEffort(s.engineer_sdk_effort || "auto");
     const knownSdk = (s.available_sdk_models || s.available_models || []).some((m) => m.id === sdkModel);
     setCustomSdkInput(!knownSdk);
     setEngineerUseVertex(Boolean(s.engineer_use_vertex));
@@ -91,8 +141,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
       maxHistory !== settings.max_history_messages ||
       ttsMaxChars !== settings.tts_max_chars ||
       engineerSdkModel !== (settings.engineer_sdk_model || "gemini-4-hydrogen") ||
+      engineerSdkEffort !== (settings.engineer_sdk_effort || "auto") ||
       engineerUseVertex !== Boolean(settings.engineer_use_vertex) ||
-      !sameModelsMap(agentModels, settings.agent_models || {})
+      !sameModelsMap(agentModels, settings.agent_models || {}) ||
+      !sameModelsMap(agentThinkingLevels, settings.agent_thinking_levels || {}, "auto")
     );
   }, [
     settings,
@@ -102,22 +154,35 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     maxHistory,
     ttsMaxChars,
     engineerSdkModel,
+    engineerSdkEffort,
     engineerUseVertex,
     agentModels,
+    agentThinkingLevels,
   ]);
 
-  const bridgeModels = useMemo(
-    () => (settings?.available_models || []).filter((m) => isAgyBridgeModel(m.id)),
+  const bridgeGeminiModels = useMemo(
+    () => (settings?.available_models || []).filter((m) => isAgyBridgeModel(m.id) && !isClaudeModel(m.id)),
+    [settings?.available_models],
+  );
+  const bridgeClaudeModels = useMemo(
+    () => (settings?.available_models || []).filter((m) => isAgyBridgeModel(m.id) && isClaudeModel(m.id)),
     [settings?.available_models],
   );
   const apiModels = useMemo(
     () => (settings?.available_models || []).filter((m) => !isAgyBridgeModel(m.id)),
     [settings?.available_models],
   );
-  const sdkBridgeModels = useMemo(
+  const sdkBridgeGeminiModels = useMemo(
     () =>
-      (settings?.available_sdk_models || settings?.available_models || []).filter((m) =>
-        isAgyBridgeModel(m.id),
+      (settings?.available_sdk_models || settings?.available_models || []).filter(
+        (m) => isAgyBridgeModel(m.id) && !isClaudeModel(m.id),
+      ),
+    [settings?.available_sdk_models, settings?.available_models],
+  );
+  const sdkBridgeClaudeModels = useMemo(
+    () =>
+      (settings?.available_sdk_models || settings?.available_models || []).filter(
+        (m) => isAgyBridgeModel(m.id) && isClaudeModel(m.id),
       ),
     [settings?.available_sdk_models, settings?.available_models],
   );
@@ -129,6 +194,93 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     [settings?.available_sdk_models, settings?.available_models],
   );
 
+  const claude5hExhausted = useMemo(() => {
+    const groups = settings?.agy_usage?.groups || [];
+    for (const grp of groups) {
+      if (!grp.name.toLowerCase().includes("claude")) continue;
+      const b5 = grp.buckets.find((b) => b.window === "5h");
+      if (b5 && b5.remaining_pct <= 0) return b5;
+    }
+    return null;
+  }, [settings?.agy_usage]);
+
+  const anyAgentUsesClaude = useMemo(
+    () => Object.values(agentModels).some((m) => isClaudeModel(m)) || isClaudeModel(engineerSdkModel),
+    [agentModels, engineerSdkModel],
+  );
+
+  const handleRefreshQuotas = async () => {
+    if (!onRefreshQuotas) return;
+    setRefreshingQuotas(true);
+    try {
+      await onRefreshQuotas();
+    } finally {
+      setRefreshingQuotas(false);
+    }
+  };
+
+  const renderGroupedOptions = (
+    gemList: ModelCatalogOption[],
+    claudeList: ModelCatalogOption[],
+    directList: ModelCatalogOption[],
+    directGroupLabel: string,
+  ) => (
+    <>
+      {gemList.length > 0 && (
+        <optgroup label="Puente agy · Gemini 4 Pro (Sin coste API)">
+          {gemList.map((m) => (
+            <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
+              {m.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {claudeList.length > 0 && (
+        <optgroup label="Puente agy · Claude 5.5 Pro (Sin coste API)">
+          {claudeList.map((m) => (
+            <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
+              {m.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      <optgroup label={directGroupLabel}>
+        {directList.map((m) => (
+          <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
+            {m.label}
+          </option>
+        ))}
+      </optgroup>
+    </>
+  );
+
+  const renderBucketBar = (bucket: AgyUsageBucket) => {
+    const rem = Math.max(0, Math.min(100, bucket.remaining_pct));
+    const used = Math.max(0, Math.min(100, bucket.used_pct));
+    const empty = rem <= 0;
+    const low = rem > 0 && rem <= 25;
+    const barColor = empty ? "bg-rose-400" : low ? "bg-amber-400" : "bg-emerald-400";
+    return (
+      <div key={bucket.id} className="space-y-1">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-slate-300 font-medium">
+            {bucket.window === "5h" ? "Ventana 5h" : "Cupo semanal"}
+          </span>
+          <span className="font-mono-tabular text-[10.5px]">
+            <strong className={empty ? "text-rose-300" : "text-slate-100"}>Queda {rem}%</strong>
+            <span className="text-slate-400"> · Gastado {used}%</span>
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+          <div className={`h-full rounded-full ${barColor}`} style={{ width: `${rem}%` }} />
+        </div>
+        {bucket.reset_time && (
+          <div className="text-[10px] text-slate-500">{formatResetCountdown(bucket.reset_time)}</div>
+        )}
+      </div>
+    );
+  };
+
   const bridgeOnline = Boolean(
     settings?.agy_bridge_status?.reachable && settings?.agy_bridge_status?.agy_installed,
   );
@@ -137,6 +289,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
     [agentModels],
   );
   const sdkUsesBridge = isAgyBridgeModel(engineerSdkModel);
+
+  const thinkingOptions = useMemo(
+    () =>
+      settings?.available_thinking_levels && settings.available_thinking_levels.length > 0
+        ? settings.available_thinking_levels
+        : DEFAULT_THINKING_OPTIONS,
+    [settings?.available_thinking_levels],
+  );
 
   const handleApply = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -149,7 +309,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
         max_history_messages: maxHistory,
         tts_max_chars: ttsMaxChars,
         agent_models: agentModels,
+        agent_thinking_levels: agentThinkingLevels,
         engineer_sdk_model: engineerSdkModel,
+        engineer_sdk_effort: engineerSdkEffort,
         engineer_use_vertex: engineerUseVertex,
       });
       setSavedFeedback(true);
@@ -400,7 +562,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
 
         {activeTab === "models" && (
           <>
-            {/* Bridge health + Clear differentiation between the 2 conversation providers */}
+            {/* Bridge health + Live Quotas (% spent vs remaining) */}
             <section className="space-y-3">
               <div
                 className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
@@ -422,7 +584,82 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
                     </div>
                   </div>
                 </div>
+                {onRefreshQuotas && (
+                  <button
+                    type="button"
+                    onClick={handleRefreshQuotas}
+                    disabled={refreshingQuotas}
+                    aria-label="Actualizar cuotas"
+                    title="Actualizar cuotas reales"
+                    className="pressable p-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${refreshingQuotas ? "animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
               </div>
+
+              {/* Live Quotas Grid: Agy Pro Groups + AI Studio Daily */}
+              <div className="space-y-2.5 pt-1">
+                {settings?.agy_usage?.groups && settings.agy_usage.groups.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {settings.agy_usage.groups.map((grp) => (
+                      <div key={grp.name} className="p-3 rounded-xl border border-white/10 bg-white/[0.02] space-y-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-200">
+                          {grp.name}
+                        </div>
+                        <div className="space-y-2">{grp.buckets.map(renderBucketBar)}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  settings?.agy_usage?.message && (
+                    <div className="px-3 py-2 rounded-xl border border-white/10 bg-white/[0.02] text-[11px] text-slate-400">
+                      Cuotas <code className="font-mono">agy Pro</code>: {settings.agy_usage.message}
+                    </div>
+                  )
+                )}
+
+                {settings?.api_quota_summary && (
+                  <div className="p-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.04] space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-sky-200">
+                        AI Studio · Hydrogen Free Tier ({settings.api_quota_summary.hydrogen_daily_limit}/día)
+                      </span>
+                      <span className="font-mono-tabular text-[10.5px]">
+                        <strong className="text-slate-100">
+                          Queda {settings.api_quota_summary.hydrogen_remaining_pct}% (
+                          {settings.api_quota_summary.hydrogen_remaining_today}/
+                          {settings.api_quota_summary.hydrogen_daily_limit})
+                        </strong>
+                        <span className="text-slate-400">
+                          {" "}
+                          · Gastado {settings.api_quota_summary.hydrogen_used_pct}% (
+                          {settings.api_quota_summary.hydrogen_used_today} hoy)
+                        </span>
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-sky-400"
+                        style={{ width: `${settings.api_quota_summary.hydrogen_remaining_pct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {claude5hExhausted && anyAgentUsesClaude && (
+                <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-rose-200 flex items-start gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Tu cupo de 5 horas para <strong>Claude 5.5</strong> está al <strong>0%</strong> (
+                    {formatResetCountdown(claude5hExhausted.reset_time)}). Mientras tanto usa Gemini 4 Pro o Flash-Lite.
+                  </span>
+                </div>
+              )}
 
               {/* 2 conversational routes explained clearly side-by-side */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
@@ -528,68 +765,95 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
               </div>
             )}
 
-            {/* Per-agent model routing with explicit provider badge */}
+            {/* Per-agent model routing + Thinking Level */}
             <section className="pt-4 border-t border-white/10 space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Modelo conversacional por agente
-              </h3>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Modelo y Thinking Level por agente
+                </h3>
+                <span className="text-[10.5px] text-slate-500">
+                  «Auto» sigue el sufijo (-low/-high)
+                </span>
+              </div>
               <div className="divide-y divide-white/8 border-y border-white/10">
                 {Object.values(ROLE_PROFILES).map((prof) => {
                   const selectId = `agent-model-${prof.id}`;
+                  const thinkId = `agent-thinking-${prof.id}`;
                   const currentModel =
                     agentModels[prof.id] || settings?.specialist_model || "gemini-3.1-flash-lite";
+                  const currentThinking = agentThinkingLevels[prof.id] || "auto";
                   const usesBridge = isAgyBridgeModel(currentModel);
+                  const thinkingOverridden = currentThinking !== "auto";
                   return (
-                    <div key={prof.id} className="py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                    <div key={prof.id} className="py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
                       <label htmlFor={selectId} className="cursor-pointer min-w-0">
                         <div className="flex items-center gap-2">
                           <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
                           <span
-                            className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium ${
+                            className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium shrink-0 ${
                               usesBridge
-                                ? "bg-amber-500/15 text-amber-200"
+                                ? isClaudeModel(currentModel)
+                                  ? "bg-indigo-500/15 text-indigo-200"
+                                  : "bg-amber-500/15 text-amber-200"
                                 : "bg-sky-500/15 text-sky-200"
                             }`}
                           >
-                            {usesBridge ? "Puente agy" : "API Key"}
+                            {usesBridge ? (isClaudeModel(currentModel) ? "agy · Claude" : "agy · Gemini") : "API Key"}
                           </span>
                         </div>
                         {prof.id === "engineer" && (
                           <span className="block text-[10px] text-slate-400 mt-0.5">
-                            Chat y decisiones · Para editar código usa «SDK Código»
+                            Chat y decisiones · Código usa «SDK Código»
                           </span>
                         )}
                       </label>
 
-                      <select
-                        id={selectId}
-                        value={currentModel}
-                        onChange={(e) =>
-                          setAgentModels((prev) => ({
-                            ...prev,
-                            [prof.id]: e.target.value,
-                          }))
-                        }
-                        style={{ backgroundColor: "var(--surface-select)" }}
-                        className="border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 w-full sm:w-[235px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-                      >
-                        {bridgeModels.length > 0 && (
-                          <optgroup label="Puente agy · Cuenta Pro (Sin coste API)">
-                            {bridgeModels.map((m) => (
-                              <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
-                                {m.label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                        <optgroup label="AI Studio · API Directa (GEMINI_API_KEY)">
-                          {apiModels.map((m) => (
-                            <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
-                              {m.label}
+                      <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
+                        <select
+                          id={selectId}
+                          value={currentModel}
+                          onChange={(e) =>
+                            setAgentModels((prev) => ({
+                              ...prev,
+                              [prof.id]: e.target.value,
+                            }))
+                          }
+                          style={{ backgroundColor: "var(--surface-select)" }}
+                          className="border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 min-w-0 flex-1 sm:flex-none sm:w-[205px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                        >
+                          {renderGroupedOptions(
+                            bridgeGeminiModels,
+                            bridgeClaudeModels,
+                            apiModels,
+                            "AI Studio · API Directa (GEMINI_API_KEY)",
+                          )}
+                        </select>
+
+                        <select
+                          id={thinkId}
+                          aria-label={`Thinking level de ${prof.name}`}
+                          title="Nivel de razonamiento (--effort en Puente agy o thinking_budget en AI Studio)"
+                          value={currentThinking}
+                          onChange={(e) =>
+                            setAgentThinkingLevels((prev) => ({
+                              ...prev,
+                              [prof.id]: e.target.value,
+                            }))
+                          }
+                          style={{ backgroundColor: "var(--surface-select)" }}
+                          className={`border rounded-xl px-2 py-1.5 text-[11px] font-medium w-[84px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+                            thinkingOverridden
+                              ? "border-amber-400/45 text-amber-200"
+                              : "border-white/10 text-slate-300"
+                          }`}
+                        >
+                          {thinkingOptions.map((opt) => (
+                            <option key={opt.id} value={opt.id} style={{ backgroundColor: "var(--surface-select)" }}>
+                              {opt.short_label || opt.label}
                             </option>
                           ))}
-                        </optgroup>
-                      </select>
+                        </select>
+                      </div>
                     </div>
                   );
                 })}
@@ -664,22 +928,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
                   style={{ backgroundColor: "var(--surface-select)" }}
                   className="w-full border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
-                  {sdkBridgeModels.length > 0 && (
-                    <optgroup label="Puente agy · Cuenta Pro (Host Windows)">
-                      {sdkBridgeModels.map((m) => (
-                        <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </optgroup>
+                  {renderGroupedOptions(
+                    sdkBridgeGeminiModels,
+                    sdkBridgeClaudeModels,
+                    sdkDirectModels,
+                    "Antigravity SDK Directo · API / Vertex",
                   )}
-                  <optgroup label="Antigravity SDK Directo · API / Vertex">
-                    {sdkDirectModels.map((m) => (
-                      <option key={m.id} value={m.id} style={{ backgroundColor: "var(--surface-select)" }}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </optgroup>
                 </select>
               ) : (
                 <input
@@ -701,6 +955,38 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({ open, settings, 
                 >
                   {customSdkInput ? "Volver al selector guiado" : "Escribir ID de modelo manualmente"}
                 </button>
+              </div>
+
+              {/* SDK Thinking Level / Effort segmented selector */}
+              <div className="pt-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-200">Thinking Level · SDK (Valencia)</span>
+                  <span className="text-[10.5px] text-slate-400">
+                    {engineerSdkEffort === "auto"
+                      ? "Auto según sufijo del modelo"
+                      : `Forzado a «${engineerSdkEffort}»`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                  {thinkingOptions.map((opt) => {
+                    const active = engineerSdkEffort === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setEngineerSdkEffort(opt.id)}
+                        title={opt.label}
+                        className={`pressable px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+                          active
+                            ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                            : "border-white/10 bg-white/[0.02] text-slate-300 hover:bg-white/[0.05]"
+                        }`}
+                      >
+                        {opt.short_label || opt.id}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {!bridgeOnline && sdkUsesBridge && (

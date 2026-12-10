@@ -9,6 +9,11 @@ from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.config import Settings
+from src.core.agent_catalog import (
+    resolve_agent_thinking_level,
+    thinking_level_to_effort,
+    thinking_level_to_gemini_budget,
+)
 from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
@@ -67,6 +72,7 @@ class SpecialistAgent:
         system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
 
         active_model = self.model_name
+        configured_thinking = resolve_agent_thinking_level(self.db, self.name)
         if not self.settings.use_mock_llm and (is_agy_cli_model(active_model) or is_antigravity_model(active_model)):
             effective_key = (
                 (self.settings.engineer_api_key or self.settings.gemini_api_key)
@@ -94,7 +100,11 @@ class SpecialistAgent:
                         turn_id=turn_id,
                         db=self.db,
                         max_iterations=self.settings.max_tool_iterations,
-                        effort="medium" if self.name == "engineer" else "low",
+                        effort=thinking_level_to_effort(
+                            configured_thinking,
+                            active_model,
+                            default="medium" if self.name == "engineer" else "low",
+                        ),
                         on_event=on_event,
                     )
                 else:
@@ -154,6 +164,11 @@ class SpecialistAgent:
                     raise
 
         token_limit = getattr(self, "max_output_tokens_override", None) or self.settings.max_output_tokens
+        effective_budget = thinking_level_to_gemini_budget(
+            configured_thinking,
+            active_model,
+            default_budget=self.settings.thinking_budget,
+        )
         for step in range(self.settings.max_tool_iterations):
             turn_res = self.llm_client.generate(
                 model=active_model,
@@ -161,7 +176,7 @@ class SpecialistAgent:
                 messages=messages,
                 tools=self.tools,
                 max_output_tokens=token_limit,
-                thinking_budget=self.settings.thinking_budget,
+                thinking_budget=effective_budget,
             )
             total_in += turn_res.input_tokens
             total_out += turn_res.output_tokens

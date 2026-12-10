@@ -1,0 +1,239 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Download, Maximize2 } from "lucide-react";
+import type { VisualArtifactItem } from "../types";
+
+interface InlineChatVisualProps {
+  artifact: VisualArtifactItem;
+  onExpand: (artifact: VisualArtifactItem) => void;
+}
+
+function useDocumentTheme(): "dark" | "light" {
+  const [theme, setTheme] = useState<"dark" | "light">(() =>
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "light"
+      ? "light"
+      : "dark",
+  );
+
+  useEffect(() => {
+    const el = document.documentElement;
+    const sync = () => setTheme(el.dataset.theme === "light" ? "light" : "dark");
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+
+  return theme;
+}
+
+function withInjectedTheme(html: string, theme: "dark" | "light"): string {
+  if (!html) return html;
+  return html.replace(/<html\b([^>]*)>/i, (_m, attrs: string) => {
+    const cleaned = attrs.replace(/\s*data-theme=["'][^"']*["']/gi, "");
+    return `<html${cleaned} data-theme="${theme}">`;
+  });
+}
+
+function kindBadgeLabel(kind: string): string {
+  const clean = (kind || "").trim().toLowerCase();
+  if (clean === "table") return "Tabla interactiva";
+  if (clean === "kpi" || clean === "kpi_grid") return "Indicadores";
+  if (clean === "image") return "Imagen";
+  if (clean === "diagram") return "Diagrama";
+  return "Gráfica interactiva";
+}
+
+/**
+ * Renders Natalia/Jaime visual artifacts natively inside the assistant chat stream
+ * (Gemini / ChatGPT Canvas style) with auto-sizing iframe height and dark/light sync.
+ */
+export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ artifact, onExpand }) => {
+  const activeTheme = useDocumentTheme();
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [viewMode, setViewMode] = useState<"interactive" | "svg">(
+    artifact.html ? "interactive" : "svg",
+  );
+  const [frameHeight, setFrameHeight] = useState<number>(380);
+
+  const isPureImage =
+    artifact.kind === "image" && Boolean(artifact.png_b64) && !artifact.html;
+
+  useEffect(() => {
+    setViewMode(artifact.html ? "interactive" : "svg");
+    setFrameHeight(380);
+  }, [artifact.artifact_id, artifact.html]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      if (event.data && event.data.type === "ian-visual-height") {
+        const nextH = Number(event.data.height);
+        if (Number.isFinite(nextH) && nextH > 80) {
+          setFrameHeight(Math.max(220, Math.min(540, Math.ceil(nextH) + 6)));
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const themedHtml = withInjectedTheme(artifact.html, activeTheme);
+
+  const downloadPng = () => {
+    if (!artifact.png_b64) return;
+    const bin = atob(artifact.png_b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: "image/png" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${artifact.artifact_id}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadArtifact = () => {
+    const isSvg = viewMode === "svg" && Boolean(artifact.svg);
+    const content = isSvg ? artifact.svg : themedHtml || artifact.svg;
+    const blob = new Blob([content], { type: isSvg ? "image/svg+xml" : "text/html" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${artifact.artifact_id}.${isSvg ? "svg" : "html"}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  if (isPureImage && artifact.png_b64) {
+    return (
+      <figure className="mt-3 rounded-2xl overflow-hidden border border-white/10 bg-white/[0.02] group relative">
+        <div className="relative flex justify-center" style={{ backgroundColor: "var(--artifact-canvas)" }}>
+          <img
+            src={`data:image/png;base64,${artifact.png_b64}`}
+            alt={artifact.title}
+            loading="lazy"
+            onClick={() => onExpand(artifact)}
+            className="w-full max-h-[420px] object-contain cursor-zoom-in transition-transform duration-200"
+          />
+          <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <button
+              type="button"
+              onClick={downloadPng}
+              aria-label="Descargar imagen PNG"
+              title="Descargar PNG"
+              className="pressable glass-pill p-1.5 rounded-lg text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onExpand(artifact)}
+              aria-label="Ampliar imagen"
+              title="Ampliar"
+              className="pressable glass-pill p-1.5 rounded-lg text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+            >
+              <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        {(artifact.title || artifact.summary) && (
+          <figcaption className="px-3.5 py-2 border-t border-white/8 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+            <span className="truncate font-medium text-slate-300">{artifact.title}</span>
+            {artifact.summary && <span className="truncate opacity-80">{artifact.summary}</span>}
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-2xl overflow-hidden border border-white/10 shadow-lg w-full">
+      {/* Minimal integrated header bar (no duplicate giant heading when interactive HTML shows it) */}
+      <div className="px-3.5 py-2 border-b border-white/8 flex items-center justify-between gap-2 bg-white/[0.025]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+          <span className="text-[11px] font-medium text-slate-300 truncate">
+            Natalia · {viewMode === "svg" ? artifact.title : kindBadgeLabel(artifact.kind)}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {artifact.svg && artifact.html && (
+            <div className="rounded-lg p-0.5 flex bg-white/[0.04] border border-white/8 text-[10.5px]">
+              <button
+                type="button"
+                aria-pressed={viewMode === "interactive"}
+                onClick={() => setViewMode("interactive")}
+                className={`pressable px-2 py-0.5 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+                  viewMode === "interactive" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Interactivo
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "svg"}
+                onClick={() => setViewMode("svg")}
+                className={`pressable px-2 py-0.5 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+                  viewMode === "svg" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                SVG
+              </button>
+            </div>
+          )}
+
+          {artifact.png_b64 && (
+            <button
+              type="button"
+              onClick={downloadPng}
+              aria-label="Descargar PNG"
+              title="Descargar PNG"
+              className="pressable px-2 py-1 rounded-lg text-[10px] font-medium text-slate-300 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            >
+              PNG
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={downloadArtifact}
+            aria-label={`Descargar (${viewMode === "svg" && artifact.svg ? "SVG" : "HTML"})`}
+            title={viewMode === "svg" && artifact.svg ? "Descargar SVG" : "Descargar HTML"}
+            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onExpand(artifact)}
+            aria-label="Ampliar visualización"
+            title="Ampliar"
+            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+          >
+            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Canvas body */}
+      <div className="w-full overflow-hidden" style={{ backgroundColor: "var(--artifact-canvas)" }}>
+        {viewMode === "interactive" && artifact.html ? (
+          <iframe
+            ref={iframeRef}
+            title={artifact.title}
+            sandbox="allow-scripts"
+            srcDoc={themedHtml}
+            style={{ height: `${frameHeight}px` }}
+            className="w-full border-0 block transition-[height] duration-150 ease-out"
+          />
+        ) : (
+          <div
+            className="p-4 flex items-center justify-center overflow-x-auto [&_svg]:max-w-full [&_svg]:h-auto"
+            dangerouslySetInnerHTML={{ __html: artifact.svg }}
+          />
+        )}
+      </div>
+    </div>
+  );
+});

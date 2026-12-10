@@ -6,15 +6,22 @@ import asyncio
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from src.config import Settings
-from src.core.agent_catalog import AVAILABLE_GEMINI_MODELS
+from src.core.agent_catalog import (
+    AVAILABLE_GEMINI_MODELS,
+    resolve_engineer_sdk_thinking_level,
+    resolve_model_alias,
+    thinking_level_to_effort,
+)
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
 
@@ -74,11 +81,13 @@ class RepoEngineerService:
         db: Database,
         settings: Settings,
         vault_service: Any | None = None,
+        llm_client: Any | None = None,
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.db = db
         self.settings = settings
         self.vault_service = vault_service
+        self.llm_client = llm_client
 
     def _resolve_safe_repo_file(self, relative_path: str) -> Path:
         clean_rel = relative_path.strip().lstrip("/\\")
@@ -740,12 +749,17 @@ class RepoEngineerService:
                 else "IMPLEMENTACIÓN EN RAMA ACTUAL: implementa el cambio pedido con tests en verde, sin tocar .env/credentials/data."
             )
             try:
+                sdk_thinking = resolve_engineer_sdk_thinking_level(self.db)
                 cli_res = call_agy_bridge_prompt(
                     bridge_url=self.settings.agy_bridge_url,
                     token=self.settings.agy_bridge_token,
                     prompt=f"{role_note}\n\nTAREA:\n{clean_task}",
                     model=normalize_agy_cli_model(effective_model),
-                    effort="high" if allow_edits else "medium",
+                    effort=thinking_level_to_effort(
+                        sdk_thinking,
+                        effective_model,
+                        default="high" if allow_edits else "medium",
+                    ),
                 )
                 return {
                     "status": "ok",
@@ -789,9 +803,152 @@ class RepoEngineerService:
                 "message": f"Error ejecutando Antigravity SDK: {exc}",
             }
 
-    def build_tools(self) -> list[ToolSpec]:
-        """Expose inspection, planning, and branch-isolated implementation tools."""
-        return [
+    def get_fleet_quotas_and_telemetry(self, refresh_usage: bool = False, limit: int = 10) -> dict[str, Any]:
+        """Inspect live `agy` Pro quotas, AI Studio daily runs, bridge status, and recent agent runs/tools."""
+        from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
+
+        bridge = check_agy_bridge_health(
+            self.settings.agy_bridge_url,
+            token=self.settings.agy_bridge_token,
+            timeout_sec=1.0,
+        )
+        usage = (
+            fetch_agy_bridge_usage(
+                self.settings.agy_bridge_url,
+                token=self.settings.agy_bridge_token,
+                force_refresh=bool(refresh_usage),
+                timeout_sec=3.0,
+            )
+            if bridge.get("reachable") and bridge.get("agy_installed")
+            else {"status": "offline", "groups": [], "message": bridge.get("message", "")}
+        )
+        overview = self.db.get_backend_overview(limit=max(1, min(30, int(limit))))
+        runtime = self.db.get_runtime_settings()
+        return {
+            "agy_bridge_status": bridge,
+            "agy_pro_quotas": usage,
+            "api_quota_summary": self.db.get_today_model_usage_summary(),
+            "saved_runtime_models": runtime.get("agent_models", {}),
+            "engineer_sdk_model": runtime.get("engineer_sdk_model") or self.settings.engineer_model,
+            "recent_runs": overview["recent_runs"][:limit],
+            "recent_tools": overview["recent_tools"][:limit],
+        }
+
+    def list_git_branches(self) -> dict[str, Any]:
+        """List local/remote git branches and the last 12 commits."""
+        if not (self.repo_path / ".git").exists():
+            return {"git_initialized": False, "message": "No existe repositorio Git en esta ruta."}
+        current = self._current_git_branch()
+        branches_proc = self._run_git("branch", "-a", "--format=%(refname:short)")
+        branches = [b.strip() for b in branches_proc.stdout.splitlines() if b.strip()]
+        return {
+            "git_initialized": True,
+            "current_branch": current,
+            "is_protected_branch": current in _PROTECTED_BRANCHES,
+            "branches": branches,
+            "recent_commits": self._git_log(limit=12),
+        }
+
+    def run_frontend_build_check(self) -> dict[str, Any]:
+        """Safely run `npm run build` (`tsc -b && vite build`) inside `web/` to verify TypeScript & Vite."""
+        web_dir = self.repo_path / "web"
+        if not (web_dir / "package.json").exists():
+            return {"status": "error", "message": "No existe web/package.json en el repositorio."}
+        npm_bin = shutil.which("npm") or ("npm.cmd" if os.name == "nt" else "npm")
+        try:
+            proc = subprocess.run(
+                [npm_bin, "run", "build"],
+                cwd=web_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=90,
+                check=False,
+            )
+            combined = (proc.stdout + "\n" + proc.stderr).strip()
+            return {
+                "status": "passed" if proc.returncode == 0 else "failed",
+                "exit_code": proc.returncode,
+                "output_tail": combined[-2200:],
+            }
+        except Exception as exc:
+            return {"status": "error", "message": f"Error ejecutando `npm run build`: {exc}"}
+
+    def spawn_engineer_subagent(
+        self,
+        role_name: str,
+        task: str,
+        model_id: str = "",
+        focus: str = "audit",
+    ) -> dict[str, Any]:
+        """Spawn a bounded read-only engineering subagent (code audit, search, tests, architecture review)."""
+        if self.llm_client is None:
+            return {
+                "status": "error",
+                "message": "El subagente de ingeniería no tiene `llm_client` inyectado.",
+            }
+        from src.agents.subagents import run_temporary_subagent
+        from src.tools.calendar_api import current_session_var
+
+        runtime = self.db.get_runtime_settings()
+        saved_models = runtime.get("agent_models") if isinstance(runtime.get("agent_models"), dict) else {}
+        default_model = str(saved_models.get("engineer") or self.settings.engineer_model or self.settings.specialist_model)
+        chosen_model = resolve_model_alias(model_id) if model_id.strip() else default_model
+        session_id = current_session_var.get() or "web:default"
+        turn_id = f"engsub-{uuid.uuid4().hex[:8]}"
+
+        readonly_tools = [
+            t
+            for t in self.build_tools(include_subagent_tool=False)
+            if t.name
+            in {
+                "get_repo_overview",
+                "list_repo_files",
+                "search_code",
+                "read_code_file",
+                "get_recent_updates",
+                "get_git_status_and_diff",
+                "list_git_branches",
+                "list_available_models",
+                "get_fleet_quotas_and_telemetry",
+                "run_tests",
+                "run_frontend_build_check",
+            }
+        ]
+
+        instructions = (
+            f"Enfoque técnico asignado: {focus}.\n"
+            "Eres un subagente técnico de solo lectura al servicio de Valencia (Ingeniera). "
+            "Inspecciona código real y cita siempre rutas y líneas exactas sin inventar."
+        )
+        res = run_temporary_subagent(
+            role_name=role_name or "Auditor Técnico",
+            mission=task,
+            instructions=instructions,
+            model_name=chosen_model,
+            tools=readonly_tools,
+            llm_client=self.llm_client,
+            db=self.db,
+            settings=self.settings,
+            session_id=session_id,
+            turn_id=turn_id,
+            creator="engineer",
+        )
+        if res.get("status") != "ok":
+            return res
+        return {
+            "status": "ok",
+            "subagent_id": res["subagent_id"],
+            "role_name": res["role_name"],
+            "model": res["model"],
+            "tools_used": res["tools_used"],
+            "reply": res["reply"],
+        }
+
+    def build_tools(self, *, include_subagent_tool: bool = True) -> list[ToolSpec]:
+        """Expose inspection, planning, subagent, telemetry, and branch-isolated implementation tools."""
+        tools = [
             ToolSpec(
                 name="get_repo_overview",
                 description="Muestra resumen del repositorio, rama activa, archivos modificados y configuración (sin secretos).",
@@ -995,4 +1152,50 @@ class RepoEngineerService:
                 },
                 func=self.run_antigravity_task,
             ),
+            ToolSpec(
+                name="list_git_branches",
+                description="Lista ramas locales/remotas y los últimos commits del repositorio.",
+                parameters={"type": "object", "properties": {}},
+                func=self.list_git_branches,
+            ),
+            ToolSpec(
+                name="run_frontend_build_check",
+                description="Ejecuta `npm run build` (`tsc -b && vite build`) en `web/` para verificar TypeScript y Vite.",
+                parameters={"type": "object", "properties": {}},
+                func=self.run_frontend_build_check,
+            ),
+            ToolSpec(
+                name="get_fleet_quotas_and_telemetry",
+                description="Inspecciona cuotas reales (`agy` Pro 5h/semanal y AI Studio diario), estado del puente, modelos activos y últimas ejecuciones.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "refresh_usage": {"type": "boolean", "description": "Si true, fuerza lectura fresca de `agy usage`."},
+                        "limit": {"type": "integer", "description": "Número de runs/tools recientes a devolver."},
+                    },
+                },
+                func=self.get_fleet_quotas_and_telemetry,
+            ),
         ]
+        if include_subagent_tool:
+            tools.append(
+                ToolSpec(
+                    name="spawn_engineer_subagent",
+                    description=(
+                        "Crea y ejecuta un subagente temporal de ingeniería en modo solo lectura "
+                        "(auditoría, revisión de seguridad, búsqueda paralela o verificación) con el modelo que elijas."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "role_name": {"type": "string", "description": "Rol del subagente (ej. 'Revisor Backend', 'Auditor Frontend')."},
+                            "task": {"type": "string", "description": "Tarea técnica concreta a investigar o auditar."},
+                            "model_id": {"type": "string", "description": "Modelo opcional (ej. `agy-cli/claude-sonnet-5-5-high`, `agy-cli/gemini-4-hydrogen-high`)."},
+                            "focus": {"type": "string", "description": "Área de foco opcional (`audit`, `security`, `frontend`, `tests`)."},
+                        },
+                        "required": ["role_name", "task"],
+                    },
+                    func=self.spawn_engineer_subagent,
+                )
+            )
+        return tools
