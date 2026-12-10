@@ -182,6 +182,14 @@ class Database:
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS chat_threads (
+                    session_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_threads_updated ON chat_threads(updated_at DESC);
                 """
             )
             # Lossless schema migrations for existing SQLite databases
@@ -219,11 +227,47 @@ class Database:
         visual_artifacts: list[dict[str, Any]] | None = None,
     ) -> int:
         artifacts_payload = json.dumps(visual_artifacts or [], ensure_ascii=False)
+        now = _utc_now_iso()
         with self._lock, self._conn:
             cur = self._conn.execute(
                 "INSERT INTO messages (session_id, role, content, artifacts_json, created_at) VALUES (?, ?, ?, ?, ?)",
-                (session_id, role, content, artifacts_payload, _utc_now_iso()),
+                (session_id, role, content, artifacts_payload, now),
             )
+            if session_id.startswith("web:"):
+                existing = self._conn.execute(
+                    "SELECT title FROM chat_threads WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+                if existing is None:
+                    clean_snippet = " ".join((content or "").strip().split())
+                    if session_id == "web:local":
+                        auto_title = "Principal"
+                    elif role == "user" and clean_snippet:
+                        auto_title = (clean_snippet[:42] + "…") if len(clean_snippet) > 42 else clean_snippet
+                    else:
+                        auto_title = "Nueva conversación"
+                    self._conn.execute(
+                        "INSERT INTO chat_threads (session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                        (session_id, auto_title, now, now),
+                    )
+                else:
+                    if (
+                        role == "user"
+                        and str(existing["title"]) in {"Nueva conversación", "Conversación"}
+                        and session_id != "web:local"
+                    ):
+                        clean_snippet = " ".join((content or "").strip().split())
+                        if clean_snippet:
+                            new_title = (clean_snippet[:42] + "…") if len(clean_snippet) > 42 else clean_snippet
+                            self._conn.execute(
+                                "UPDATE chat_threads SET title = ?, updated_at = ? WHERE session_id = ?",
+                                (new_title, now, session_id),
+                            )
+                    else:
+                        self._conn.execute(
+                            "UPDATE chat_threads SET updated_at = ? WHERE session_id = ?",
+                            (now, session_id),
+                        )
             return int(cur.lastrowid)
 
     def get_recent_messages(self, session_id: str, limit: int = 12) -> list[dict[str, Any]]:
@@ -784,6 +828,88 @@ class Database:
         for idx, item in enumerate(chronological):
             item["in_active_context"] = idx >= cutoff
         return chronological
+
+    def list_conversations(self, limit: int = 50) -> list[dict[str, Any]]:
+        """List web conversation threads ordered by most recently active."""
+        with self._lock, self._conn:
+            # Ensure default `web:local` row exists cleanly
+            now = _utc_now_iso()
+            self._conn.execute(
+                "INSERT OR IGNORE INTO chat_threads (session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                ("web:local", "Principal", now, now),
+            )
+            rows = self._conn.execute(
+                """
+                SELECT
+                    t.session_id,
+                    t.title,
+                    t.created_at,
+                    t.updated_at,
+                    (SELECT COUNT(*) FROM messages m WHERE m.session_id = t.session_id) AS message_count,
+                    (SELECT content FROM messages m2 WHERE m2.session_id = t.session_id ORDER BY m2.id DESC LIMIT 1) AS last_message
+                FROM chat_threads t
+                WHERE t.session_id LIKE 'web:%' AND t.session_id NOT LIKE 'bench:%'
+                ORDER BY t.updated_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            item["last_message"] = (item.get("last_message") or "")[:90]
+            out.append(item)
+        return out
+
+    def create_conversation(self, title: str = "Nueva conversación") -> dict[str, Any]:
+        """Create a new isolated web conversation thread."""
+        import uuid as _uuid
+
+        clean_title = " ".join((title or "").strip().split())[:64] or "Nueva conversación"
+        sid = f"web:{_uuid.uuid4().hex[:8]}"
+        now = _utc_now_iso()
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO chat_threads (session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (sid, clean_title, now, now),
+            )
+        return {
+            "session_id": sid,
+            "title": clean_title,
+            "created_at": now,
+            "updated_at": now,
+            "message_count": 0,
+            "last_message": "",
+        }
+
+    def rename_conversation(self, session_id: str, title: str) -> dict[str, Any] | None:
+        """Rename an existing web conversation thread."""
+        clean_title = " ".join((title or "").strip().split())[:64]
+        if not clean_title:
+            return None
+        now = _utc_now_iso()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO chat_threads (session_id, title, created_at, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(session_id) DO UPDATE SET title = excluded.title, updated_at = excluded.updated_at
+                """,
+                (session_id, clean_title, now, now),
+            )
+            row = self._conn.execute(
+                "SELECT session_id, title, created_at, updated_at FROM chat_threads WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def delete_conversation(self, session_id: str) -> dict[str, Any]:
+        """Delete a non-default web conversation (or clear default `web:local` cleanly)."""
+        with self._lock, self._conn:
+            deleted_msgs = self._conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,)).rowcount
+            if session_id != "web:local":
+                self._conn.execute("DELETE FROM chat_threads WHERE session_id = ?", (session_id,))
+        return {"status": "deleted", "session_id": session_id, "deleted_messages": int(deleted_msgs or 0)}
 
     def get_agent_metrics(self, agent_name: str, limit: int = 15) -> dict[str, Any]:
         """Aggregate runs, tokens, and recent tool calls for one agent."""

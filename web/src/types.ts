@@ -91,6 +91,15 @@ export interface ChatMessageRecord {
   is_voice?: boolean;
 }
 
+export interface ChatConversationItem {
+  session_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  last_message: string;
+}
+
 export interface ChatHistoryResponse {
   session_id: string;
   max_history_messages: number;

@@ -100,6 +100,14 @@ class MemoryLearnRequest(BaseModel):
     limit: int = 12
 
 
+class ConversationCreateRequest(BaseModel):
+    title: str = "Nueva conversación"
+
+
+class ConversationRenameRequest(BaseModel):
+    title: str
+
+
 def _sse_line(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -397,6 +405,27 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     async def clear_chat_history(session_id: str = Query(_DEFAULT_WEB_SESSION)) -> dict[str, Any]:
         deleted = await asyncio.to_thread(container.db.clear_session_messages, session_id)
         return {"status": "cleared", "deleted": deleted, "session_id": session_id}
+
+    @app.get("/api/conversations")
+    async def list_conversations() -> dict[str, Any]:
+        threads = await asyncio.to_thread(container.db.list_conversations, 50)
+        return {"conversations": threads}
+
+    @app.post("/api/conversations")
+    async def create_conversation(req: ConversationCreateRequest) -> dict[str, Any]:
+        conv = await asyncio.to_thread(container.db.create_conversation, req.title)
+        return {"conversation": conv}
+
+    @app.patch("/api/conversations/{session_id}")
+    async def rename_conversation(session_id: str, req: ConversationRenameRequest) -> dict[str, Any]:
+        conv = await asyncio.to_thread(container.db.rename_conversation, session_id, req.title)
+        if conv is None:
+            raise HTTPException(status_code=400, detail="El título no puede estar vacío.")
+        return {"conversation": conv}
+
+    @app.delete("/api/conversations/{session_id}")
+    async def delete_conversation(session_id: str) -> dict[str, Any]:
+        return await asyncio.to_thread(container.db.delete_conversation, session_id)
 
     @app.post("/api/confirmations/{confirmation_id}")
     async def resolve_confirmation(confirmation_id: int, req: ConfirmationActionRequest) -> dict[str, Any]:
