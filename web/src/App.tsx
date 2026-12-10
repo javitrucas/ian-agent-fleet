@@ -680,6 +680,27 @@ export function App() {
     }
   }, []);
 
+  const inspectedId = inspectedAgent?.id || null;
+  const inspectorNeedsLivePoll =
+    inspectorOpen &&
+    inspectedId !== null &&
+    (avatarState === "thinking" ||
+      (inspectedAgent?.running_jobs?.length || 0) > 0 ||
+      liveJobsSnap.running.length > 0);
+
+  useEffect(() => {
+    if (!inspectorNeedsLivePoll || !inspectedId) return;
+    const id = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/agents/${encodeURIComponent(inspectedId)}`);
+        if (res.ok) setInspectedAgent(await res.json());
+      } catch {
+        // ignore transient errors while polling
+      }
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [inspectorNeedsLivePoll, inspectedId]);
+
   const toggleDrawer = (kind: Exclude<DrawerKind, null>) => {
     setMenuOpen(false);
     if (openDrawer === kind) {
@@ -1793,6 +1814,7 @@ export function App() {
           open={inspectorOpen}
           loading={inspectorLoading}
           agent={inspectedAgent}
+          runtimeSettings={runtimeSettings}
           onClose={() => setInspectorOpen(false)}
           onQuickAsk={(prompt) => sendTextMessage(prompt)}
           onSavePrompt={async (agentId, customInstructions) => {
@@ -1806,6 +1828,31 @@ export function App() {
               if (refreshed.ok) setInspectedAgent(await refreshed.json());
             }
           }}
+          onUpdateControl={async (agentId, updates) => {
+            const patchBody: Record<string, unknown> = {};
+            if (updates.model) patchBody.agent_models = { [agentId]: updates.model };
+            if (updates.thinkingLevel) patchBody.agent_thinking_levels = { [agentId]: updates.thinkingLevel };
+            const res = await fetch("/api/settings", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(patchBody),
+            });
+            if (res.ok) {
+              const cfg: RuntimeSettingsResponse = await res.json();
+              setRuntimeSettings(cfg);
+              const refreshed = await fetch(`/api/agents/${encodeURIComponent(agentId)}`);
+              if (refreshed.ok) setInspectedAgent(await refreshed.json());
+            }
+          }}
+          onCancelJob={async (jobId) => {
+            await fetch(`/api/agents/live/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+            fetchLiveAgents();
+            if (inspectedAgent?.id) {
+              const refreshed = await fetch(`/api/agents/${encodeURIComponent(inspectedAgent.id)}`);
+              if (refreshed.ok) setInspectedAgent(await refreshed.json());
+            }
+          }}
+          onResolveConfirmation={handleResolveConfirmation}
         />
 
         <VisualArtifactModal artifact={fullscreenVisual} onClose={() => setFullscreenVisual(null)} />

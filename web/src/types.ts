@@ -107,12 +107,16 @@ export interface AgentDetailResponse {
   rate: string;
   pitch: string;
   model: string;
+  thinking_level?: string;
   description: string;
   skills: string[];
   tools: Array<{ name: string; description: string }>;
   custom_instructions?: string;
   system_prompt_preview?: string;
   learned_preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
+  live_jobs?: LiveAgentJob[];
+  running_jobs?: LiveAgentJob[];
+  pending_confirmation?: PendingConfirmation | null;
   metrics: {
     runs_count: number;
     input_tokens: number;
