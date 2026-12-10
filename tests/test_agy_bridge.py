@@ -198,7 +198,7 @@ def test_thinking_levels_gemini_only_catalog_and_control_tools(monkeypatch, tmp_
         assert captured_calls[0]["cmd"][m_idx + 1] == "gemini-4-hydrogen-xhigh"
         assert str(captured_calls[0]["cwd"]) != str(tmp_path)  # non-engineer uses isolated empty cwd
 
-        # Engineer receives repo default_cwd and never crashes on effort="none" with suffix
+        # Engineer also uses isolated_cwd cleanly for ReAct tools and avoids effort="none" with suffix
         run_agent_via_agy_bridge(
             bridge_url=f"http://127.0.0.1:{port}",
             bridge_token="tok",
@@ -213,7 +213,7 @@ def test_thinking_levels_gemini_only_catalog_and_control_tools(monkeypatch, tmp_
             effort="none",
         )
         assert "--effort" not in captured_calls[1]["cmd"]
-        assert str(captured_calls[1]["cwd"]) == str(tmp_path)
+        assert str(captured_calls[1]["cwd"]) != str(tmp_path)
     finally:
         server.shutdown()
         server.server_close()

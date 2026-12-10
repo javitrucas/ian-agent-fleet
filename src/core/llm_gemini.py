@@ -69,11 +69,16 @@ class GoogleGenAIClient:
         if not api_key:
             raise ValueError("GEMINI_API_KEY no puede estar vacío al inicializar GoogleGenAIClient.")
         try:
-            http_opts = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+            http_opts = types.HttpOptions(
+                timeout=6000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            )
             self._client = genai.Client(api_key=api_key, http_options=http_opts)
         except Exception:
             self._client = genai.Client(api_key=api_key)
         self._preferred_embed_model: str | None = None
+        self._cooldown_until: dict[str, float] = {}
+        self._last_cooldown_error: dict[str, Exception] = {}
 
     def make_user_message(self, text: str) -> types.Content:
         return types.Content(role="user", parts=[types.Part.from_text(text=text)])
@@ -204,6 +209,10 @@ class GoogleGenAIClient:
         )
         return (getattr(response, "text", None) or "").strip()
 
+    def _mark_cooldown(self, model_name: str, exc: Exception, seconds: float) -> None:
+        self._cooldown_until[model_name] = time.monotonic() + seconds
+        self._last_cooldown_error[model_name] = exc
+
     def _call_with_resilience(
         self,
         *,
@@ -212,16 +221,21 @@ class GoogleGenAIClient:
         messages: list[Any],
         config_kwargs: dict[str, Any],
     ) -> Any:
-        """Execute generate_content with fast thinking_config fallback and 503/429 resilience."""
+        """Execute generate_content with circuit-breaker cooldowns, thinking_config fallback, and 503/429 resilience."""
         ordered_models: list[str] = []
         for candidate_m in (model, fallback_model, "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3-flash-preview"):
             if candidate_m and candidate_m not in ordered_models:
                 ordered_models.append(candidate_m)
 
+        now = time.monotonic()
         last_exc: Exception | None = None
-        for idx, target_model in enumerate(ordered_models):
-            if idx > 0:
-                time.sleep(0.05)
+        tried_any = False
+        for target_model in ordered_models:
+            cooldown_exp = self._cooldown_until.get(target_model, 0.0)
+            if cooldown_exp > now:
+                last_exc = self._last_cooldown_error.get(target_model) or last_exc
+                continue
+            tried_any = True
             local_cfg = dict(config_kwargs)
             if "flash-lite" in target_model.lower():
                 tc = local_cfg.get("thinking_config")
@@ -235,7 +249,8 @@ class GoogleGenAIClient:
                 )
             except genai_errors.ServerError as exc:
                 last_exc = exc
-                logger.warning("Error transitorio del modelo %s (%s); saltando rápido...", target_model, exc)
+                self._mark_cooldown(target_model, exc, 15.0)
+                logger.warning("Modelo %s en 503/ServerError (%s); en enfriamiento 15s.", target_model, exc)
                 continue
             except Exception as exc:
                 err_low = str(exc).lower()
@@ -249,15 +264,30 @@ class GoogleGenAIClient:
                             config=types.GenerateContentConfig(**local_cfg),
                         )
                     except Exception as inner_exc:
-                        if "503" in str(inner_exc) or "UNAVAILABLE" in str(inner_exc) or "429" in str(inner_exc) or "RESOURCE_EXHAUSTED" in str(inner_exc):
+                        inner_s = str(inner_exc)
+                        if "429" in inner_s or "RESOURCE_EXHAUSTED" in inner_s:
                             last_exc = inner_exc
+                            self._mark_cooldown(target_model, inner_exc, 180.0)
+                            continue
+                        if "503" in inner_s or "UNAVAILABLE" in inner_s or "timeout" in inner_s.lower():
+                            last_exc = inner_exc
+                            self._mark_cooldown(target_model, inner_exc, 15.0)
                             continue
                         raise
-                if "503" in str(exc) or "UNAVAILABLE" in str(exc) or "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
+                if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
                     last_exc = exc
-                    logger.warning("Modelo %s ocupado (%s); probando fallback...", target_model, exc)
+                    self._mark_cooldown(target_model, exc, 180.0)
+                    logger.warning("Modelo %s en cuota 429; en enfriamiento 180s.", target_model)
+                    continue
+                if "503" in str(exc) or "UNAVAILABLE" in str(exc) or "timeout" in err_low or "timed out" in err_low:
+                    last_exc = exc
+                    self._mark_cooldown(target_model, exc, 15.0)
+                    logger.warning("Modelo %s ocupado/timeout (%s); en enfriamiento 15s.", target_model, exc)
                     continue
                 raise
+
+        if not tried_any and last_exc is None:
+            last_exc = RuntimeError("503 UNAVAILABLE: Todos los modelos AI Studio en enfriamiento.")
         assert last_exc is not None
         raise last_exc
 
