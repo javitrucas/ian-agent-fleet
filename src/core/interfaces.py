@@ -80,6 +80,7 @@ class AgentExecutionResult:
     visual_artifacts: list[VisualArtifact] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+    trace: dict[str, Any] | None = None
 
 
 class LLMClient(Protocol):
@@ -94,6 +95,7 @@ class LLMClient(Protocol):
         tools: list[ToolSpec] | None = None,
         max_output_tokens: int = 1024,
         thinking_budget: int | None = 0,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
         """Run one model inference step with optional tool declarations."""
         ...

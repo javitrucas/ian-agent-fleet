@@ -461,12 +461,12 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
           rRy *= 1.1;
           mRx = 14;
           mRy = 10;
-        } else if (curState === "thinking") {
-          lRy *= 0.92;
-          rRy *= 0.92;
-          mRx = 15;
-          mRy = 7;
-          tilt = -2;
+        } else if (curState === "thinking" || curState === "working") {
+          lRy *= curState === "working" ? 0.86 : 0.92;
+          rRy *= curState === "working" ? 0.86 : 0.92;
+          mRx = curState === "working" ? 18 : 15;
+          mRy = curState === "working" ? 6.2 : 7;
+          tilt = curState === "working" ? 2 : -2;
         } else if (curState === "speaking") {
           mRx = 22;
           mRy = 13.5;
@@ -630,10 +630,11 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
           mRy = 10.2 + Math.cos(t * 5.2) * 1.4 + voiceEnergy * 4.2;
           mSkewX = Math.sin(t * 3.1) * 1.4;
           targetTilt = curGazeX * 0.28 + Math.sin(t * 2.2) * 2.2;
-        } else if (curState === "thinking") {
-          let driftX = Math.sin(t * 2.9) * 10.5;
-          let driftY = Math.cos(t * 2.1) * 4.5 - 5.5;
-          let squash = Math.sin(t * 4.2) * 2.4;
+        } else if (curState === "thinking" || curState === "working") {
+          const speedMul = curState === "working" ? 1.45 : 1.0;
+          let driftX = Math.sin(t * 2.9 * speedMul) * 10.5;
+          let driftY = Math.cos(t * 2.1 * speedMul) * 4.5 - 5.5;
+          let squash = Math.sin(t * 4.2 * speedMul) * 2.4;
 
           if (p.motionStyle === "scan") {
             driftX = ((t * 1.4) % 2 - 1) * 12;
@@ -791,7 +792,7 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
       ? ""
       : state === "error"
         ? "animate-ian-shake"
-        : state === "thinking" || state === "speaking"
+        : state === "thinking" || state === "working" || state === "speaking"
           ? "animate-ian-float-fast"
           : "animate-ian-float";
 
@@ -928,7 +929,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
   }, [paused, reducedMotion]);
 
   useEffect(() => {
-    if (state !== "thinking") {
+    if (state !== "thinking" && state !== "working") {
       setElapsedSec(0);
       return;
     }
@@ -1049,9 +1050,11 @@ export const IanFace: React.FC<IanFaceProps> = ({
   if (layoutMode === "rail") {
     if (!isDesktop) {
       const mobileStateLabel =
-        state === "thinking"
-          ? "Pensando…"
-          : state === "speaking"
+        state === "working"
+          ? "Trabajando…"
+          : state === "thinking"
+            ? "Pensando…"
+            : state === "speaking"
             ? "Hablando"
             : state === "listening"
               ? callActive
@@ -1260,7 +1263,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
           const borderColor = isCenter
             ? state === "error"
               ? "rgba(251, 113, 133, 0.78)"
-              : state === "speaking" || state === "thinking" || state === "listening"
+              : state === "speaking" || state === "thinking" || state === "working" || state === "listening"
                 ? prof.color
                 : prof.ringStyle
             : isHov
@@ -1551,7 +1554,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
             const ringBorder =
               state === "error"
                 ? "rgba(251, 113, 133, 0.72)"
-                : state === "speaking" || state === "thinking" || state === "listening"
+                : state === "speaking" || state === "thinking" || state === "working" || state === "listening"
                   ? prof.color
                   : prof.ringStyle;
 

@@ -29,6 +29,7 @@ import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
 import { ConfirmClearButton, usePresence } from "./components/uiMotion";
+import { useChatStream } from "./hooks/useChatStream";
 import { LiveCallController } from "./utils/liveCallAudio";
 import type {
   AgentDetailResponse,
@@ -498,7 +499,8 @@ export function App() {
   }, [fetchSettings, fetchConversations, fetchNotifications, fetchLiveAgents]);
 
   // Fast live polling while any agent/background worker is active
-  const hasRunningJobs = avatarState === "thinking" || liveJobsSnap.running.length > 0;
+  const isBusyState = avatarState === "thinking" || avatarState === "working";
+  const hasRunningJobs = isBusyState || liveJobsSnap.running.length > 0;
   useEffect(() => {
     if (!hasRunningJobs) return;
     fetchLiveAgents();
@@ -507,7 +509,7 @@ export function App() {
   }, [hasRunningJobs, fetchLiveAgents]);
 
   useEffect(() => {
-    if (avatarState !== "thinking") {
+    if (!isBusyState) {
       setThinkingElapsedSec(0);
       return;
     }
@@ -516,7 +518,7 @@ export function App() {
       setThinkingElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
     }, 500);
     return () => window.clearInterval(id);
-  }, [avatarState]);
+  }, [isBusyState]);
 
   // Auto-scroll central conversation stream
   useEffect(() => {
@@ -876,233 +878,30 @@ export function App() {
     if (d === "backend") fetchBackend();
   }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotes, fetchNotifications]);
 
+  const { streamingContent, streamingAgent, streamingArtifacts, sendStreamingMessage } = useChatStream({
+    activeSessionRef,
+    avatarState,
+    setAvatarState,
+    setActiveAgents,
+    setActiveToolLabel,
+    setProcessSteps,
+    setSseSubagents,
+    setMessages,
+    setPendingConfs,
+    setErrorMsg,
+    setLastFailedText,
+    stopAudioPlayback,
+    playReplyVoice,
+    fetchLiveAgents,
+    fetchConversations,
+    refreshOpenDrawer,
+  });
+
   const sendTextMessage = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
-    if (!text || avatarState === "thinking") return;
-
-    stopAudioPlayback(false);
+    if (!text || avatarState === "thinking" || avatarState === "working") return;
     if (!overrideText) setInputText("");
-    setErrorMsg(null);
-    setLastFailedText(null);
-    setPendingConfs([]);
-    setProcessSteps([{ id: "init", label: "Ian analizando petición", status: "active" }]);
-    setActiveToolLabel("Ian analizando petición…");
-    setAvatarState("thinking");
-    setActiveAgents(["orchestrator"]);
-
-    const tempUserId = `tmp-u-${Date.now()}`;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: tempUserId,
-        role: "user",
-        content: text,
-        created_at: new Date().toISOString(),
-        in_active_context: true,
-      },
-    ]);
-
-    const seenSpecialists: string[] = [];
-    const capturedSteps: LiveStepItem[] = [{ id: "init", label: "Ian analizando petición", agent: "orchestrator", status: "active" }];
-    setProcessSteps([...capturedSteps]);
-
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          session_id: activeSessionRef.current,
-          speak: null,
-        }),
-      });
-      if (!response.ok || !response.body) throw new Error("No se pudo conectar con el servidor de Ian.");
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-
-        for (const raw of events) {
-          if (!raw.startsWith("data: ")) continue;
-          const payload = JSON.parse(raw.slice(6));
-
-          if (payload.type === "agent_batch" && Array.isArray(payload.agents)) {
-            for (const a of payload.agents) {
-              if (!seenSpecialists.includes(a)) seenSpecialists.push(a);
-            }
-            setActiveAgents([...seenSpecialists]);
-          } else if (payload.type === "agent_start" || payload.type === "agent") {
-            const ag = payload.agent as string;
-            if (ag && ag !== "orchestrator" && !seenSpecialists.includes(ag)) {
-              seenSpecialists.push(ag);
-            }
-            setActiveAgents(seenSpecialists.length > 0 ? [...seenSpecialists] : ["orchestrator"]);
-            const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
-            const label = prof ? `${prof.name} (${prof.profession}) trabajando` : ag;
-            setActiveToolLabel(label);
-            const last = capturedSteps[capturedSteps.length - 1];
-            if (!(last && last.agent === ag && last.label === label && last.status === "active")) {
-              for (const s of capturedSteps) {
-                if (s.status === "active" && !s.background) s.status = "done";
-              }
-              capturedSteps.push({
-                id: `${ag}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                label,
-                agent: ag,
-                status: "active",
-                background: Boolean(payload.background),
-              });
-              setProcessSteps([...capturedSteps]);
-            }
-          } else if (payload.type === "subagent_start") {
-            const subItem: SubagentOrbItem = {
-              job_id: String(payload.job_id || `sub-${Date.now()}`),
-              parent_agent: String(payload.parent_agent || "orchestrator"),
-              role_name: String(payload.role_name || "Subagente"),
-            };
-            setSseSubagents((prev) =>
-              prev.some((x) => x.job_id === subItem.job_id) ? prev : [...prev, subItem],
-            );
-            const pProf = ROLE_PROFILES[subItem.parent_agent as keyof typeof ROLE_PROFILES];
-            capturedSteps.push({
-              id: `sub-${subItem.job_id}`,
-              label: `Subagente de ${pProf ? pProf.name : subItem.parent_agent}: ${subItem.role_name}`,
-              agent: subItem.parent_agent,
-              status: "active",
-              background: true,
-            });
-            setProcessSteps([...capturedSteps]);
-          } else if (payload.type === "subagent_done") {
-            const jid = String(payload.job_id || "");
-            setSseSubagents((prev) => prev.filter((x) => x.job_id !== jid));
-            for (const s of capturedSteps) {
-              if (s.id === `sub-${jid}`) s.status = "done";
-            }
-            setProcessSteps([...capturedSteps]);
-          } else if (payload.type === "background_started") {
-            const ag = payload.agent as string;
-            const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
-            const label = `${prof ? prof.name : ag} en segundo plano (${payload.task || "tarea"})`;
-            capturedSteps.push({
-              id: `bg-${payload.job_id || Date.now()}`,
-              label,
-              agent: ag,
-              status: "active",
-              background: true,
-            });
-            setProcessSteps([...capturedSteps]);
-            fetchLiveAgents();
-          } else if (payload.type === "background_done") {
-            for (const s of capturedSteps) {
-              if (s.background && s.agent === payload.agent) s.status = "done";
-            }
-            setProcessSteps([...capturedSteps]);
-            fetchLiveAgents();
-          } else if (payload.type === "tool_call") {
-            const prof = ROLE_PROFILES[payload.agent as keyof typeof ROLE_PROFILES];
-            const toolText = `${prof ? prof.name : payload.agent}: ${payload.tool}`;
-            setActiveToolLabel(toolText);
-            for (const s of capturedSteps) {
-              if (s.status === "active" && !s.background) s.status = "done";
-            }
-            capturedSteps.push({
-              id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              label: toolText,
-              agent: payload.agent,
-              tool: payload.tool,
-              status: "active",
-              background: Boolean(payload.background),
-            });
-            setProcessSteps([...capturedSteps]);
-          } else if (payload.type === "tool_result") {
-            for (let i = capturedSteps.length - 1; i >= 0; i--) {
-              if (capturedSteps[i].tool === payload.tool && capturedSteps[i].status === "active") {
-                capturedSteps[i].status = payload.status === "error" ? "error" : "done";
-                break;
-              }
-            }
-            setProcessSteps([...capturedSteps]);
-          } else if (payload.type === "tts_start") {
-            setActiveToolLabel("Sintetizando audio…");
-          } else if (payload.type === "reply") {
-            setActiveToolLabel(null);
-            setSseSubagents([]);
-            const finalSteps: LiveStepItem[] = capturedSteps.map((s) =>
-              s.status === "active" && !s.background ? { ...s, status: "done" } : { ...s },
-            );
-            setProcessSteps([]);
-            setPendingConfs(payload.pending_confirmations || []);
-
-            const artifacts: VisualArtifactItem[] = Array.isArray(payload.visual_artifacts)
-              ? payload.visual_artifacts
-              : [];
-            const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
-            const primaryAgent = payload.primary_agent || "orchestrator";
-            const msgId = `tmp-a-${Date.now()}`;
-
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: msgId,
-                role: "assistant",
-                content: payload.reply,
-                created_at: new Date().toISOString(),
-                in_active_context: true,
-                agent_id: primaryAgent,
-                agents_used: usedAgents,
-                visual_artifacts: artifacts,
-                execution_steps: finalSteps,
-                tools_executed: Array.isArray(payload.tools_executed) ? payload.tools_executed : [],
-                audio_b64: payload.audio_b64,
-                audio_mime: payload.audio_mime,
-              },
-            ]);
-
-            if (payload.audio_b64 || !payload.tts_pending) {
-              playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
-            }
-            fetchLiveAgents();
-            fetchConversations();
-            refreshOpenDrawer();
-          } else if (payload.type === "reply_audio") {
-            setActiveToolLabel(null);
-            const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
-            let latestReply = "";
-            setMessages((prev) => {
-              const copy = [...prev];
-              for (let i = copy.length - 1; i >= 0; i--) {
-                if (copy[i].role === "assistant") {
-                  latestReply = copy[i].content;
-                  copy[i] = { ...copy[i], audio_b64: payload.audio_b64, audio_mime: payload.audio_mime };
-                  break;
-                }
-              }
-              return copy;
-            });
-            if (payload.audio_b64 && payload.audio_mime) {
-              playReplyVoice(latestReply, payload.audio_b64, payload.audio_mime, usedAgents);
-            }
-          } else if (payload.type === "error") {
-            throw new Error(payload.message || "Error interno procesando la petición.");
-          }
-        }
-      }
-    } catch (err) {
-      setActiveToolLabel(null);
-      setActiveAgents([]);
-      setSseSubagents([]);
-      setProcessSteps([]);
-      setLastFailedText(text);
-      setErrorMsg(err instanceof Error ? err.message : "Error inesperado de conexión.");
-      setAvatarState("error");
-    }
+    await sendStreamingMessage(text);
   };
 
   // Send captured audio turn to /api/chat/audio
@@ -1341,7 +1140,7 @@ export function App() {
             {activeLead.name}
           </span>
           <span className="hidden sm:inline text-[11px] tracking-normal normal-case text-slate-400">
-            · {avatarState === "idle" ? "En escena" : avatarState === "listening" ? "Escuchando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Aviso"}
+            · {avatarState === "idle" ? "En escena" : avatarState === "listening" ? "Escuchando" : avatarState === "working" ? "Trabajando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Aviso"}
             {" · "}
             {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
           </span>
@@ -1682,12 +1481,12 @@ export function App() {
                   );
                 })}
 
-                {avatarState === "thinking" && (
+                {(avatarState === "thinking" || avatarState === "working") && (
                   <div
                     aria-live="polite"
-                    className="w-full bg-white/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100 animate-specialist-enter"
+                    className="w-full bg-white/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100 animate-specialist-enter space-y-3"
                   >
-                    <div className="flex items-center justify-between gap-3 mb-2.5">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 min-w-0">
                         <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" aria-hidden="true" />
                         <span className="text-xs font-medium text-amber-100 truncate">
@@ -1699,40 +1498,64 @@ export function App() {
                       </span>
                     </div>
 
-                    <div className="space-y-1.5">
-                      {processSteps.map((st) => {
-                        const prof =
-                          st.agent && st.agent in ROLE_PROFILES
-                            ? ROLE_PROFILES[st.agent as keyof typeof ROLE_PROFILES]
-                            : ROLE_PROFILES.orchestrator;
-                        return (
-                          <div key={st.id} className="flex items-center justify-between gap-2 text-xs">
-                            <span className="flex items-center gap-2 min-w-0">
-                              {st.status === "active" ? (
+                    {processSteps.length > 0 && (
+                      <div className="space-y-1.5">
+                        {processSteps.map((st) => {
+                          const prof =
+                            st.agent && st.agent in ROLE_PROFILES
+                              ? ROLE_PROFILES[st.agent as keyof typeof ROLE_PROFILES]
+                              : ROLE_PROFILES.orchestrator;
+                          return (
+                            <div key={st.id} className="flex items-center justify-between gap-2 text-xs">
+                              <span className="flex items-center gap-2 min-w-0">
+                                {st.status === "active" ? (
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full animate-ping shrink-0"
+                                    style={{ backgroundColor: prof.color }}
+                                  />
+                                ) : (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                                )}
                                 <span
-                                  className="w-1.5 h-1.5 rounded-full animate-ping shrink-0"
-                                  style={{ backgroundColor: prof.color }}
-                                />
-                              ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                                  className={`truncate ${
+                                    st.status === "active" ? "text-slate-100 font-medium" : "text-slate-400"
+                                  }`}
+                                >
+                                  {st.label}
+                                </span>
+                              </span>
+                              {st.background && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 border border-amber-400/30 text-amber-200 shrink-0">
+                                  en paralelo
+                                </span>
                               )}
-                              <span
-                                className={`truncate ${
-                                  st.status === "active" ? "text-slate-100 font-medium" : "text-slate-400"
-                                }`}
-                              >
-                                {st.label}
-                              </span>
-                            </span>
-                            {st.background && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 border border-amber-400/30 text-amber-200 shrink-0">
-                                en paralelo
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {streamingContent && (
+                      <div className="pt-2 border-t border-white/8 chat-markdown leading-relaxed">
+                        <div className="mb-1.5">
+                          <AgentTitle
+                            name={(ROLE_PROFILES[streamingAgent as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator).name}
+                            profession={(ROLE_PROFILES[streamingAgent as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator).profession}
+                            color={(ROLE_PROFILES[streamingAgent as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator).color}
+                            compact
+                          />
+                        </div>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingContent}</ReactMarkdown>
+                      </div>
+                    )}
+
+                    {streamingArtifacts.length > 0 && (
+                      <div className="space-y-3">
+                        {streamingArtifacts.map((art) => (
+                          <InlineChatVisual key={art.artifact_id} artifact={art} onExpand={setFullscreenVisual} />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1891,7 +1714,7 @@ export function App() {
                   }}
                   onChange={(e) => {
                     setInputText(e.target.value);
-                    if (!callActive && avatarState !== "thinking" && avatarState !== "speaking") {
+                    if (!callActive && avatarState !== "thinking" && avatarState !== "working" && avatarState !== "speaking") {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
@@ -1915,7 +1738,7 @@ export function App() {
               {!callActive && (
                 <button
                   type="submit"
-                  disabled={!inputText.trim() || avatarState === "thinking"}
+                  disabled={!inputText.trim() || avatarState === "thinking" || avatarState === "working"}
                   aria-label="Enviar mensaje"
                   className="pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   title="Enviar mensaje"

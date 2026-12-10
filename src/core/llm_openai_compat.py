@@ -7,7 +7,7 @@ import logging
 import urllib.error
 import urllib.request
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
 
@@ -198,6 +198,7 @@ class OpenAICompatClient:
         tools: list[ToolSpec] | None = None,
         max_output_tokens: int = 1024,
         thinking_budget: int | None = 0,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
         if not self.api_key:
             raise ValueError(f"{self.provider_name} API key no configurada.")
@@ -231,6 +232,10 @@ class OpenAICompatClient:
                 for t in tools
             ]
             payload["tool_choice"] = "auto"
+
+        if on_token is not None:
+            payload["stream"] = True
+            return self._generate_stream(payload=payload, on_token=on_token)
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -298,4 +303,116 @@ class OpenAICompatClient:
             raw_content=raw_msg,
             input_tokens=int(usage.get("prompt_tokens") or 0),
             output_tokens=int(usage.get("completion_tokens") or 0),
+        )
+
+    def _generate_stream(
+        self,
+        *,
+        payload: dict[str, Any],
+        on_token: Callable[[str], None],
+    ) -> LLMTurnResult:
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            **self.extra_headers,
+        }
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        content_chunks: list[str] = []
+        tc_acc: dict[int, dict[str, str]] = {}
+        in_tok = 0
+        out_tok = 0
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                self.last_rate_headers = {
+                    k.lower(): v
+                    for k, v in resp.headers.items()
+                    if "ratelimit" in k.lower() or "retry-after" in k.lower()
+                }
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    u = chunk.get("usage") or {}
+                    if u:
+                        in_tok = int(u.get("prompt_tokens") or in_tok)
+                        out_tok = int(u.get("completion_tokens") or out_tok)
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    text_part = delta.get("content")
+                    if text_part:
+                        content_chunks.append(text_part)
+                        if not tc_acc:
+                            on_token(text_part)
+                    for tc in delta.get("tool_calls") or []:
+                        idx = int(tc.get("index") or 0)
+                        entry = tc_acc.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                        if tc.get("id"):
+                            entry["id"] = str(tc["id"])
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["name"] += str(fn["name"])
+                        if fn.get("arguments"):
+                            entry["arguments"] += str(fn["arguments"])
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:450]
+            retry_hdr = exc.headers.get("retry-after") if exc.headers else None
+            retry_sec = None
+            if retry_hdr:
+                try:
+                    retry_sec = float(retry_hdr)
+                except ValueError:
+                    retry_sec = None
+            raise ProviderHTTPError(exc.code, err_body, retry_after_sec=retry_sec) from exc
+        except urllib.error.URLError as exc:
+            raise ProviderHTTPError(503, f"Network error talking to {self.provider_name}: {exc}") from exc
+
+        content_text = "".join(content_chunks).strip()
+        function_calls: list[ToolCallRequest] = []
+        raw_tcs: list[dict[str, Any]] = []
+        for idx in sorted(tc_acc.keys()):
+            item = tc_acc[idx]
+            cid = item["id"] or f"call_{uuid.uuid4().hex[:10]}"
+            raw_args = item["arguments"] or "{}"
+            try:
+                parsed_args = json.loads(raw_args)
+            except json.JSONDecodeError:
+                parsed_args = {}
+            function_calls.append(
+                ToolCallRequest(
+                    id=cid,
+                    name=item["name"],
+                    args=parsed_args if isinstance(parsed_args, dict) else {},
+                )
+            )
+            raw_tcs.append(
+                {
+                    "id": cid,
+                    "type": "function",
+                    "function": {"name": item["name"], "arguments": raw_args},
+                }
+            )
+        raw_msg: dict[str, Any] = {"role": "assistant", "content": content_text}
+        if raw_tcs:
+            raw_msg["tool_calls"] = raw_tcs
+        return LLMTurnResult(
+            text=content_text,
+            function_calls=function_calls,
+            raw_content=raw_msg,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
         )

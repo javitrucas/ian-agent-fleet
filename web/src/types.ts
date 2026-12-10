@@ -1,4 +1,4 @@
-export type AvatarState = "idle" | "listening" | "thinking" | "speaking" | "error";
+export type AvatarState = "idle" | "listening" | "thinking" | "working" | "speaking" | "error";
 
 export type AgentId =
   | "orchestrator"
@@ -127,6 +127,7 @@ export interface AgentDetailResponse {
   learned_preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
   live_jobs?: LiveAgentJob[];
   running_jobs?: LiveAgentJob[];
+  recent_traces?: TurnTrace[];
   pending_confirmation?: PendingConfirmation | null;
   metrics: {
     runs_count: number;
@@ -179,6 +180,12 @@ export interface BackendOverviewResponse {
     result_preview: string;
     created_at: string;
   }>;
+  recent_traces?: TurnTrace[];
+  context_snapshot?: {
+    updated_at?: string;
+    sections?: Record<string, string>;
+    prompt_block?: string;
+  };
   preferences: Array<{
     id: number;
     scope: string;
@@ -571,4 +578,35 @@ export interface RepoGitPanelResponse {
     updated_at?: string;
   }>;
   message?: string;
+}
+
+export interface TraceSpan {
+  span_id: string;
+  name: string;
+  kind: "routing" | "llm" | "tool" | "agent" | "tts" | string;
+  agent: string;
+  start_ms: number;
+  duration_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  model: string;
+  status: string;
+  detail: string;
+}
+
+export interface TurnTrace {
+  turn_id: string;
+  session_id: string;
+  user_message: string;
+  route: "direct_chat" | "single_agent" | "multi_agent" | string;
+  routed_agent: string;
+  total_ms: number;
+  ttft_ms: number;
+  llm_calls: number;
+  tokens_in: number;
+  tokens_out: number;
+  estimated_cost_usd: number;
+  status: string;
+  created_at?: string;
+  spans: TraceSpan[];
 }

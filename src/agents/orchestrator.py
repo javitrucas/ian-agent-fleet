@@ -7,8 +7,8 @@ import json
 import logging
 import re
 import threading
+import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from src.agents.base import (
@@ -40,7 +40,9 @@ from src.core.agy_bridge_client import (
 )
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.background_jobs import LiveAgentTracker
+from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
+from src.core.fast_router import FastPathRouter
 from src.core.interfaces import (
     AgentExecutionResult,
     LLMClient,
@@ -50,6 +52,8 @@ from src.core.interfaces import (
     VisualArtifact,
 )
 from src.core.memory import PreferenceMemoryStore
+from src.core.parallel import run_parallel_sync
+from src.core.tracing import TurnTracer
 from src.tools.calendar_api import CalendarService, current_session_var
 from src.tools.graphics import current_artifacts_var
 from src.tools.web_search import WebSearchService
@@ -85,6 +89,8 @@ class OrchestratorService:
         trainer_agent: SpecialistAgent | None = None,
         web_search_service: WebSearchService | None = None,
         live_tracker: LiveAgentTracker | None = None,
+        context_snapshot: ContextSnapshotService | None = None,
+        fast_router: FastPathRouter | None = None,
     ) -> None:
         self.llm_client = llm_client
         self.db = db
@@ -101,9 +107,11 @@ class OrchestratorService:
         self.trainer_agent = trainer_agent
         self.web_search_service = web_search_service
         self.live_tracker = live_tracker or LiveAgentTracker()
+        self.context_snapshot = context_snapshot
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
         self.max_tool_iterations: int = settings.max_tool_iterations
+        self.fast_router = fast_router or FastPathRouter(available_specialists=set(self.specialists.keys()))
 
     @property
     def specialists(self) -> dict[str, SpecialistAgent]:
@@ -205,6 +213,10 @@ class OrchestratorService:
             "- **Formato y voz humana:** Responde siempre en español natural y cercano (usa **tablas Markdown** cuando compares cifras, gastos o días de agenda)."
             f"{prefs_block}"
         )
+        if self.context_snapshot is not None:
+            snap_block = self.context_snapshot.get_prompt_block(auto_refresh=False)
+            if snap_block:
+                base_prompt = f"{base_prompt}{snap_block}"
         return apply_runtime_personality(self.db, "orchestrator", base_prompt)
 
     def _build_delegation_tools(
@@ -217,8 +229,39 @@ class OrchestratorService:
         collected_confirmations: list[PendingConfirmationInfo],
         token_acc: dict[str, int],
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        tracer: TurnTracer | None = None,
+        lazy: bool = False,
+        query_text: str = "",
     ) -> list[ToolSpec]:
-        def _run_specialist(agent: SpecialistAgent, task: str, run_in_background: bool = False) -> dict[str, Any]:
+        def _emit_new_artifacts(start_idx: int) -> int:
+            arts = current_artifacts_var.get()
+            if on_event is not None:
+                for art in arts[start_idx:]:
+                    on_event(
+                        {
+                            "type": "artifact",
+                            "artifact": {
+                                "artifact_id": art.artifact_id,
+                                "title": art.title,
+                                "kind": art.kind,
+                                "summary": art.summary,
+                                "html": art.html,
+                                "svg": art.svg,
+                                "png_b64": art.png_b64,
+                            },
+                        }
+                    )
+            return len(arts) - start_idx
+
+        def _run_specialist(
+            agent: SpecialistAgent,
+            task: str,
+            run_in_background: bool = False,
+            *,
+            stream_tokens: bool = False,
+            history_messages: list[Any] | None = None,
+            context_snapshot_block: str = "",
+        ) -> dict[str, Any]:
             if run_in_background and not self.settings.use_mock_llm:
                 def _bg_runner(bg_job_id: str) -> dict[str, Any]:
                     def _bg_event(ev: dict[str, Any]) -> None:
@@ -312,10 +355,31 @@ class OrchestratorService:
                 on_event({"type": "agent_start", "agent": agent.name, "job_id": fg_job_id})
                 on_event({"type": "agent", "agent": agent.name, "job_id": fg_job_id})
             artifacts_before = len(current_artifacts_var.get())
+            agent_span_start = tracer.start_offset_ms() if tracer else 0
+            agent_t0 = time.perf_counter()
             try:
-                res = agent.run(session_id=session_id, turn_id=turn_id, task=task, on_event=_fg_event)
+                res = agent.run(
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    task=task,
+                    on_event=_fg_event,
+                    tracer=tracer,
+                    stream_tokens=stream_tokens,
+                    context_snapshot_block=context_snapshot_block,
+                    history_messages=history_messages,
+                )
             except Exception as exc:
                 self.live_tracker.finish_job(fg_job_id, status="error", error=str(exc))
+                if tracer is not None:
+                    tracer.record_span(
+                        name=f"agent:{agent.name}",
+                        kind="agent",
+                        agent=agent.name,
+                        start_ms=agent_span_start,
+                        duration_ms=int((time.perf_counter() - agent_t0) * 1000),
+                        status="error",
+                        detail=str(exc)[:140],
+                    )
                 if on_event is not None:
                     on_event({"type": "agent_done", "agent": agent.name, "job_id": fg_job_id})
                 raise
@@ -330,7 +394,19 @@ class OrchestratorService:
                 reply=res.reply,
                 pending_confirmations=confs,
             )
-            artifacts_delta = len(current_artifacts_var.get()) - artifacts_before
+            if tracer is not None:
+                tracer.record_span(
+                    name=f"agent:{agent.name}",
+                    kind="agent",
+                    agent=agent.name,
+                    start_ms=agent_span_start,
+                    duration_ms=int((time.perf_counter() - agent_t0) * 1000),
+                    tokens_in=res.input_tokens,
+                    tokens_out=res.output_tokens,
+                    model=agent.model_name,
+                    status="confirmation_required" if confs else "ok",
+                )
+            artifacts_delta = _emit_new_artifacts(artifacts_before)
             for name in res.agents_used:
                 if name not in collected_agents:
                     collected_agents.append(name)
@@ -719,45 +795,61 @@ class OrchestratorService:
                     func=lambda task, run_in_background=False: _run_specialist(self.trainer_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
-        tools.extend(
-            [
-                ToolSpec(
-                    name="get_fleet_models_and_quotas",
-                    description=(
-                        "Consulta el modelo activo de cada agente (y del SDK de Valencia), el catálogo completo de modelos Gemini "
-                        "(AI Studio y Gemini 4 Pro) y las cuotas restantes reales (5h/semanal `agy` + API)."
-                    ),
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "refresh_usage": {"type": "boolean", "description": "Si true, fuerza lectura fresca de `agy usage`."}
-                        },
-                    },
-                    func=_get_fleet_models_and_quotas,
-                ),
-                ToolSpec(
-                    name="set_agent_model",
-                    description=(
-                        "Cambia en vivo (y persiste en BD) el modelo y/o el thinking level de Ian o de cualquier agente de la flota "
-                        "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `engineer_sdk` o `all`)."
-                    ),
-                    parameters={
-                        "type": "object",
-                        "properties": {
-                            "agent_id": {"type": "string", "description": "Nombre o ID del agente (o `all`, `engineer_sdk`)."},
-                            "model_id": {
-                                "type": "string",
-                                "description": "ID del modelo Gemini opcional (ej. `gemini-flash-lite-latest`, `agy-cli/gemini-4-hydrogen-low`, `agy-cli/gemini-4-hydrogen-high`).",
-                            },
-                            "thinking_level": {
-                                "type": "string",
-                                "description": "Nivel de pensamiento opcional: `auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`.",
+        q_low = (query_text or "").lower()
+        want_fleet = not lazy or any(
+            kw in q_low for kw in ("modelo", "modelos", "cuota", "cuotas", "thinking", "razonamiento", "gratis", "auto")
+        )
+        want_subagent = not lazy or any(
+            kw in q_low for kw in ("subagente", "segunda opini", "auditor", "temporal")
+        )
+        want_web = not lazy or any(
+            kw in q_low for kw in ("http://", "https://", "busca en internet", "busca en la web", "web", "noticia", "noticias", "url", "enlace")
+        )
+
+        if want_fleet:
+            tools.extend(
+                [
+                    ToolSpec(
+                        name="get_fleet_models_and_quotas",
+                        description=(
+                            "Consulta el modelo activo de cada agente (y del SDK de Valencia), el catálogo completo de modelos Gemini "
+                            "(AI Studio y Gemini 4 Pro) y las cuotas restantes reales (5h/semanal `agy` + API)."
+                        ),
+                        parameters={
+                            "type": "object",
+                            "properties": {
+                                "refresh_usage": {"type": "boolean", "description": "Si true, fuerza lectura fresca de `agy usage`."}
                             },
                         },
-                        "required": ["agent_id"],
-                    },
-                    func=_set_agent_model,
-                ),
+                        func=_get_fleet_models_and_quotas,
+                    ),
+                    ToolSpec(
+                        name="set_agent_model",
+                        description=(
+                            "Cambia en vivo (y persiste en BD) el modelo y/o el thinking level de Ian o de cualquier agente de la flota "
+                            "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `engineer_sdk` o `all`)."
+                        ),
+                        parameters={
+                            "type": "object",
+                            "properties": {
+                                "agent_id": {"type": "string", "description": "Nombre o ID del agente (o `all`, `engineer_sdk`)."},
+                                "model_id": {
+                                    "type": "string",
+                                    "description": "ID del modelo Gemini opcional (ej. `gemini-flash-lite-latest`, `agy-cli/gemini-4-hydrogen-low`, `agy-cli/gemini-4-hydrogen-high`).",
+                                },
+                                "thinking_level": {
+                                    "type": "string",
+                                    "description": "Nivel de pensamiento opcional: `auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`.",
+                                },
+                            },
+                            "required": ["agent_id"],
+                        },
+                        func=_set_agent_model,
+                    ),
+                ]
+            )
+        if want_subagent:
+            tools.append(
                 ToolSpec(
                     name="spawn_temporary_subagent",
                     description=(
@@ -780,10 +872,9 @@ class OrchestratorService:
                         "required": ["role_name", "mission"],
                     },
                     func=_spawn_temporary_subagent,
-                ),
-            ]
-        )
-        if self.web_search_service is not None:
+                )
+            )
+        if want_web and self.web_search_service is not None:
             tools.extend(self.web_search_service.build_tools())
         return tools
 
@@ -870,6 +961,7 @@ class OrchestratorService:
             self.db.cancel_all_pending_confirmations(session_id)
 
         turn_id = uuid.uuid4().hex[:12]
+        tracer = TurnTracer(turn_id=turn_id, session_id=session_id, user_message=cleaned_text)
         history = self.db.get_recent_messages(session_id, limit=self.max_history_messages)
 
         messages: list[Any] = []
@@ -888,6 +980,29 @@ class OrchestratorService:
         orch_out = 0
         final_reply = ""
 
+        if on_event is not None:
+            on_event({"type": "status", "phase": "routing", "agent": "orchestrator", "detail": "Clasificando consulta..."})
+
+        route_t0 = time.perf_counter()
+        route = self.fast_router.classify(
+            cleaned_text,
+            llm_client=self.llm_client,
+            use_mock_llm=self.settings.use_mock_llm,
+            model_hint=self.orchestrator_model,
+        )
+        route_dur_ms = int((time.perf_counter() - route_t0) * 1000)
+        tracer.route_kind = route.route_kind
+        tracer.routed_agent = route.target_agent
+        tracer.record_span(
+            name=f"fast_router:{route.route_kind}",
+            kind="routing",
+            agent="orchestrator",
+            start_ms=0,
+            duration_ms=route_dur_ms,
+            status="ok",
+            detail=f"{route.target_agent} ({route.reason})",
+        )
+
         delegation_tools = self._build_delegation_tools(
             session_id=session_id,
             turn_id=turn_id,
@@ -896,6 +1011,9 @@ class OrchestratorService:
             collected_confirmations=collected_confirmations,
             token_acc=token_acc,
             on_event=on_event,
+            tracer=tracer,
+            lazy=True,
+            query_text=cleaned_text,
         )
         tool_map = {t.name: t for t in delegation_tools}
 
@@ -909,8 +1027,36 @@ class OrchestratorService:
             mode="foreground",
             model_name=self.orchestrator_model,
         )
+
+        def _emit_orch_token(delta: str) -> None:
+            if not delta:
+                return
+            tracer.mark_first_token()
+            if on_event is not None:
+                on_event({"type": "token", "delta": delta, "agent": "orchestrator"})
+
+        def _emit_pending_artifacts(prev_count: int) -> int:
+            if on_event is not None:
+                for art in collected_artifacts[prev_count:]:
+                    on_event(
+                        {
+                            "type": "artifact",
+                            "artifact": {
+                                "artifact_id": art.artifact_id,
+                                "title": art.title,
+                                "kind": art.kind,
+                                "summary": art.summary,
+                                "html": art.html,
+                                "svg": art.svg,
+                                "png_b64": art.png_b64,
+                            },
+                        }
+                    )
+            return len(collected_artifacts)
+
         try:
             used_antigravity_ok = False
+            handled_fast_path = False
             active_orch_model = self.orchestrator_model
             chooser = getattr(self.llm_client, "choose_best_model", None)
             if active_orch_model.strip().lower() in {
@@ -927,9 +1073,176 @@ class OrchestratorService:
             } and callable(chooser):
                 active_orch_model = chooser(active_orch_model)
             cached_orch_prompt = self._build_orchestrator_prompt(query_text=cleaned_text)
-            if not self.settings.use_mock_llm and (
+            orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
+            snap_block = self.context_snapshot.get_prompt_block(auto_refresh=False) if self.context_snapshot else ""
+
+            is_external_orch = not self.settings.use_mock_llm and (
                 is_agy_cli_model(active_orch_model) or is_antigravity_model(active_orch_model)
-            ):
+            )
+
+            # Fast-Path 1: direct_chat (1 LLM call, 0 tools, real token streaming)
+            if route.route_kind == "direct_chat" and not is_external_orch:
+                if on_event is not None:
+                    on_event({"type": "status", "phase": "thinking", "agent": "orchestrator", "detail": "Respondiendo directamente..."})
+                orch_budget = thinking_level_to_gemini_budget(
+                    orch_thinking,
+                    active_orch_model,
+                    default_budget=self.settings.thinking_budget,
+                )
+                llm_start = tracer.start_offset_ms()
+                llm_t0 = time.perf_counter()
+                gen_kw: dict[str, Any] = {
+                    "model": active_orch_model,
+                    "system_instruction": cached_orch_prompt,
+                    "messages": messages,
+                    "tools": None,
+                    "max_output_tokens": self.settings.max_output_tokens,
+                    "thinking_budget": orch_budget,
+                }
+                if on_event is not None:
+                    gen_kw["on_token"] = _emit_orch_token
+                try:
+                    turn_res = self.llm_client.generate(**gen_kw)
+                except TypeError:
+                    gen_kw.pop("on_token", None)
+                    turn_res = self.llm_client.generate(**gen_kw)
+                llm_dur = int((time.perf_counter() - llm_start / 1000.0) if False else (time.perf_counter() - llm_t0) * 1000)
+                used_m = getattr(self.llm_client, "last_model_used", "") or active_orch_model
+                tracer.record_span(
+                    name="orchestrator:direct_chat",
+                    kind="llm",
+                    agent="orchestrator",
+                    start_ms=llm_start,
+                    duration_ms=llm_dur,
+                    tokens_in=turn_res.input_tokens,
+                    tokens_out=turn_res.output_tokens,
+                    model=used_m,
+                    status="ok",
+                    detail="direct_chat",
+                )
+                orch_in += turn_res.input_tokens
+                orch_out += turn_res.output_tokens
+                final_reply = turn_res.text or "Listo."
+                handled_fast_path = True
+
+            # Fast-Path 2: single_agent (direct specialist streaming, bypasses Orchestrator LLM double-toll)
+            elif route.route_kind == "single_agent" and route.target_agent in self.specialists:
+                spec = self.specialists[route.target_agent]
+                fg_job_id = self.live_tracker.start_job(
+                    session_id=session_id,
+                    agent_name=spec.name,
+                    task=cleaned_text,
+                    mode="foreground",
+                    model_name=spec.model_name,
+                )
+                if on_event is not None:
+                    on_event({"type": "status", "phase": "thinking", "agent": spec.name, "detail": f"Atendiendo con {spec.name}..."})
+                    on_event({"type": "agent_start", "agent": spec.name, "job_id": fg_job_id})
+                    on_event({"type": "agent", "agent": spec.name, "job_id": fg_job_id})
+
+                def _sp_event(ev: dict[str, Any]) -> None:
+                    et = str(ev.get("type") or "")
+                    if et in {"tool_call", "tool_result"}:
+                        self.live_tracker.record_step(
+                            fg_job_id,
+                            kind=et,
+                            tool=str(ev.get("tool") or ""),
+                            status="running" if et == "tool_call" else str(ev.get("status") or "ok"),
+                        )
+                    if et == "tool_start" and on_event is not None:
+                        on_event({"type": "status", "phase": "tool_call", "agent": spec.name, "detail": f"Ejecutando {ev.get('tool', '')}..."})
+                    if on_event is not None:
+                        on_event({**ev, "job_id": fg_job_id})
+
+                sp_start = tracer.start_offset_ms()
+                sp_t0 = time.perf_counter()
+                arts_before = len(collected_artifacts)
+                try:
+                    sp_res = spec.run(
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        task=cleaned_text,
+                        on_event=_sp_event,
+                        tracer=tracer,
+                        stream_tokens=True,
+                        context_snapshot_block=snap_block,
+                        history_messages=messages[:-1][-6:],
+                    )
+                except Exception as exc:
+                    self.live_tracker.finish_job(fg_job_id, status="error", error=str(exc))
+                    tracer.record_span(
+                        name=f"agent:{spec.name}",
+                        kind="agent",
+                        agent=spec.name,
+                        start_ms=sp_start,
+                        duration_ms=int((time.perf_counter() - sp_t0) * 1000),
+                        status="error",
+                        detail=str(exc)[:140],
+                    )
+                    if on_event is not None:
+                        on_event({"type": "agent_done", "agent": spec.name, "job_id": fg_job_id})
+                    raise
+
+                confs = [
+                    {"confirmation_id": c.confirmation_id, "summary": c.summary_text}
+                    for c in sp_res.pending_confirmations
+                ]
+                self.live_tracker.finish_job(
+                    fg_job_id,
+                    status="confirmation_required" if confs else "done",
+                    reply=sp_res.reply,
+                    pending_confirmations=confs,
+                )
+                tracer.record_span(
+                    name=f"agent:{spec.name}",
+                    kind="agent",
+                    agent=spec.name,
+                    start_ms=sp_start,
+                    duration_ms=int((time.perf_counter() - sp_t0) * 1000),
+                    tokens_in=sp_res.input_tokens,
+                    tokens_out=sp_res.output_tokens,
+                    model=spec.model_name,
+                    status="confirmation_required" if confs else "ok",
+                )
+                _emit_pending_artifacts(arts_before)
+                for ag_name in sp_res.agents_used:
+                    if ag_name not in collected_agents:
+                        collected_agents.append(ag_name)
+                collected_tools.extend(sp_res.tools_executed)
+                collected_confirmations.extend(sp_res.pending_confirmations)
+                token_acc["in"] += sp_res.input_tokens
+                token_acc["out"] += sp_res.output_tokens
+
+                # Record fast-path delegation audit row for transparency
+                deleg_name = f"delegate_to_{spec.name}"
+                deleg_preview = json.dumps(
+                    {"agent": spec.name, "fast_path": True, "reply": sp_res.reply[:300]},
+                    ensure_ascii=False,
+                )[:800]
+                self.db.log_tool_call(
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    agent_name="orchestrator",
+                    tool_name=deleg_name,
+                    arguments={"task": cleaned_text, "fast_path": True},
+                    result_preview=deleg_preview,
+                    status="ok",
+                )
+                collected_tools.append(
+                    ToolExecutionRecord(
+                        agent_name="orchestrator",
+                        tool_name=deleg_name,
+                        arguments={"task": cleaned_text, "fast_path": True},
+                        result_preview=deleg_preview,
+                        status="ok",
+                    )
+                )
+                if on_event is not None:
+                    on_event({"type": "agent_done", "agent": spec.name, "job_id": fg_job_id})
+                final_reply = sp_res.reply or "Listo."
+                handled_fast_path = True
+
+            if not handled_fast_path and is_external_orch:
                 hist_lines = [
                     f"{'Usuario' if m['role'] == 'user' else 'Ian'}: {m['content']}"
                     for m in history[:-1]
@@ -1004,7 +1317,7 @@ class OrchestratorService:
             else:
                 orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
 
-            if not used_antigravity_ok:
+            if not handled_fast_path and not used_antigravity_ok:
                 orch_budget = thinking_level_to_gemini_budget(
                     orch_thinking,
                     active_orch_model,
@@ -1014,16 +1327,35 @@ class OrchestratorService:
                     4,
                     min(60, int(self.max_tool_iterations or resolve_max_tool_iterations(self.db, self.settings))),
                 )
-                for _ in range(orch_max_steps):
-                    try:
-                        turn_res = self.llm_client.generate(
-                            model=active_orch_model,
-                            system_instruction=cached_orch_prompt,
-                            messages=messages,
-                            tools=delegation_tools,
-                            max_output_tokens=self.settings.max_output_tokens,
-                            thinking_budget=orch_budget,
+                for step_idx in range(orch_max_steps):
+                    if on_event is not None:
+                        phase_now = "synthesizing" if collected_tools else "thinking"
+                        on_event(
+                            {
+                                "type": "status",
+                                "phase": phase_now,
+                                "agent": "orchestrator",
+                                "detail": "Sintetizando respuesta..." if phase_now == "synthesizing" else "Ian analizando...",
+                            }
                         )
+                    llm_start = tracer.start_offset_ms()
+                    llm_t0 = time.perf_counter()
+                    try:
+                        gen_kwargs: dict[str, Any] = {
+                            "model": active_orch_model,
+                            "system_instruction": cached_orch_prompt,
+                            "messages": messages,
+                            "tools": delegation_tools,
+                            "max_output_tokens": self.settings.max_output_tokens,
+                            "thinking_budget": orch_budget,
+                        }
+                        if on_event is not None:
+                            gen_kwargs["on_token"] = _emit_orch_token
+                        try:
+                            turn_res = self.llm_client.generate(**gen_kwargs)
+                        except TypeError:
+                            gen_kwargs.pop("on_token", None)
+                            turn_res = self.llm_client.generate(**gen_kwargs)
                     except Exception as exc:
                         err_low = str(exc).lower()
                         if not self.settings.use_mock_llm and any(
@@ -1078,6 +1410,20 @@ class OrchestratorService:
                             final_reply = format_graceful_tool_recovery(collected_tools, exc)
                             break
                         raise
+                    llm_dur = int((time.perf_counter() - llm_t0) * 1000)
+                    used_m = getattr(self.llm_client, "last_model_used", "") or active_orch_model
+                    tracer.record_span(
+                        name=f"orchestrator:llm_step_{step_idx + 1}",
+                        kind="llm",
+                        agent="orchestrator",
+                        start_ms=llm_start,
+                        duration_ms=llm_dur,
+                        tokens_in=turn_res.input_tokens,
+                        tokens_out=turn_res.output_tokens,
+                        model=used_m,
+                        status="ok",
+                        detail=f"{len(turn_res.function_calls)} call(s)" if turn_res.function_calls else "final",
+                    )
                     orch_in += turn_res.input_tokens
                     orch_out += turn_res.output_tokens
 
@@ -1095,31 +1441,64 @@ class OrchestratorService:
                                     batch_specialists.append(target_name)
                         if len(batch_specialists) > 1:
                             on_event({"type": "agent_batch", "agents": batch_specialists})
+                        on_event(
+                            {
+                                "type": "status",
+                                "phase": "tool_call",
+                                "agent": batch_specialists[0] if batch_specialists else "orchestrator",
+                                "detail": f"Ejecutando {len(turn_res.function_calls)} tarea(s) en paralelo..."
+                                if len(turn_res.function_calls) > 1
+                                else f"Ejecutando {turn_res.function_calls[0].name}...",
+                            }
+                        )
 
                     messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
                     tool_results: list[dict[str, Any]] = []
 
-                    def _exec_one(call: Any) -> tuple[dict[str, Any], str]:
-                        tool = tool_map.get(call.name)
-                        if not tool:
-                            return {"status": "error", "message": f"Subagente desconocido: {call.name}"}, "error"
-                        try:
-                            return tool.func(**call.args), "ok"
-                        except Exception as exc:
-                            logger.exception("Error delegando en %s", call.name)
-                            return {"status": "error", "message": str(exc)}, "error"
+                    def _make_orch_runner(call: Any, call_id: str):
+                        def _exec_one() -> tuple[dict[str, Any], str, int, int]:
+                            sp_start = tracer.start_offset_ms()
+                            t0 = time.perf_counter()
+                            tool = tool_map.get(call.name)
+                            if not tool:
+                                return {"status": "error", "message": f"Subagente desconocido: {call.name}"}, "error", sp_start, 0
+                            is_deleg = call.name.startswith("delegate_to_")
+                            if not is_deleg and on_event is not None:
+                                on_event({"type": "tool_start", "call_id": call_id, "agent": "orchestrator", "tool": call.name})
+                            try:
+                                res_p = tool.func(**call.args)
+                                dur = max(0, int((time.perf_counter() - t0) * 1000))
+                                if not is_deleg and on_event is not None:
+                                    on_event({"type": "tool_end", "call_id": call_id, "agent": "orchestrator", "tool": call.name, "duration_ms": dur, "ok": True})
+                                return res_p, "ok", sp_start, dur
+                            except Exception as exc:
+                                logger.exception("Error delegando en %s", call.name)
+                                dur = max(0, int((time.perf_counter() - t0) * 1000))
+                                if not is_deleg and on_event is not None:
+                                    on_event({"type": "tool_end", "call_id": call_id, "agent": "orchestrator", "tool": call.name, "duration_ms": dur, "ok": False})
+                                return {"status": "error", "message": str(exc)}, "error", sp_start, dur
 
-                    if len(turn_res.function_calls) > 1:
-                        with ThreadPoolExecutor(max_workers=min(4, len(turn_res.function_calls))) as pool:
-                            futures = [
-                                pool.submit(contextvars.copy_context().run, _exec_one, call)
-                                for call in turn_res.function_calls
-                            ]
-                            exec_outcomes = [f.result() for f in futures]
-                    else:
-                        exec_outcomes = [_exec_one(turn_res.function_calls[0])]
+                        return _exec_one
 
-                    for call, (payload, status) in zip(turn_res.function_calls, exec_outcomes, strict=True):
+                    call_pairs = [(c, c.id or f"oc_{uuid.uuid4().hex[:8]}") for c in turn_res.function_calls]
+                    raw_outcomes = run_parallel_sync([_make_orch_runner(c, cid) for c, cid in call_pairs])
+                    exec_outcomes: list[tuple[dict[str, Any], str, int, int]] = []
+                    for (c, _cid), outcome in zip(call_pairs, raw_outcomes, strict=True):
+                        if isinstance(outcome, BaseException):
+                            exec_outcomes.append(({"status": "error", "message": str(outcome)}, "error", tracer.start_offset_ms(), 0))
+                        else:
+                            exec_outcomes.append(outcome)
+
+                    for (call, _cid), (payload, status, sp_start, dur_ms) in zip(call_pairs, exec_outcomes, strict=True):
+                        if not call.name.startswith("delegate_to_"):
+                            tracer.record_span(
+                                name=call.name,
+                                kind="tool",
+                                agent="orchestrator",
+                                start_ms=sp_start,
+                                duration_ms=dur_ms,
+                                status=status,
+                            )
                         preview = json.dumps(payload, ensure_ascii=False, default=str)[:800]
                         self.db.log_tool_call(
                             session_id=session_id,
@@ -1200,6 +1579,14 @@ class OrchestratorService:
         ):
             self._spawn_memory_observer(session_id=session_id, user_text=cleaned_text, assistant_reply=final_reply)
 
+        trace_dict = tracer.finalize()
+        try:
+            self.db.save_turn_trace(trace_dict)
+        except Exception:
+            logger.exception("No se pudo persistir turn_trace en SQLite")
+        if on_event is not None:
+            on_event({"type": "trace", "metrics": trace_dict})
+
         return AgentExecutionResult(
             reply=final_reply,
             agents_used=collected_agents,
@@ -1208,6 +1595,7 @@ class OrchestratorService:
             visual_artifacts=collected_artifacts,
             input_tokens=orch_in + token_acc["in"],
             output_tokens=orch_out + token_acc["out"],
+            trace=trace_dict,
         )
 
     def handle_user_audio(

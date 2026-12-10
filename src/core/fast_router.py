@@ -1,0 +1,198 @@
+"""Fast-Path Router (<200ms) classifying turns into direct_chat, single_agent, or multi_agent."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from src.core.interfaces import LLMClient
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RouteDecision:
+    """Routing outcome produced by FastPathRouter."""
+
+    route_kind: str  # "direct_chat" | "single_agent" | "multi_agent"
+    target_agent: str  # "orchestrator" | specialist id
+    confidence: float
+    reason: str
+
+
+_GREETING_RE = re.compile(
+    r"^\s*(hola+|buenas(\s+(tardes|noches|d[ií]as))?|buenos\s+d[ií]as|hey+|qu[eé]\s+tal|c[oó]mo\s+est[aá]s|"
+    r"gracias+|muchas\s+gracias|vale|ok|perfecto|genial|adi[oó]s|hasta\s+luego|qu[eé]\s+puedes\s+hacer|"
+    r"qui[eé]n\s+eres|qu[eé]\s+hora\s+es|qu[eé]\s+d[ií]a\s+es\s+hoy)[\s!?.¡¿]*$",
+    re.IGNORECASE,
+)
+
+# Requests that MUST always go through Orchestrator (fleet controls, subagents, multi-domain connectors)
+_FORCE_ORCHESTRATOR_RE = re.compile(
+    r"\b(subagente|modelo|modelos|cuota|cuotas|thinking|razonamiento|cambia\s+el\s+modelo|"
+    r"y\s+adem[aá]s|y\s+luego|y\s+tambi[eé]n|por\s+un\s+lado|combina|cruza)\b",
+    re.IGNORECASE,
+)
+
+_DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "graphics",
+        re.compile(
+            r"\b(gr[aá]fic[ao]s?|diagrama|chart|plot|visualiza(?:ci[oó]n)?|tabla\s+visual|natalia|sankey)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "librarian",
+        re.compile(
+            r"\b(nota|notas|obsidian|vault|b[oó]veda|recordatorio|recordatorios|recu[eé]rdame|apunte|apunta|inbox|aitor|jardiner[ií]a)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "calendar",
+        re.compile(
+            r"\b(calendario|evento|eventos|reuni[oó]n|reuniones|agenda|cita|citas|disponibilidad|hueco|huecos|"
+            r"gmail|correo|correos|email|emails|claudia|tiempo|clima|lluvia|pron[oó]stico|ruta|tráfico|trafico|llegar\s+a)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "finance",
+        re.compile(
+            r"\b(gasto|gastos|gastad[oa]s?|gast[eé]|gastar|finanza|finanzas|dinero|presupuesto|ahorro|inversi[oó]n|ingreso|ingresos|sheet|sheets|euro|euros|jaime|factura)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "trainer",
+        re.compile(
+            r"\b(garmin|strava|entreno|entrenos|entrenamiento|entrenar|gimnasio|gym|rutina|pr\b|marcas|"
+            r"sue[ñn]o|hrv|body\s+battery|pasos|correr|hyrox|mat[ií]as)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "music",
+        re.compile(
+            r"\b(spotify|canci[oó]n|canciones|m[uú]sica|playlist|playlists|artista|álbum|album|suena|sonando|sof[ií]a)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "engineer",
+        re.compile(
+            r"\b(c[oó]digo|repo|repositorio|arquitectura|github|git|branch|rama|commit|pytest|docker|dockerfile|valencia|bug|diff)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "memory",
+        re.compile(
+            r"\b(recuerda\s+que|olvida\s+que|preferencia|preferencias|qu[eé]\s+sabes\s+de\s+m[ií]|maia|memoriza)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_CLASSIFIER_SYSTEM = (
+    "Clasifica el turno del usuario en UNA sola línea JSON: "
+    '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer"}.\n'
+    "- direct_chat: saludo, charla general, pregunta simple respondible con contexto en vivo sin herramientas.\n"
+    "- single_agent: petición clara de UN solo especialista (librarian, calendar, finance, graphics, engineer, memory, music, trainer).\n"
+    "- multi_agent: combina >=2 dominios (ej. finanzas+gráfica, entreno+música, agenda+notas) o control de flota/modelos."
+)
+
+
+class FastPathRouter:
+    """Routes user turns into direct_chat, single_agent, or multi_agent with <200ms overhead."""
+
+    def __init__(self, *, available_specialists: set[str] | None = None) -> None:
+        self.available_specialists = available_specialists or {
+            "librarian",
+            "calendar",
+            "finance",
+            "memory",
+            "engineer",
+            "graphics",
+            "music",
+            "trainer",
+        }
+
+    def classify_deterministic(self, text: str) -> RouteDecision | None:
+        clean = (text or "").strip()
+        if not clean:
+            return RouteDecision("direct_chat", "orchestrator", 1.0, "empty")
+
+        if _GREETING_RE.match(clean):
+            return RouteDecision("direct_chat", "orchestrator", 0.98, "greeting_or_smalltalk")
+
+        if _FORCE_ORCHESTRATOR_RE.search(clean):
+            return RouteDecision("multi_agent", "orchestrator", 0.95, "orchestrator_control_or_multi_connector")
+
+        matched: list[str] = []
+        for domain, pattern in _DOMAIN_PATTERNS:
+            if domain in self.available_specialists and pattern.search(clean):
+                matched.append(domain)
+
+        # Charts about finances/calendar/workouts require data fetch + Natalia
+        if "graphics" in matched and any(d in matched for d in ("finance", "calendar", "trainer")):
+            return RouteDecision("multi_agent", "orchestrator", 0.95, "data_plus_graphics")
+
+        if len(matched) == 1:
+            return RouteDecision("single_agent", matched[0], 0.92, f"single_domain:{matched[0]}")
+
+        if len(matched) >= 2:
+            return RouteDecision("multi_agent", "orchestrator", 0.92, f"multi_domain:{','.join(matched)}")
+
+        # Very short conversational questions with no domain keywords -> direct_chat
+        word_count = len(clean.split())
+        if word_count <= 7 and not any(ch in clean for ch in ("http://", "https://", "/")):
+            return RouteDecision("direct_chat", "orchestrator", 0.80, "short_conversational")
+
+        return None
+
+    def classify(
+        self,
+        text: str,
+        *,
+        llm_client: LLMClient | None = None,
+        use_mock_llm: bool = True,
+        model_hint: str = "gemini-flash-lite-latest",
+    ) -> RouteDecision:
+        det = self.classify_deterministic(text)
+        if det is not None:
+            return det
+
+        if use_mock_llm or llm_client is None:
+            return RouteDecision("multi_agent", "orchestrator", 0.70, "mock_fallback")
+
+        chooser = getattr(llm_client, "choose_best_model", None)
+        fast_model = chooser("auto") if callable(chooser) else model_hint
+        try:
+            turn = llm_client.generate(
+                model=fast_model,
+                system_instruction=_CLASSIFIER_SYSTEM,
+                messages=[llm_client.make_user_message(text[:400])],
+                tools=None,
+                max_output_tokens=64,
+                thinking_budget=0,
+            )
+            raw = (turn.text or "").strip()
+            start_i = raw.find("{")
+            end_i = raw.rfind("}")
+            if start_i != -1 and end_i > start_i:
+                parsed = json.loads(raw[start_i : end_i + 1])
+                route = str(parsed.get("route") or "multi_agent").strip()
+                agent = str(parsed.get("agent") or "orchestrator").strip()
+                if route == "direct_chat":
+                    return RouteDecision("direct_chat", "orchestrator", 0.85, "llm_fast_classifier")
+                if route == "single_agent" and agent in self.available_specialists:
+                    return RouteDecision("single_agent", agent, 0.85, f"llm_fast_classifier:{agent}")
+        except Exception as exc:
+            logger.debug("FastPathRouter LLM classifier fallback a multi_agent: %s", exc)
+
+        return RouteDecision("multi_agent", "orchestrator", 0.60, "ambiguous_fallback")

@@ -8,7 +8,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any
+from typing import Any, Callable
 
 from google.genai import types
 
@@ -674,6 +674,7 @@ class ResilientLLMRouter:
         tools: list[ToolSpec] | None = None,
         max_output_tokens: int = 1024,
         thinking_budget: int | None = 0,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
         candidates = self._ordered_candidates(model)
         if not candidates:
@@ -698,6 +699,15 @@ class ResilientLLMRouter:
             # Gemma 4 models emit built-in hidden reasoning tokens; bump budget so visible reply isn't empty.
             eff_max_tokens = max(max_output_tokens, 2048) if target_model.startswith("gemma-4") else max_output_tokens
             t0 = time.perf_counter()
+            emitted_any = False
+
+            def _guarded_token(delta: str) -> None:
+                nonlocal emitted_any
+                emitted_any = True
+                if on_token is not None:
+                    on_token(delta)
+
+            cb = _guarded_token if on_token is not None else None
             try:
                 if provider == "google":
                     assert self.gemini_client is not None
@@ -710,6 +720,7 @@ class ResilientLLMRouter:
                         max_output_tokens=eff_max_tokens,
                         thinking_budget=thinking_budget,
                         single_model_attempt=True,
+                        on_token=cb,
                     )
                 elif provider == "groq":
                     assert self.groq_client is not None
@@ -720,6 +731,7 @@ class ResilientLLMRouter:
                         tools=tools,
                         max_output_tokens=eff_max_tokens,
                         thinking_budget=thinking_budget,
+                        on_token=cb,
                     )
                 elif provider == "openrouter":
                     assert self.openrouter_client is not None
@@ -730,6 +742,7 @@ class ResilientLLMRouter:
                         tools=tools,
                         max_output_tokens=eff_max_tokens,
                         thinking_budget=thinking_budget,
+                        on_token=cb,
                     )
                 else:
                     continue
@@ -740,14 +753,14 @@ class ResilientLLMRouter:
             except ProviderHTTPError as exc:
                 last_exc = exc
                 kind, _ = self._record_failure(target_model, exc)
-                if kind == "fatal":
+                if kind == "fatal" or emitted_any:
                     raise
                 attempted_errors.append(f"{target_model}={kind}")
                 continue
             except Exception as exc:
                 last_exc = exc
                 kind, _ = self._record_failure(target_model, exc)
-                if kind == "fatal":
+                if kind == "fatal" or emitted_any:
                     raise
                 attempted_errors.append(f"{target_model}={kind}")
                 continue

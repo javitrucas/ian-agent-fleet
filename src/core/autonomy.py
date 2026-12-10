@@ -111,6 +111,7 @@ class FleetAutonomyEngine:
         calendar_service: CalendarService | None = None,
         vault_service: ObsidianVaultService | None = None,
         gmail_service: GmailService | None = None,
+        context_snapshot: Any | None = None,
         timezone_name: str = "Europe/Madrid",
     ) -> None:
         self.db = db
@@ -121,6 +122,7 @@ class FleetAutonomyEngine:
         self.calendar_service = calendar_service
         self.vault_service = vault_service
         self.gmail_service = gmail_service
+        self.context_snapshot = context_snapshot
         self.timezone_name = timezone_name or "Europe/Madrid"
         self._last_run_monotonic: dict[str, float] = {}
         self._run_lock = asyncio.Lock()
@@ -799,6 +801,11 @@ class FleetAutonomyEngine:
                     executed["gmail_triage"] = await asyncio.to_thread(
                         self.triage_important_emails, force=False, pending_tg_messages=pending_tg
                     )
+
+            if self.context_snapshot is not None:
+                if self._due("context_snapshot", 720.0, mono):
+                    snap = await asyncio.to_thread(self.context_snapshot.refresh, force=True)
+                    executed["context_snapshot"] = {"status": "ok", "updated_at": snap.get("updated_at", "")}
 
         for msg in pending_tg:
             await self._send_telegram(telegram_send_fn, msg)

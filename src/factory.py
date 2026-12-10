@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 from src.agents.calendar_agent import build_calendar_agent
@@ -16,6 +17,7 @@ from src.agents.trainer_agent import build_trainer_agent
 from src.config import Settings
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
+from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
@@ -61,6 +63,7 @@ class AppContainer:
     gmail_service: GmailService | None = None
     garmin_service: GarminService | None = None
     autonomy_engine: FleetAutonomyEngine | None = None
+    context_snapshot: ContextSnapshotService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -224,6 +227,21 @@ def build_app_container(settings: Settings) -> AppContainer:
         garmin_service=garmin_service,
     )
 
+    context_snapshot = ContextSnapshotService(
+        cache_path=settings.db_path.parent / "context_snapshot.json",
+        timezone_name=settings.timezone,
+        db=db,
+        weather_service=weather_service,
+        calendar_service=calendar_service,
+        garmin_service=garmin_service,
+        strava_service=strava_service,
+        finance_service=finance_service,
+    )
+    if settings.use_mock_llm:
+        context_snapshot.refresh(force=False)
+    elif not context_snapshot.get_snapshot():
+        threading.Thread(target=context_snapshot.refresh, daemon=True, name="context-snapshot-init").start()
+
     orchestrator = OrchestratorService(
         llm_client=llm_client,
         db=db,
@@ -239,6 +257,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         music_agent=music_agent,
         trainer_agent=trainer_agent,
         web_search_service=web_search_service,
+        context_snapshot=context_snapshot,
     )
 
     tts_provider = build_tts_provider(settings)
@@ -272,6 +291,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         calendar_service=calendar_service,
         vault_service=vault_service,
         gmail_service=gmail_service,
+        context_snapshot=context_snapshot,
         timezone_name=settings.timezone,
     )
 
@@ -295,4 +315,5 @@ def build_app_container(settings: Settings) -> AppContainer:
         gmail_service=gmail_service,
         garmin_service=garmin_service,
         autonomy_engine=autonomy_engine,
+        context_snapshot=context_snapshot,
     )

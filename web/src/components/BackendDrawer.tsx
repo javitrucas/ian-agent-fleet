@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, Brain, Database, History, Play, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import { Activity, Brain, Database, Gauge, History, Play, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import type { AutonomyConfig, AutonomyStatusResponse, BackendOverviewResponse } from "../types";
 import { AgentTitle } from "./AgentTitle";
+import { TraceWaterfall } from "./TraceWaterfall";
 import { ConfirmClearButton, DrawerShell } from "./uiMotion";
 
 interface BackendDrawerProps {
@@ -253,6 +254,22 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                   </table>
                 </div>
               )}
+            </div>
+
+            {/* Observability Waterfall (TTFT, routing, spans) */}
+            <div className="glass-pill rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs uppercase tracking-wider text-slate-300 font-semibold flex items-center gap-1.5">
+                  <Gauge className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                  Observabilidad · Waterfall de Latencia
+                </h3>
+                {data.context_snapshot?.updated_at && (
+                  <span className="text-[10.5px] font-mono-tabular text-slate-400">
+                    Snapshot RAM: {String(data.context_snapshot.updated_at).slice(11, 19)}
+                  </span>
+                )}
+              </div>
+              <TraceWaterfall traces={data.recent_traces || []} />
             </div>
 
             {/* Hybrid Memory & Learning (Maia) */}

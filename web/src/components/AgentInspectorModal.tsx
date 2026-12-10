@@ -27,6 +27,7 @@ import type {
   RuntimeSettingsResponse,
 } from "../types";
 import { OrganicFaceSvg, ROLE_PROFILES } from "./IanFace";
+import { TraceWaterfall } from "./TraceWaterfall";
 import { ModalShell, useReducedMotion } from "./uiMotion";
 
 interface AgentInspectorModalProps {
@@ -586,6 +587,15 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                 </p>
               )}
             </div>
+
+            {agent && agent.recent_traces && agent.recent_traces.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
+                  Waterfall de Latencia (últimos turnos)
+                </p>
+                <TraceWaterfall traces={agent.recent_traces} highlightAgent={agent.id} />
+              </div>
+            )}
 
             {agent && agent.metrics.recent_tools.length > 0 && (
               <div className="space-y-1.5">

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.config import Settings
@@ -24,6 +26,10 @@ from src.core.interfaces import (
     ToolExecutionRecord,
     ToolSpec,
 )
+from src.core.parallel import run_parallel_sync
+
+if TYPE_CHECKING:
+    from src.core.tracing import TurnTracer
 
 logger = logging.getLogger(__name__)
 
@@ -175,9 +181,13 @@ class SpecialistAgent:
         turn_id: str,
         task: str,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        tracer: "TurnTracer | None" = None,
+        stream_tokens: bool = False,
+        context_snapshot_block: str = "",
+        history_messages: list[Any] | None = None,
     ) -> AgentExecutionResult:
-        """Execute the specialist task with tool calls logged to SQLite."""
-        messages: list[Any] = [self.llm_client.make_user_message(task)]
+        """Execute the specialist task with parallel tool fan-out, tracing, and SQLite logging."""
+        messages: list[Any] = [*(history_messages or []), self.llm_client.make_user_message(task)]
         tools_executed: list[ToolExecutionRecord] = []
         pending_confirmations: list[PendingConfirmationInfo] = []
         total_in = 0
@@ -185,6 +195,8 @@ class SpecialistAgent:
         final_text = ""
 
         system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
+        if context_snapshot_block:
+            system_prompt = f"{system_prompt}{context_snapshot_block}"
 
         active_model = self.model_name
         chooser = getattr(self.llm_client, "choose_best_model", None)
@@ -301,15 +313,34 @@ class SpecialistAgent:
         )
         call_counts: dict[str, int] = {}
         for step in range(max_steps):
+            llm_start_ms = tracer.start_offset_ms() if tracer else 0
+            llm_t0 = time.perf_counter()
+
+            def _emit_token(delta: str) -> None:
+                if not delta:
+                    return
+                if tracer is not None:
+                    tracer.mark_first_token()
+                if on_event is not None:
+                    on_event({"type": "token", "delta": delta, "agent": self.name})
+
+            gen_kwargs: dict[str, Any] = {
+                "model": active_model,
+                "system_instruction": system_prompt,
+                "messages": messages,
+                "tools": self.tools,
+                "max_output_tokens": token_limit,
+                "thinking_budget": effective_budget,
+            }
+            if stream_tokens and on_event is not None:
+                gen_kwargs["on_token"] = _emit_token
+
             try:
-                turn_res = self.llm_client.generate(
-                    model=active_model,
-                    system_instruction=system_prompt,
-                    messages=messages,
-                    tools=self.tools,
-                    max_output_tokens=token_limit,
-                    thinking_budget=effective_budget,
-                )
+                turn_res = self.llm_client.generate(**gen_kwargs)
+            except TypeError:
+                # Support custom test stubs that don't accept `on_token`
+                gen_kwargs.pop("on_token", None)
+                turn_res = self.llm_client.generate(**gen_kwargs)
             except Exception as exc:
                 err_low = str(exc).lower()
                 if not self.settings.use_mock_llm and any(
@@ -362,6 +393,21 @@ class SpecialistAgent:
                     final_text = format_graceful_tool_recovery(tools_executed, exc)
                     break
                 raise
+            llm_dur_ms = int((time.perf_counter() - llm_t0) * 1000)
+            used_model_label = getattr(self.llm_client, "last_model_used", "") or active_model
+            if tracer is not None:
+                tracer.record_span(
+                    name=f"{self.name}:llm_step_{step + 1}",
+                    kind="llm",
+                    agent=self.name,
+                    start_ms=llm_start_ms,
+                    duration_ms=llm_dur_ms,
+                    tokens_in=turn_res.input_tokens,
+                    tokens_out=turn_res.output_tokens,
+                    model=used_model_label,
+                    status="ok",
+                    detail=f"{len(turn_res.function_calls)} tool(s)" if turn_res.function_calls else "final",
+                )
             total_in += turn_res.input_tokens
             total_out += turn_res.output_tokens
 
@@ -371,39 +417,102 @@ class SpecialistAgent:
 
             messages.append(self.llm_client.make_model_message(turn_res.text, turn_res.raw_content))
 
-            tool_results: list[dict[str, Any]] = []
+            # Prepare parallel execution tasks for all tool calls in this step
+            prepared: list[tuple[Any, str, dict[str, Any] | None, str | None]] = []
             for call in turn_res.function_calls:
+                call_id = call.id or f"c_{uuid.uuid4().hex[:8]}"
                 if on_event is not None:
-                    on_event({"type": "tool_call", "agent": self.name, "tool": call.name})
+                    on_event({"type": "tool_start", "call_id": call_id, "agent": self.name, "tool": call.name})
+                    on_event({"type": "tool_call", "call_id": call_id, "agent": self.name, "tool": call.name})
                 tool = self._tool_map.get(call.name)
                 if not tool:
-                    payload = {"status": "error", "message": f"Herramienta desconocida: {call.name}"}
-                    status = "error"
-                else:
-                    call_sig = f"{call.name}:{json.dumps(call.args, sort_keys=True, ensure_ascii=False, default=str)}"
-                    call_counts[call_sig] = call_counts.get(call_sig, 0) + 1
-                    if call_counts[call_sig] >= 3:
-                        logger.warning("Bucle repetitivo detectado en %s: %s", self.name, call.name)
-                        payload = {
-                            "status": "loop_prevented",
-                            "message": (
-                                f"Ya llamaste a `{call.name}` con exactamente los mismos parámetros {call_counts[call_sig] - 1} veces. "
-                                "Usa la información que ya obtuviste en turnos anteriores y responde directamente."
-                            ),
-                        }
-                        status = "loop_prevented"
-                    else:
-                        try:
-                            raw_result = tool.func(**call.args)
-                            payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
-                            status = str(payload.get("status", "ok"))
-                        except Exception as exc:
-                            logger.exception("Error ejecutando herramienta %s en %s", call.name, self.name)
-                            payload = {"status": "error", "message": str(exc)}
-                            status = "error"
+                    prepared.append((call, call_id, {"status": "error", "message": f"Herramienta desconocida: {call.name}"}, "error"))
+                    continue
+                call_sig = f"{call.name}:{json.dumps(call.args, sort_keys=True, ensure_ascii=False, default=str)}"
+                call_counts[call_sig] = call_counts.get(call_sig, 0) + 1
+                if call_counts[call_sig] >= 3:
+                    logger.warning("Bucle repetitivo detectado en %s: %s", self.name, call.name)
+                    prepared.append(
+                        (
+                            call,
+                            call_id,
+                            {
+                                "status": "loop_prevented",
+                                "message": (
+                                    f"Ya llamaste a `{call.name}` con exactamente los mismos parámetros {call_counts[call_sig] - 1} veces. "
+                                    "Usa la información que ya obtuviste en turnos anteriores y responde directamente."
+                                ),
+                            },
+                            "loop_prevented",
+                        )
+                    )
+                    continue
+                prepared.append((call, call_id, None, None))
 
+            run_indices = [idx for idx, item in enumerate(prepared) if item[2] is None]
+            run_outcomes: dict[int, tuple[dict[str, Any], str, int, int]] = {}
+            if run_indices:
+                def _make_tool_runner(idx_pos: int) -> Callable[[], tuple[dict[str, Any], str, int, int]]:
+                    c_obj, c_id, _, _ = prepared[idx_pos]
+                    tool_obj = self._tool_map[c_obj.name]
+
+                    def _exec() -> tuple[dict[str, Any], str, int, int]:
+                        sp_start = tracer.start_offset_ms() if tracer else 0
+                        t_start = time.perf_counter()
+                        try:
+                            raw_res = tool_obj.func(**c_obj.args)
+                            pl = raw_res if isinstance(raw_res, dict) else {"result": raw_res}
+                            st = str(pl.get("status", "ok"))
+                        except Exception as exc:
+                            logger.exception("Error ejecutando herramienta %s en %s", c_obj.name, self.name)
+                            pl = {"status": "error", "message": str(exc)}
+                            st = "error"
+                        dur = max(0, int((time.perf_counter() - t_start) * 1000))
+                        return pl, st, sp_start, dur
+
+                    return _exec
+
+                parallel_results = run_parallel_sync([_make_tool_runner(i) for i in run_indices])
+                for idx_pos, outcome in zip(run_indices, parallel_results, strict=True):
+                    if isinstance(outcome, BaseException):
+                        c_obj = prepared[idx_pos][0]
+                        logger.exception("Fallo paralelo en tool %s", c_obj.name, exc_info=outcome)
+                        run_outcomes[idx_pos] = ({"status": "error", "message": str(outcome)}, "error", tracer.start_offset_ms() if tracer else 0, 0)
+                    else:
+                        run_outcomes[idx_pos] = outcome
+
+            tool_results: list[dict[str, Any]] = []
+            for idx_pos, (call, call_id, pre_payload, pre_status) in enumerate(prepared):
+                if pre_payload is not None:
+                    payload = pre_payload
+                    status = pre_status or "error"
+                    sp_start = tracer.start_offset_ms() if tracer else 0
+                    dur_ms = 0
+                else:
+                    payload, status, sp_start, dur_ms = run_outcomes[idx_pos]
+
+                ok_flag = status not in {"error", "loop_prevented"}
+                if tracer is not None:
+                    tracer.record_span(
+                        name=call.name,
+                        kind="tool",
+                        agent=self.name,
+                        start_ms=sp_start,
+                        duration_ms=dur_ms,
+                        status=status,
+                    )
                 if on_event is not None:
-                    on_event({"type": "tool_result", "agent": self.name, "tool": call.name, "status": status})
+                    on_event(
+                        {
+                            "type": "tool_end",
+                            "call_id": call_id,
+                            "agent": self.name,
+                            "tool": call.name,
+                            "duration_ms": dur_ms,
+                            "ok": ok_flag,
+                        }
+                    )
+                    on_event({"type": "tool_result", "call_id": call_id, "agent": self.name, "tool": call.name, "status": status})
 
                 if payload.get("status") == "confirmation_required" and "confirmation_id" in payload:
                     conf_id = int(payload["confirmation_id"])

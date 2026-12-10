@@ -377,6 +377,116 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             },
         )
 
+    @app.post("/api/chat/stream")
+    async def chat_stream_v2(req: ChatRequest) -> StreamingResponse:
+        """End-to-end typed SSE streaming endpoint (status, tool_start/end, token, artifact, trace, done)."""
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        stream_state = {"tokens_sent": False, "trace_sent": False}
+
+        def _emit_stream(ev: dict[str, Any]) -> None:
+            et = str(ev.get("type") or "")
+            if et == "token" and ev.get("delta"):
+                stream_state["tokens_sent"] = True
+            elif et == "trace":
+                stream_state["trace_sent"] = True
+            loop.call_soon_threadsafe(queue.put_nowait, ev)
+
+        async def _runner() -> None:
+            try:
+                _emit_stream(
+                    {
+                        "type": "status",
+                        "phase": "routing",
+                        "agent": "orchestrator",
+                        "detail": "Iniciando turno...",
+                    }
+                )
+                result = await asyncio.to_thread(
+                    container.orchestrator.handle_user_message,
+                    req.session_id,
+                    req.message,
+                    _emit_stream,
+                )
+                reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+                if not stream_state["tokens_sent"] and result.reply:
+                    _emit_stream({"type": "token", "delta": result.reply, "agent": reply_agent})
+                if not stream_state["trace_sent"] and result.trace:
+                    _emit_stream({"type": "trace", "metrics": result.trace})
+
+                voice_policy = await asyncio.to_thread(_get_voice_reply_policy, container)
+                speak_now = _should_speak(voice_policy, False, req.speak)
+                tts_pending = bool(speak_now and result.reply)
+                msg_id = (result.trace or {}).get("turn_id") or f"msg_{int(datetime.now().timestamp() * 1000)}"
+
+                _emit_stream(
+                    {
+                        "type": "done",
+                        "message_id": msg_id,
+                        "reply": result.reply,
+                        "agents_used": result.agents_used,
+                        "primary_agent": reply_agent,
+                        "tools_executed": [
+                            {"agent": t.agent_name, "tool": t.tool_name, "status": t.status}
+                            for t in result.tools_executed
+                        ],
+                        "pending_confirmations": [
+                            {
+                                "confirmation_id": c.confirmation_id,
+                                "action_type": c.action_type,
+                                "summary_text": c.summary_text,
+                            }
+                            for c in result.pending_confirmations
+                        ],
+                        "visual_artifacts": _serialize_artifacts(result.visual_artifacts),
+                        "tts_pending": tts_pending,
+                    }
+                )
+
+                if tts_pending:
+                    try:
+                        _emit_stream({"type": "tts_start", "agent": reply_agent})
+                        tts_res = await container.tts_provider.synthesize_async(result.reply, agent_name=reply_agent)
+                        if tts_res.audio_bytes:
+                            _emit_stream(
+                                {
+                                    "type": "reply_audio",
+                                    "primary_agent": reply_agent,
+                                    "agents_used": result.agents_used,
+                                    "audio_b64": base64.b64encode(tts_res.audio_bytes).decode("ascii"),
+                                    "audio_mime": tts_res.mime_type,
+                                }
+                            )
+                    except Exception:
+                        logger.exception("Error sintetizando TTS para /api/chat/stream")
+            except Exception as exc:
+                logger.exception("Error en /api/chat/stream SSE")
+                _emit_stream({"type": "error", "message": str(exc)})
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        async def _stream():
+            task = asyncio.create_task(_runner())
+            try:
+                while True:
+                    item = await queue.get()
+                    if item is None:
+                        break
+                    yield _sse_line(item)
+            finally:
+                if not task.done():
+                    task.cancel()
+
+        return StreamingResponse(
+            _stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @app.get("/api/agents/live")
     async def get_live_agents(session_id: str | None = Query(None)) -> dict[str, Any]:
         return await asyncio.to_thread(container.orchestrator.live_tracker.snapshot, session_id)
@@ -727,6 +837,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "learned_preferences": scoped_prefs,
             "live_jobs": agent_recent_jobs,
             "running_jobs": agent_running_jobs,
+            "recent_traces": await asyncio.to_thread(container.db.list_turn_traces, agent_name=key, limit=10),
             "pending_confirmation": (
                 {
                     "confirmation_id": pending_conf["id"],
@@ -820,11 +931,42 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "by_agent_model": agent_summary,
             "recent_runs": raw["recent_runs"],
             "recent_tools": raw["recent_tools"],
+            "recent_traces": await asyncio.to_thread(container.db.list_turn_traces, limit=20),
+            "context_snapshot": (
+                container.context_snapshot.get_snapshot() if container.context_snapshot is not None else {}
+            ),
             "preferences": mem_snapshot.get("preferences", []),
             "history_preferences": mem_snapshot.get("history_preferences", []),
             "facts": mem_snapshot.get("facts", []),
             "history_facts": mem_snapshot.get("history_facts", []),
         }
+
+    @app.get("/api/traces")
+    async def get_turn_traces(
+        session_id: str | None = Query(None),
+        agent_name: str | None = Query(None),
+        limit: int = Query(25, ge=1, le=100),
+    ) -> dict[str, Any]:
+        traces = await asyncio.to_thread(
+            container.db.list_turn_traces,
+            session_id=session_id,
+            agent_name=agent_name,
+            limit=limit,
+        )
+        return {"count": len(traces), "traces": traces}
+
+    @app.get("/api/context-snapshot")
+    async def get_context_snapshot() -> dict[str, Any]:
+        if container.context_snapshot is None:
+            return {"status": "disabled", "snapshot": {}}
+        return {"status": "ok", "snapshot": container.context_snapshot.get_snapshot()}
+
+    @app.post("/api/context-snapshot/refresh")
+    async def refresh_context_snapshot() -> dict[str, Any]:
+        if container.context_snapshot is None:
+            raise HTTPException(status_code=503, detail="ContextSnapshot no inicializado.")
+        snap = await asyncio.to_thread(container.context_snapshot.refresh, force=True)
+        return {"status": "ok", "snapshot": snap}
 
     @app.get("/api/settings")
     async def get_settings(refresh_usage: bool = Query(False)) -> dict[str, Any]:

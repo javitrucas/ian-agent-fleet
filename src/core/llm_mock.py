@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from src.core.embeddings import local_semantic_vector
 from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
@@ -46,6 +46,35 @@ class MockLLMClient:
         return "¿Qué tengo en mi calendario esta semana?"
 
     def generate(
+        self,
+        *,
+        model: str,
+        system_instruction: str,
+        messages: list[Any],
+        tools: list[ToolSpec] | None = None,
+        max_output_tokens: int = 1024,
+        thinking_budget: int | None = 0,
+        on_token: Callable[[str], None] | None = None,
+    ) -> LLMTurnResult:
+        res = self._generate_inner(
+            model=model,
+            system_instruction=system_instruction,
+            messages=messages,
+            tools=tools,
+            max_output_tokens=max_output_tokens,
+            thinking_budget=thinking_budget,
+        )
+        if on_token is not None and not res.function_calls and res.text:
+            words = res.text.split(" ")
+            step = 4
+            for i in range(0, len(words), step):
+                chunk = " ".join(words[i : i + step])
+                if i + step < len(words):
+                    chunk += " "
+                on_token(chunk)
+        return res
+
+    def _generate_inner(
         self,
         *,
         model: str,

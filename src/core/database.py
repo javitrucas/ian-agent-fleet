@@ -200,6 +200,24 @@ class Database:
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_processed_events_source ON processed_external_events(source, id DESC);
+
+                CREATE TABLE IF NOT EXISTS turn_traces (
+                    turn_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    user_message TEXT NOT NULL DEFAULT '',
+                    route_kind TEXT NOT NULL DEFAULT 'multi_agent',
+                    routed_agent TEXT NOT NULL DEFAULT 'orchestrator',
+                    total_ms INTEGER NOT NULL DEFAULT 0,
+                    ttft_ms INTEGER NOT NULL DEFAULT 0,
+                    llm_calls INTEGER NOT NULL DEFAULT 0,
+                    tokens_in INTEGER NOT NULL DEFAULT 0,
+                    tokens_out INTEGER NOT NULL DEFAULT 0,
+                    estimated_cost_usd REAL NOT NULL DEFAULT 0.0,
+                    status TEXT NOT NULL DEFAULT 'ok',
+                    spans_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_turn_traces_session ON turn_traces(session_id, created_at DESC);
                 """
             )
             # Lossless schema migrations for existing SQLite databases
@@ -1434,3 +1452,94 @@ class Database:
                     (limit,),
                 ).fetchall()
         return [self._hydrate_feature_plan(r) for r in rows]
+
+    def save_turn_trace(self, trace: dict[str, Any]) -> None:
+        """Persist a completed turn waterfall trace into SQLite."""
+        now = _utc_now_iso()
+        spans_payload = json.dumps(trace.get("spans") or [], ensure_ascii=False, default=str)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO turn_traces (
+                    turn_id, session_id, user_message, route_kind, routed_agent,
+                    total_ms, ttft_ms, llm_calls, tokens_in, tokens_out,
+                    estimated_cost_usd, status, spans_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(turn_id) DO UPDATE SET
+                    total_ms = excluded.total_ms,
+                    ttft_ms = excluded.ttft_ms,
+                    llm_calls = excluded.llm_calls,
+                    tokens_in = excluded.tokens_in,
+                    tokens_out = excluded.tokens_out,
+                    estimated_cost_usd = excluded.estimated_cost_usd,
+                    status = excluded.status,
+                    spans_json = excluded.spans_json
+                """,
+                (
+                    str(trace.get("turn_id") or ""),
+                    str(trace.get("session_id") or ""),
+                    str(trace.get("user_message") or "")[:200],
+                    str(trace.get("route") or "multi_agent"),
+                    str(trace.get("routed_agent") or "orchestrator"),
+                    int(trace.get("total_ms") or 0),
+                    int(trace.get("ttft_ms") or 0),
+                    int(trace.get("llm_calls") or 0),
+                    int(trace.get("tokens_in") or 0),
+                    int(trace.get("tokens_out") or 0),
+                    float(trace.get("estimated_cost_usd") or 0.0),
+                    str(trace.get("status") or "ok"),
+                    spans_payload,
+                    now,
+                ),
+            )
+
+    def list_turn_traces(
+        self,
+        *,
+        session_id: str | None = None,
+        agent_name: str | None = None,
+        limit: int = 25,
+    ) -> list[dict[str, Any]]:
+        """Retrieve recent turn waterfall traces, optionally filtered by session or agent."""
+        safe_limit = max(1, min(100, int(limit or 25)))
+        with self._lock:
+            if session_id and session_id.strip():
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM turn_traces
+                    WHERE session_id = ?
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                    """,
+                    (session_id.strip(), safe_limit * 2 if agent_name else safe_limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM turn_traces
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                    """,
+                    (safe_limit * 2 if agent_name else safe_limit,),
+                ).fetchall()
+        out: list[dict[str, Any]] = []
+        agent_filter = (agent_name or "").strip().lower()
+        for r in rows:
+            d = dict(r)
+            try:
+                spans = json.loads(d.pop("spans_json", "[]") or "[]")
+            except Exception:
+                spans = []
+            d["route"] = d.pop("route_kind", "multi_agent")
+            d["spans"] = spans if isinstance(spans, list) else []
+            if agent_filter:
+                involved = d.get("routed_agent", "").lower() == agent_filter or any(
+                    str(sp.get("agent") or "").lower() == agent_filter for sp in d["spans"]
+                )
+                if not involved:
+                    continue
+            out.append(d)
+            if len(out) >= safe_limit:
+                break
+        return out

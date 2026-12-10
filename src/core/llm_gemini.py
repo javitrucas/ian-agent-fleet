@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -110,6 +110,7 @@ class GoogleGenAIClient:
         max_output_tokens: int = 1024,
         thinking_budget: int | None = 0,
         single_model_attempt: bool = False,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
         genai_tools = _to_genai_tools(tools)
 
@@ -132,6 +133,16 @@ class GoogleGenAIClient:
             config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
         fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3.5-flash-lite"
+        if on_token is not None:
+            return self._call_stream_with_resilience(
+                model=model,
+                fallback_model=fallback_model,
+                messages=messages,
+                config_kwargs=config_kwargs,
+                single_model_attempt=single_model_attempt,
+                on_token=on_token,
+            )
+
         response = self._call_with_resilience(
             model=model,
             fallback_model=fallback_model,
@@ -225,6 +236,144 @@ class GoogleGenAIClient:
     def _mark_cooldown(self, model_name: str, exc: Exception, seconds: float) -> None:
         self._cooldown_until[model_name] = time.monotonic() + seconds
         self._last_cooldown_error[model_name] = exc
+
+    def _consume_stream(
+        self,
+        *,
+        target_model: str,
+        messages: list[Any],
+        local_cfg: dict[str, Any],
+        on_token: Callable[[str], None],
+    ) -> LLMTurnResult:
+        function_calls: list[ToolCallRequest] = []
+        text_chunks: list[str] = []
+        parts_collected: list[types.Part] = []
+        input_tokens = 0
+        output_tokens = 0
+
+        stream = self._client.models.generate_content_stream(
+            model=target_model,
+            contents=messages,
+            config=types.GenerateContentConfig(**local_cfg),
+        )
+        for chunk in stream:
+            usage = getattr(chunk, "usage_metadata", None)
+            if usage is not None:
+                input_tokens = int(getattr(usage, "prompt_token_count", 0) or input_tokens)
+                output_tokens = int(getattr(usage, "candidates_token_count", 0) or output_tokens)
+            cand = chunk.candidates[0] if getattr(chunk, "candidates", None) else None
+            content = cand.content if cand else None
+            if not content or not getattr(content, "parts", None):
+                continue
+            for part in content.parts:
+                parts_collected.append(part)
+                if getattr(part, "function_call", None):
+                    fc = part.function_call
+                    function_calls.append(
+                        ToolCallRequest(
+                            id=getattr(fc, "id", None) or str(uuid.uuid4()),
+                            name=fc.name,
+                            args=dict(fc.args or {}),
+                        )
+                    )
+                elif getattr(part, "thought", False):
+                    continue
+                elif getattr(part, "text", None):
+                    delta = str(part.text)
+                    text_chunks.append(delta)
+                    if not function_calls:
+                        on_token(delta)
+
+        raw_content = types.Content(role="model", parts=parts_collected) if parts_collected else None
+        return LLMTurnResult(
+            text="".join(text_chunks).strip(),
+            function_calls=function_calls,
+            raw_content=raw_content,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+
+    def _call_stream_with_resilience(
+        self,
+        *,
+        model: str,
+        fallback_model: str,
+        messages: list[Any],
+        config_kwargs: dict[str, Any],
+        single_model_attempt: bool,
+        on_token: Callable[[str], None],
+    ) -> LLMTurnResult:
+        ordered_models = (
+            [model]
+            if single_model_attempt
+            else list(
+                dict.fromkeys(
+                    m
+                    for m in (
+                        model,
+                        fallback_model,
+                        "gemini-flash-lite-latest",
+                        "gemini-3.5-flash-lite",
+                        "gemma-4-31b-it",
+                        "gemini-3.1-flash-lite",
+                    )
+                    if m
+                )
+            )
+        )
+        now = time.monotonic()
+        last_exc: Exception | None = None
+        for target_model in ordered_models:
+            if not single_model_attempt and self._cooldown_until.get(target_model, 0.0) > now:
+                last_exc = self._last_cooldown_error.get(target_model) or last_exc
+                continue
+            local_cfg = dict(config_kwargs)
+            if "flash-lite" in target_model.lower() or "gemma-" in target_model.lower():
+                tc = local_cfg.get("thinking_config")
+                if tc is not None and getattr(tc, "thinking_budget", None) == 0:
+                    local_cfg.pop("thinking_config", None)
+            emitted_any = False
+
+            def _guarded_token(delta: str) -> None:
+                nonlocal emitted_any
+                emitted_any = True
+                on_token(delta)
+
+            try:
+                return self._consume_stream(
+                    target_model=target_model,
+                    messages=messages,
+                    local_cfg=local_cfg,
+                    on_token=_guarded_token,
+                )
+            except Exception as exc:
+                err_low = str(exc).lower()
+                if "thinking_config" in local_cfg and (
+                    "thinking" in err_low or "invalid_argument" in err_low or "invalid argument" in err_low
+                ):
+                    local_cfg.pop("thinking_config", None)
+                    try:
+                        return self._consume_stream(
+                            target_model=target_model,
+                            messages=messages,
+                            local_cfg=local_cfg,
+                            on_token=_guarded_token,
+                        )
+                    except Exception as inner_exc:
+                        exc = inner_exc
+                        err_low = str(exc).lower()
+                if single_model_attempt or emitted_any:
+                    raise
+                last_exc = exc
+                if "429" in str(exc) or "resource_exhausted" in err_low:
+                    self._mark_cooldown(target_model, exc, 60.0)
+                    continue
+                if "503" in str(exc) or "unavailable" in err_low or "timeout" in err_low:
+                    self._mark_cooldown(target_model, exc, 15.0)
+                    continue
+                raise
+        assert last_exc is not None
+        raise last_exc
 
     def _call_with_resilience(
         self,
