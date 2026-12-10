@@ -613,3 +613,29 @@
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
+
+@keyframes subagentOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes subagentCounterSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+.animate-subagent-orbit {
+  animation: subagentOrbitSpin 9s linear infinite;
+}
+
+.animate-subagent-counter {
+  animation: subagentCounterSpin 9s linear infinite;
+}

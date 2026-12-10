@@ -17,9 +17,16 @@ interface PointerNorm {
   activeUntil: number;
 }
 
+export interface SubagentOrbItem {
+  job_id: string;
+  parent_agent: string;
+  role_name: string;
+}
+
 interface IanFaceProps {
   state: AvatarState;
   activeAgents: string[];
+  activeSubagents?: SubagentOrbItem[];
   activeToolLabel?: string | null;
   steps?: ProcessStep[];
   errorMessage?: string | null;
@@ -773,8 +780,9 @@ const ORBIT_COORDS_CHAT: Array<{ x: number; y: number }> = [
 export const IanFace: React.FC<IanFaceProps> = ({
   state,
   activeAgents,
-  activeToolLabel,
-  steps = [],
+  activeSubagents = [],
+  activeToolLabel: _activeToolLabel,
+  steps: _steps = [],
   errorMessage,
   voiceLevel = 0,
   voiceEnergyRef,
@@ -1223,6 +1231,55 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     }}
                   />
                 )}
+                {/* Animated subagent satellite mini-spheres ("pelotitas") orbiting parent */}
+                {activeSubagents
+                  .filter((sub) => sub.parent_agent === role)
+                  .slice(0, 4)
+                  .map((sub, sIdx, arr) => {
+                    const deg = Math.round((360 / arr.length) * sIdx);
+                    const orbitInset = isCenter ? -16 : -11;
+                    return (
+                      <span
+                        key={sub.job_id}
+                        aria-label={`Subagente activo: ${sub.role_name}`}
+                        title={`Subagente temporal: ${sub.role_name}`}
+                        style={{
+                          inset: `${orbitInset}px`,
+                          transform: `rotate(${deg}deg)`,
+                        }}
+                        className="pointer-events-none absolute rounded-full"
+                      >
+                        <span
+                          className={`block w-full h-full rounded-full border border-dashed ${
+                            reducedMotion ? "" : "animate-subagent-orbit"
+                          }`}
+                          style={{ borderColor: `${prof.color}55` }}
+                        >
+                          <span
+                            className={`absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full flex items-center justify-center shadow-lg ${
+                              reducedMotion ? "" : "animate-subagent-counter"
+                            }`}
+                            style={{
+                              background: "var(--orb-bg)",
+                              border: `1.5px solid ${prof.color}`,
+                              boxShadow: `0 0 12px ${prof.color}66`,
+                            }}
+                          >
+                            <span className="flex items-center gap-0.5" aria-hidden="true">
+                              <span
+                                className="w-1 h-1.5 rounded-full animate-pulse"
+                                style={{ backgroundColor: prof.color }}
+                              />
+                              <span
+                                className="w-1 h-1.5 rounded-full animate-pulse"
+                                style={{ backgroundColor: prof.color }}
+                              />
+                            </span>
+                          </span>
+                        </span>
+                      </span>
+                    );
+                  })}
                 <OrganicFaceSvg
                   role={role}
                   state={isCenter ? state : "idle"}

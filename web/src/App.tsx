@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
-import { IanFace, ROLE_PROFILES, type ProcessStep } from "./components/IanFace";
+import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
 import { ConfirmClearButton, usePresence } from "./components/uiMotion";
 import { LiveCallController } from "./utils/liveCallAudio";
@@ -248,6 +248,7 @@ export function App() {
   const [processSteps, setProcessSteps] = useState<LiveStepItem[]>([]);
   const [thinkingElapsedSec, setThinkingElapsedSec] = useState(0);
   const [liveJobsSnap, setLiveJobsSnap] = useState<LiveAgentsSnapshot>({ running: [], recent: [] });
+  const [sseSubagents, setSseSubagents] = useState<SubagentOrbItem[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastFailedText, setLastFailedText] = useState<string | null>(null);
 
@@ -852,6 +853,31 @@ export function App() {
               });
               setProcessSteps([...capturedSteps]);
             }
+          } else if (payload.type === "subagent_start") {
+            const subItem: SubagentOrbItem = {
+              job_id: String(payload.job_id || `sub-${Date.now()}`),
+              parent_agent: String(payload.parent_agent || "orchestrator"),
+              role_name: String(payload.role_name || "Subagente"),
+            };
+            setSseSubagents((prev) =>
+              prev.some((x) => x.job_id === subItem.job_id) ? prev : [...prev, subItem],
+            );
+            const pProf = ROLE_PROFILES[subItem.parent_agent as keyof typeof ROLE_PROFILES];
+            capturedSteps.push({
+              id: `sub-${subItem.job_id}`,
+              label: `Subagente de ${pProf ? pProf.name : subItem.parent_agent}: ${subItem.role_name}`,
+              agent: subItem.parent_agent,
+              status: "active",
+              background: true,
+            });
+            setProcessSteps([...capturedSteps]);
+          } else if (payload.type === "subagent_done") {
+            const jid = String(payload.job_id || "");
+            setSseSubagents((prev) => prev.filter((x) => x.job_id !== jid));
+            for (const s of capturedSteps) {
+              if (s.id === `sub-${jid}`) s.status = "done";
+            }
+            setProcessSteps([...capturedSteps]);
           } else if (payload.type === "background_started") {
             const ag = payload.agent as string;
             const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
@@ -899,6 +925,7 @@ export function App() {
             setActiveToolLabel("Sintetizando audio…");
           } else if (payload.type === "reply") {
             setActiveToolLabel(null);
+            setSseSubagents([]);
             const finalSteps: LiveStepItem[] = capturedSteps.map((s) =>
               s.status === "active" && !s.background ? { ...s, status: "done" } : { ...s },
             );
@@ -961,6 +988,7 @@ export function App() {
     } catch (err) {
       setActiveToolLabel(null);
       setActiveAgents([]);
+      setSseSubagents([]);
       setProcessSteps([]);
       setLastFailedText(text);
       setErrorMsg(err instanceof Error ? err.message : "Error inesperado de conexión.");
@@ -1300,6 +1328,16 @@ export function App() {
             layoutMode="rail"
             state={avatarState}
             activeAgents={activeAgents}
+            activeSubagents={[
+              ...sseSubagents,
+              ...liveJobsSnap.running
+                .filter((j) => j.is_subagent && !sseSubagents.some((s) => s.job_id === j.job_id))
+                .map((j) => ({
+                  job_id: j.job_id,
+                  parent_agent: j.parent_agent || j.agent_name,
+                  role_name: j.role_name || "Subagente",
+                })),
+            ]}
             activeToolLabel={activeToolLabel}
             steps={processSteps}
             errorMessage={errorMsg}
