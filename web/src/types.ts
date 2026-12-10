@@ -32,6 +32,49 @@ export interface VisualArtifactItem {
   png_b64?: string | null;
 }
 
+export interface LiveStepItem {
+  id: string;
+  label: string;
+  agent?: string;
+  tool?: string;
+  status: "active" | "done" | "error";
+  background?: boolean;
+}
+
+export interface LiveAgentJob {
+  job_id: string;
+  session_id: string;
+  agent_name: string;
+  task: string;
+  mode: "foreground" | "background" | "subagent";
+  parent_agent: string;
+  is_subagent: boolean;
+  role_name: string;
+  model_name: string;
+  status: "running" | "done" | "error" | "confirmation_required" | "cancelled";
+  current_tool: string;
+  started_at: string;
+  finished_at: string;
+  elapsed_ms: number;
+  reply_preview: string;
+  error: string;
+  cancel_requested: boolean;
+  steps: Array<{
+    kind: string;
+    tool: string;
+    status: string;
+    detail: string;
+    elapsed_ms: number;
+    at: string;
+  }>;
+  pending_confirmations: Array<{ confirmation_id: number; summary: string }>;
+}
+
+export interface LiveAgentsSnapshot {
+  running: LiveAgentJob[];
+  recent: LiveAgentJob[];
+}
+
 export interface ChatMessageRecord {
   id: number | string;
   role: "user" | "assistant";
@@ -41,6 +84,8 @@ export interface ChatMessageRecord {
   agent_id?: string;
   agents_used?: string[];
   visual_artifacts?: VisualArtifactItem[];
+  execution_steps?: LiveStepItem[];
+  tools_executed?: Array<{ agent: string; tool: string; status: string }>;
   audio_b64?: string | null;
   audio_mime?: string | null;
   is_voice?: boolean;
