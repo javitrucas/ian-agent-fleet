@@ -76,6 +76,73 @@ def format_graceful_tool_recovery(tools: list[ToolExecutionRecord], exc: Excepti
     )
 
 
+def resolve_max_tool_iterations(db: Database, settings: Settings) -> int:
+    """Resolve effective per-turn tool-step budget from runtime settings or env."""
+    try:
+        saved = db.get_runtime_settings()
+        raw = saved.get("max_tool_iterations")
+        if raw is not None:
+            return max(4, min(60, int(raw)))
+    except Exception:
+        pass
+    return max(4, min(60, int(getattr(settings, "max_tool_iterations", 24) or 24)))
+
+
+def synthesize_after_max_steps(
+    *,
+    llm_client: LLMClient,
+    model: str,
+    system_instruction: str,
+    messages: list[Any],
+    max_output_tokens: int,
+    thinking_budget: int | None,
+    tools_executed: list[ToolExecutionRecord],
+    is_orchestrator: bool = False,
+) -> tuple[str, int, int]:
+    """Run one final tool-free LLM turn to synthesize all gathered data instead of truncating."""
+    role_desc = "coordinación" if is_orchestrator else "investigación y ejecución"
+    synth_messages = [
+        *messages,
+        llm_client.make_user_message(
+            f"[SISTEMA] Has alcanzado el presupuesto máximo de pasos de herramientas ({role_desc}) para este turno. "
+            "NO llames a ninguna herramienta más. Sintetiza ahora en una respuesta clara, útil y en español "
+            "todo lo que ya hayas recopilado o ejecutado. Si alguna sub-parte quedó pendiente por falta de pasos, "
+            "indícalo brevemente al final para que el usuario decida si continuar."
+        ),
+    ]
+    try:
+        final_turn = llm_client.generate(
+            model=model,
+            system_instruction=system_instruction,
+            messages=synth_messages,
+            tools=None,
+            max_output_tokens=max_output_tokens,
+            thinking_budget=thinking_budget,
+        )
+        reply = (final_turn.text or "").strip()
+        if reply:
+            return reply, final_turn.input_tokens, final_turn.output_tokens
+    except Exception as exc:
+        logger.warning("Fallo en síntesis final tras límite de pasos (%s): %s", model, exc)
+        if tools_executed:
+            return format_graceful_tool_recovery(tools_executed, exc), 0, 0
+
+    if tools_executed:
+        return (
+            format_graceful_tool_recovery(
+                tools_executed,
+                RuntimeError("Límite de pasos alcanzado; aquí está el resumen de herramientas ejecutadas."),
+            ),
+            0,
+            0,
+        )
+    return (
+        "Alcancé el máximo de pasos permitidos para esta consulta sin obtener una respuesta final del modelo.",
+        0,
+        0,
+    )
+
+
 class SpecialistAgent:
     """Executes a bounded tool-calling loop for a single specialized agent."""
 
@@ -124,6 +191,7 @@ class SpecialistAgent:
         if active_model.strip().lower() in {"auto", "auto-free", "auto-cheap", "gratis", "barato", "free"} and callable(chooser):
             active_model = chooser(active_model)
         configured_thinking = resolve_agent_thinking_level(self.db, self.name)
+        max_steps = resolve_max_tool_iterations(self.db, self.settings)
         if not self.settings.use_mock_llm and (is_agy_cli_model(active_model) or is_antigravity_model(active_model)):
             effective_key = (
                 (self.settings.engineer_api_key or self.settings.gemini_api_key)
@@ -150,7 +218,7 @@ class SpecialistAgent:
                         session_id=session_id,
                         turn_id=turn_id,
                         db=self.db,
-                        max_iterations=self.settings.max_tool_iterations,
+                        max_iterations=max_steps,
                         effort=thinking_level_to_effort(
                             configured_thinking,
                             active_model,
@@ -220,7 +288,8 @@ class SpecialistAgent:
             active_model,
             default_budget=self.settings.thinking_budget,
         )
-        for step in range(self.settings.max_tool_iterations):
+        call_counts: dict[str, int] = {}
+        for step in range(max_steps):
             try:
                 turn_res = self.llm_client.generate(
                     model=active_model,
@@ -259,7 +328,7 @@ class SpecialistAgent:
                             session_id=session_id,
                             turn_id=turn_id,
                             db=self.db,
-                            max_iterations=self.settings.max_tool_iterations,
+                            max_iterations=max_steps,
                             effort="low",
                             on_event=on_event,
                         )
@@ -300,14 +369,27 @@ class SpecialistAgent:
                     payload = {"status": "error", "message": f"Herramienta desconocida: {call.name}"}
                     status = "error"
                 else:
-                    try:
-                        raw_result = tool.func(**call.args)
-                        payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
-                        status = str(payload.get("status", "ok"))
-                    except Exception as exc:
-                        logger.exception("Error ejecutando herramienta %s en %s", call.name, self.name)
-                        payload = {"status": "error", "message": str(exc)}
-                        status = "error"
+                    call_sig = f"{call.name}:{json.dumps(call.args, sort_keys=True, ensure_ascii=False, default=str)}"
+                    call_counts[call_sig] = call_counts.get(call_sig, 0) + 1
+                    if call_counts[call_sig] >= 3:
+                        logger.warning("Bucle repetitivo detectado en %s: %s", self.name, call.name)
+                        payload = {
+                            "status": "loop_prevented",
+                            "message": (
+                                f"Ya llamaste a `{call.name}` con exactamente los mismos parámetros {call_counts[call_sig] - 1} veces. "
+                                "Usa la información que ya obtuviste en turnos anteriores y responde directamente."
+                            ),
+                        }
+                        status = "loop_prevented"
+                    else:
+                        try:
+                            raw_result = tool.func(**call.args)
+                            payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
+                            status = str(payload.get("status", "ok"))
+                        except Exception as exc:
+                            logger.exception("Error ejecutando herramienta %s en %s", call.name, self.name)
+                            payload = {"status": "error", "message": str(exc)}
+                            status = "error"
 
                 if on_event is not None:
                     on_event({"type": "tool_result", "agent": self.name, "tool": call.name, "status": status})
@@ -346,10 +428,18 @@ class SpecialistAgent:
 
             messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
         else:
-            final_text = (
-                "Alcancé el límite máximo de pasos para esta consulta. "
-                "Aquí tienes lo que pude recopilar hasta ahora."
+            final_text, syn_in, syn_out = synthesize_after_max_steps(
+                llm_client=self.llm_client,
+                model=active_model,
+                system_instruction=system_prompt,
+                messages=messages,
+                max_output_tokens=token_limit,
+                thinking_budget=effective_budget,
+                tools_executed=tools_executed,
+                is_orchestrator=False,
             )
+            total_in += syn_in
+            total_out += syn_out
 
         self.db.log_agent_run(
             session_id=session_id,

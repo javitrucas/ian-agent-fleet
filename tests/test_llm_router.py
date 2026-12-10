@@ -19,7 +19,7 @@ from src.factory import build_app_container
 from src.interfaces.web_api import create_web_app
 
 
-def _make_settings(tmp_path: Path) -> Settings:
+def _make_settings(tmp_path: Path, *, max_tool_iterations: int = 24) -> Settings:
     return Settings(
         telegram_bot_token="test-token",
         telegram_allowed_user_id=123456,
@@ -29,7 +29,7 @@ def _make_settings(tmp_path: Path) -> Settings:
         specialist_model="auto",
         max_output_tokens=512,
         max_history_messages=8,
-        max_tool_iterations=4,
+        max_tool_iterations=max_tool_iterations,
         thinking_budget=0,
         use_mock_google=True,
         use_mock_llm=True,
@@ -244,5 +244,134 @@ def test_quota_endpoint_and_masked_provider_keys(tmp_path: Path) -> None:
         assert s_json["groq_key_hint"] == "gsk_…abcd"
         assert "gsk_super_secret_abcd" not in json.dumps(s_json)
         assert s_json["agent_models"]["orchestrator"] == "auto"
+
+        r_steps = client.patch("/api/settings", json={"max_tool_iterations": 36})
+        assert r_steps.status_code == 200
+        assert r_steps.json()["max_tool_iterations"] == 36
     finally:
         container.db.close()
+
+
+def test_specialist_runs_more_than_six_steps_and_synthesizes_when_budget_hit(tmp_path: Path) -> None:
+    db = Database(tmp_path / "demo.db")
+    try:
+        settings = _make_settings(tmp_path)
+        assert settings.max_tool_iterations == 24
+
+        class _MultiStepLLM:
+            def __init__(self, steps_before_answer: int) -> None:
+                self.steps_before_answer = steps_before_answer
+                self.calls = 0
+                self.saw_tools_none_on_final = False
+
+            def make_user_message(self, text: str) -> dict[str, Any]:
+                return {"role": "user", "text": text}
+
+            def make_model_message(self, text: str, raw_content: Any = None) -> dict[str, Any]:
+                return {"role": "model", "text": text}
+
+            def make_tool_results_message(self, calls: list[ToolCallRequest], results: list[dict[str, Any]]) -> dict[str, Any]:
+                return {"role": "tool", "results": results}
+
+            def generate(self, **kwargs: Any) -> LLMTurnResult:
+                self.calls += 1
+                if kwargs.get("tools") is None:
+                    self.saw_tools_none_on_final = True
+                    return LLMTurnResult(text="Síntesis final con todos los datos recopilados.", input_tokens=20, output_tokens=10)
+                if self.calls <= self.steps_before_answer:
+                    return LLMTurnResult(
+                        text="",
+                        function_calls=[ToolCallRequest(id=f"c{self.calls}", name="step_tool", args={"idx": self.calls})],
+                    )
+                return LLMTurnResult(text=f"Completado en {self.calls - 1} pasos.", input_tokens=10, output_tokens=5)
+
+        llm8 = _MultiStepLLM(steps_before_answer=8)
+        agent = SpecialistAgent(
+            name="engineer",
+            description="Engineer",
+            system_prompt_builder=lambda: "sys",
+            model_name="gemini-flash-lite-latest",
+            tools=[
+                ToolSpec(
+                    name="step_tool",
+                    description="step",
+                    parameters={"type": "object", "properties": {"idx": {"type": "integer"}}},
+                    func=lambda idx=0: {"status": "ok", "idx": idx},
+                )
+            ],
+            llm_client=llm8,
+            db=db,
+            settings=settings,
+        )
+        res8 = agent.run(session_id="s1", turn_id="t_eight", task="Analiza 8 ficheros")
+        assert res8.reply == "Completado en 8 pasos."
+        assert len(res8.tools_executed) == 8
+
+        # Now cap at 4 steps while model tries 10 -> must synthesize cleanly with tools=None instead of canned cutoff
+        db.set_runtime_settings({"max_tool_iterations": 4})
+        llm_capped = _MultiStepLLM(steps_before_answer=10)
+        agent.llm_client = llm_capped
+        res_cap = agent.run(session_id="s1", turn_id="t_cap", task="Tarea muy larga")
+        assert llm_capped.saw_tools_none_on_final is True
+        assert "Síntesis final" in res_cap.reply
+        assert "Alcancé el límite máximo" not in res_cap.reply
+    finally:
+        db.close()
+
+
+def test_specialist_prevents_identical_tool_loop(tmp_path: Path) -> None:
+    db = Database(tmp_path / "demo.db")
+    try:
+        settings = _make_settings(tmp_path)
+        db.set_runtime_settings({"max_tool_iterations": 8})
+        exec_count = {"n": 0}
+
+        def _read_same(path: str = "x") -> dict[str, Any]:
+            exec_count["n"] += 1
+            return {"status": "ok", "path": path}
+
+        class _RepeatSameCallLLM:
+            def __init__(self) -> None:
+                self.turns = 0
+
+            def make_user_message(self, text: str) -> dict[str, Any]:
+                return {"role": "user", "text": text}
+
+            def make_model_message(self, text: str, raw_content: Any = None) -> dict[str, Any]:
+                return {"role": "model", "text": text}
+
+            def make_tool_results_message(self, calls: list[ToolCallRequest], results: list[dict[str, Any]]) -> dict[str, Any]:
+                return {"role": "tool", "results": results}
+
+            def generate(self, **kwargs: Any) -> LLMTurnResult:
+                self.turns += 1
+                if self.turns <= 3:
+                    return LLMTurnResult(
+                        text="",
+                        function_calls=[ToolCallRequest(id=f"r{self.turns}", name="read_same", args={"path": "a.md"})],
+                    )
+                return LLMTurnResult(text="Ya entendí, cierro sin repetir.")
+
+        agent = SpecialistAgent(
+            name="librarian",
+            description="Lib",
+            system_prompt_builder=lambda: "sys",
+            model_name="gemini-flash-lite-latest",
+            tools=[
+                ToolSpec(
+                    name="read_same",
+                    description="read",
+                    parameters={"type": "object", "properties": {"path": {"type": "string"}}},
+                    func=_read_same,
+                )
+            ],
+            llm_client=_RepeatSameCallLLM(),
+            db=db,
+            settings=settings,
+        )
+        res = agent.run(session_id="s1", turn_id="t_loop", task="Lee a.md")
+        assert res.reply == "Ya entendí, cierro sin repetir."
+        assert exec_count["n"] == 2
+        assert res.tools_executed[2].status == "loop_prevented"
+    finally:
+        db.close()

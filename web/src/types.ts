@@ -301,6 +301,7 @@ export interface RuntimeSettingsResponse {
   writing_tone?: WritingTone;
   tts_max_chars: number;
   max_history_messages: number;
+  max_tool_iterations?: number;
   orchestrator_model: string;
   specialist_model: string;
   agent_models: Record<string, string>;

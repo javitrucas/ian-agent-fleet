@@ -67,6 +67,7 @@ class RuntimeSettingsPatch(BaseModel):
     writing_tone: str | None = None
     tts_max_chars: int | None = None
     max_history_messages: int | None = None
+    max_tool_iterations: int | None = None
     orchestrator_model: str | None = None
     specialist_model: str | None = None
     agent_models: dict[str, str] | None = None
@@ -170,6 +171,7 @@ def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool 
         "writing_tone": writing_tone,
         "tts_max_chars": getattr(container.tts_provider, "max_chars", container.settings.tts_max_chars),
         "max_history_messages": container.orchestrator.max_history_messages,
+        "max_tool_iterations": container.orchestrator.max_tool_iterations,
         "orchestrator_model": container.orchestrator.orchestrator_model,
         "specialist_model": str(saved.get("specialist_model") or container.settings.specialist_model),
         "agent_models": agent_models,
@@ -840,6 +842,11 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             val = max(2, min(50, int(patch.max_history_messages)))
             updates["max_history_messages"] = val
             container.orchestrator.max_history_messages = val
+
+        if patch.max_tool_iterations is not None:
+            val_steps = max(4, min(60, int(patch.max_tool_iterations)))
+            updates["max_tool_iterations"] = val_steps
+            container.orchestrator.max_tool_iterations = val_steps
 
         if patch.orchestrator_model is not None and patch.orchestrator_model.strip():
             m = resolve_model_alias(patch.orchestrator_model.strip())

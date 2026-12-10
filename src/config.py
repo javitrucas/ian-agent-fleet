@@ -117,7 +117,7 @@ class Settings:
             specialist_model=os.getenv("SPECIALIST_MODEL", default_model).strip() or default_model,
             max_output_tokens=_as_int(os.getenv("MAX_OUTPUT_TOKENS"), 1024),
             max_history_messages=_as_int(os.getenv("MAX_HISTORY_MESSAGES"), 12),
-            max_tool_iterations=_as_int(os.getenv("MAX_TOOL_ITERATIONS"), 6),
+            max_tool_iterations=_as_int(os.getenv("MAX_TOOL_ITERATIONS"), 24),
             thinking_budget=_as_int(os.getenv("THINKING_BUDGET"), 0),
             use_mock_google=_as_bool(os.getenv("USE_MOCK_GOOGLE"), True),
             use_mock_llm=_as_bool(os.getenv("USE_MOCK_LLM"), False),

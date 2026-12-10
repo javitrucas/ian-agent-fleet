@@ -91,6 +91,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [voicePolicy, setVoicePolicy] = useState<VoiceReplyPolicy>("match_input");
   const [writingTone, setWritingTone] = useState<WritingTone>("cercano");
   const [maxHistory, setMaxHistory] = useState(12);
+  const [maxToolIterations, setMaxToolIterations] = useState(24);
   const [ttsMaxChars, setTtsMaxChars] = useState(600);
   const [agentModels, setAgentModels] = useState<Record<string, string>>({});
   const [agentThinkingLevels, setAgentThinkingLevels] = useState<Record<string, string>>({});
@@ -111,6 +112,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     setVoicePolicy(s.voice_reply_policy);
     setWritingTone((s.writing_tone as WritingTone) || "cercano");
     setMaxHistory(s.max_history_messages);
+    setMaxToolIterations(s.max_tool_iterations ?? 24);
     setTtsMaxChars(s.tts_max_chars);
     setAgentModels(s.agent_models || {});
     setAgentThinkingLevels(s.agent_thinking_levels || {});
@@ -141,6 +143,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       voicePolicy !== settings.voice_reply_policy ||
       writingTone !== ((settings.writing_tone as WritingTone) || "cercano") ||
       maxHistory !== settings.max_history_messages ||
+      maxToolIterations !== (settings.max_tool_iterations ?? 24) ||
       ttsMaxChars !== settings.tts_max_chars ||
       engineerSdkModel !== (settings.engineer_sdk_model || "gemini-4-hydrogen") ||
       engineerSdkEffort !== (settings.engineer_sdk_effort || "auto") ||
@@ -313,6 +316,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         voice_reply_policy: voicePolicy,
         writing_tone: writingTone,
         max_history_messages: maxHistory,
+        max_tool_iterations: maxToolIterations,
         tts_max_chars: ttsMaxChars,
         agent_models: agentModels,
         agent_thinking_levels: agentThinkingLevels,
@@ -566,6 +570,28 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <span>Ligero y rápido (4)</span>
                 <span>Recomendado (12)</span>
                 <span>Contexto extenso (40)</span>
+              </div>
+
+              <div className="pt-3 space-y-1.5">
+                <div className="flex justify-between text-xs text-slate-300">
+                  <label htmlFor="settings-max-tool-iterations">Pasos máximos de herramienta por consulta</label>
+                  <span className="font-mono-tabular text-amber-300">{maxToolIterations} pasos</span>
+                </div>
+                <input
+                  id="settings-max-tool-iterations"
+                  type="range"
+                  min={6}
+                  max={60}
+                  step={2}
+                  value={maxToolIterations}
+                  onChange={(e) => setMaxToolIterations(Number(e.target.value))}
+                  className="w-full accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 rounded"
+                />
+                <div className="flex justify-between text-[10px] text-slate-500">
+                  <span>Corto (6)</span>
+                  <span>Recomendado (24)</span>
+                  <span>Profundo sin cortes (60)</span>
+                </div>
               </div>
             </section>
           </>

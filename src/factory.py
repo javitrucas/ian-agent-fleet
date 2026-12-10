@@ -194,6 +194,8 @@ def build_app_container(settings: Settings) -> AppContainer:
         orchestrator.orchestrator_model = resolve_model_alias(saved["orchestrator_model"].strip())
     if isinstance(saved.get("max_history_messages"), int) and saved["max_history_messages"] >= 2:
         orchestrator.max_history_messages = int(saved["max_history_messages"])
+    if isinstance(saved.get("max_tool_iterations"), int) and saved["max_tool_iterations"] >= 4:
+        orchestrator.max_tool_iterations = max(4, min(60, int(saved["max_tool_iterations"])))
     if isinstance(saved.get("agent_models"), dict):
         for agent_key, model_val in saved["agent_models"].items():
             if isinstance(model_val, str) and model_val.strip():

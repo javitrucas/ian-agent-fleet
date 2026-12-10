@@ -16,6 +16,8 @@ from src.agents.base import (
     apply_runtime_personality,
     current_datetime_context,
     format_graceful_tool_recovery,
+    resolve_max_tool_iterations,
+    synthesize_after_max_steps,
 )
 from src.agents.memory_agent import should_observe_turn
 from src.agents.subagents import current_subagent_hooks_var, run_temporary_subagent
@@ -98,6 +100,7 @@ class OrchestratorService:
         self.live_tracker = live_tracker or LiveAgentTracker()
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
+        self.max_tool_iterations: int = settings.max_tool_iterations
 
     @property
     def specialists(self) -> dict[str, SpecialistAgent]:
@@ -919,7 +922,7 @@ class OrchestratorService:
                             session_id=session_id,
                             turn_id=turn_id,
                             db=self.db,
-                            max_iterations=self.settings.max_tool_iterations,
+                            max_iterations=max(4, min(60, int(self.max_tool_iterations or resolve_max_tool_iterations(self.db, self.settings)))),
                             effort=thinking_level_to_effort(orch_thinking, active_orch_model, default="low"),
                             on_event=on_event,
                         )
@@ -976,7 +979,11 @@ class OrchestratorService:
                     active_orch_model,
                     default_budget=self.settings.thinking_budget,
                 )
-                for _ in range(self.settings.max_tool_iterations):
+                orch_max_steps = max(
+                    4,
+                    min(60, int(self.max_tool_iterations or resolve_max_tool_iterations(self.db, self.settings))),
+                )
+                for _ in range(orch_max_steps):
                     try:
                         turn_res = self.llm_client.generate(
                             model=active_orch_model,
@@ -1023,7 +1030,7 @@ class OrchestratorService:
                                     session_id=session_id,
                                     turn_id=turn_id,
                                     db=self.db,
-                                    max_iterations=self.settings.max_tool_iterations,
+                                    max_iterations=orch_max_steps,
                                     effort="low",
                                     on_event=on_event,
                                 )
@@ -1105,7 +1112,18 @@ class OrchestratorService:
 
                     messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
                 else:
-                    final_reply = "Se alcanzó el máximo de pasos de coordinación para esta solicitud."
+                    final_reply, syn_in, syn_out = synthesize_after_max_steps(
+                        llm_client=self.llm_client,
+                        model=active_orch_model,
+                        system_instruction=cached_orch_prompt,
+                        messages=messages,
+                        max_output_tokens=self.settings.max_output_tokens,
+                        thinking_budget=orch_budget,
+                        tools_executed=collected_tools,
+                        is_orchestrator=True,
+                    )
+                    orch_in += syn_in
+                    orch_out += syn_out
         finally:
             self.live_tracker.finish_job(orch_job_id, status="done" if final_reply else "error", reply=final_reply)
             current_subagent_hooks_var.reset(sub_hooks_ctx)
