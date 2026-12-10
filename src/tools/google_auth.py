@@ -15,7 +15,17 @@ def _load_or_refresh_oauth_token(token_path: Path, scopes: Sequence[str]) -> Cre
     """Load an existing OAuth2 user token from `token_path` and refresh it when expired."""
     creds: Credentials | None = None
     if token_path.exists():
-        creds = Credentials.from_authorized_user_file(str(token_path), scopes=list(scopes))
+        eff_scopes = list(scopes)
+        try:
+            raw_tok = json.loads(token_path.read_text(encoding="utf-8"))
+            granted = raw_tok.get("scopes") if isinstance(raw_tok, dict) else None
+            if isinstance(granted, list) and granted:
+                inter = [s for s in eff_scopes if s in granted]
+                if inter:
+                    eff_scopes = inter
+        except Exception:
+            pass
+        creds = Credentials.from_authorized_user_file(str(token_path), scopes=eff_scopes)
 
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())

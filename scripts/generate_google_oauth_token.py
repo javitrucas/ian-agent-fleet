@@ -10,15 +10,17 @@ Then upload the generated token to the VPS:
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+
+# Allow Google OAuth to complete cleanly if optional scopes are unchecked or reordered.
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 DEFAULT_SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/calendar",
-    "https://www.googleapis.com/auth/spreadsheets.readonly",
 ]
 
 
@@ -56,7 +58,11 @@ def main() -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(creds.to_json(), encoding="utf-8")
 
+    granted = list(getattr(creds, "scopes", None) or [])
     print(f"\n[OK] Token OAuth guardado en: {out_path.resolve()}")
+    print(f"Scopes autorizados: {granted}")
+    if "https://www.googleapis.com/auth/gmail.send" not in granted:
+        print("[AVISO] No marcaste 'gmail.send'; Claudia podrá leer/buscar correos pero no enviarlos.")
     print("Súbelo a tu VPS con:")
     print(f"  scp {out_path.as_posix()} root@5.222.107.148:/opt/ian-agent-fleet/data/google_token.json")
 
