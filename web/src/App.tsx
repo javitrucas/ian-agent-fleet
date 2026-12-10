@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Loader2,
   MessageSquare,
+  Paperclip,
   Pencil,
   Phone,
   PhoneOff,
@@ -22,6 +23,7 @@ import {
   Volume2,
   VolumeX,
   Wallet,
+  X,
 } from "lucide-react";
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
@@ -355,6 +357,8 @@ export function App() {
 
   const liveCallRef = useRef<LiveCallController | null>(null);
   const callBusySendingRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingMediaFile, setPendingMediaFile] = useState<File | null>(null);
 
   // Presence states for animated dropdown and backdrop
   const menuPresence = usePresence(menuOpen, 160);
@@ -894,9 +898,83 @@ export function App() {
     refreshOpenDrawer,
   });
 
+  const sendUploadedMedia = useCallback(
+    async (file: File, caption: string) => {
+      if (avatarStateRef.current === "thinking" || avatarStateRef.current === "working") return;
+      setErrorMsg(null);
+      setActiveToolLabel(`Procesando adjunto: ${file.name}…`);
+      setAvatarState("thinking");
+      setActiveAgents(["orchestrator"]);
+
+      try {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        form.append("caption", caption);
+        form.append("session_id", activeSessionRef.current);
+
+        const res = await fetch("/api/chat/upload", { method: "POST", body: form });
+        if (!res.ok) {
+          const errPayload = await res.json().catch(() => ({}));
+          throw new Error(String(errPayload.detail || "Error subiendo adjunto multimedia."));
+        }
+        const data = await res.json();
+        setActiveToolLabel(null);
+        setPendingConfs(data.pending_confirmations || []);
+
+        const artifacts: VisualArtifactItem[] = Array.isArray(data.visual_artifacts) ? data.visual_artifacts : [];
+        const usedAgents: string[] = Array.isArray(data.agents_used) ? data.agents_used : [];
+        const primaryAgent = data.primary_agent || "orchestrator";
+        const userSummary = caption.trim()
+          ? `📎 ${file.name}\n${caption.trim()}`
+          : `📎 Adjunto enviado: ${file.name}`;
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `tmp-mu-${Date.now()}`,
+            role: "user" as const,
+            content: userSummary,
+            created_at: new Date().toISOString(),
+            in_active_context: true,
+          },
+          {
+            id: `tmp-ma-${Date.now() + 1}`,
+            role: "assistant" as const,
+            content: data.reply,
+            created_at: new Date().toISOString(),
+            in_active_context: true,
+            agent_id: primaryAgent,
+            agents_used: usedAgents,
+            visual_artifacts: artifacts,
+            audio_b64: data.audio_b64,
+            audio_mime: data.audio_mime,
+          },
+        ]);
+
+        playReplyVoice(data.reply, data.audio_b64, data.audio_mime, usedAgents);
+        fetchConversations();
+        refreshOpenDrawer();
+      } catch (err) {
+        setActiveToolLabel(null);
+        setActiveAgents([]);
+        setErrorMsg(err instanceof Error ? err.message : "Error subiendo adjunto");
+        setAvatarState("error");
+      }
+    },
+    [fetchConversations, playReplyVoice, refreshOpenDrawer],
+  );
+
   const sendTextMessage = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
-    if (!text || avatarState === "thinking" || avatarState === "working") return;
+    if (avatarState === "thinking" || avatarState === "working") return;
+    if (pendingMediaFile && !overrideText) {
+      const file = pendingMediaFile;
+      setPendingMediaFile(null);
+      setInputText("");
+      await sendUploadedMedia(file, text);
+      return;
+    }
+    if (!text) return;
     if (!overrideText) setInputText("");
     await sendStreamingMessage(text);
   };
@@ -1618,6 +1696,22 @@ export function App() {
               </div>
             )}
 
+            {pendingMediaFile && (
+              <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-100">
+                <span className="truncate">
+                  📎 {pendingMediaFile.name} ({Math.max(1, Math.round(pendingMediaFile.size / 1024))} KB)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingMediaFile(null)}
+                  aria-label="Quitar archivo adjunto"
+                  className="p-0.5 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1625,6 +1719,28 @@ export function App() {
               }}
               className="glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-cyan-400/45"
             >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,audio/*"
+                className="hidden"
+                onChange={(e) => {
+                  const chosen = e.target.files?.[0] || null;
+                  if (chosen) setPendingMediaFile(chosen);
+                  e.target.value = "";
+                }}
+              />
+              {!callActive && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="Adjuntar imagen o audio"
+                  title="Adjuntar foto (ticket, pizarra, comida) o audio para Ian y Obsidian"
+                  className="pressable p-2 rounded-full text-slate-300 hover:text-amber-300 hover:bg-white/5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                >
+                  <Paperclip className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={startLiveCall}
@@ -1735,7 +1851,7 @@ export function App() {
               {!callActive && (
                 <button
                   type="submit"
-                  disabled={!inputText.trim() || avatarState === "thinking" || avatarState === "working"}
+                  disabled={(!inputText.trim() && !pendingMediaFile) || avatarState === "thinking" || avatarState === "working"}
                   aria-label="Enviar mensaje"
                   className="pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   title="Enviar mensaje"

@@ -23,6 +23,7 @@ from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_mock import MockLLMClient
 from src.core.llm_router import ResilientLLMRouter
+from src.core.media_staging import MediaStagingService
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
@@ -64,6 +65,7 @@ class AppContainer:
     garmin_service: GarminService | None = None
     autonomy_engine: FleetAutonomyEngine | None = None
     context_snapshot: ContextSnapshotService | None = None
+    media_staging: MediaStagingService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -93,6 +95,7 @@ def build_app_container(settings: Settings) -> AppContainer:
     db = Database(settings.db_path)
 
     llm_client = build_llm_client(settings, db=db)
+    media_staging = MediaStagingService(settings.db_path.parent / "media_staging")
 
     vault_service = ObsidianVaultService(
         vault_path=settings.vault_path,
@@ -100,6 +103,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         git_user_email=settings.git_user_email,
         db=db,
         embed_fn=getattr(llm_client, "embed_text", None),
+        media_staging=media_staging,
     )
     vault_service.initialize_vault()
     memory_store = PreferenceMemoryStore(
@@ -263,6 +267,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         trainer_agent=trainer_agent,
         web_search_service=web_search_service,
         context_snapshot=context_snapshot,
+        media_staging=media_staging,
     )
 
     tts_provider = build_tts_provider(settings)
@@ -321,4 +326,5 @@ def build_app_container(settings: Settings) -> AppContainer:
         garmin_service=garmin_service,
         autonomy_engine=autonomy_engine,
         context_snapshot=context_snapshot,
+        media_staging=media_staging,
     )

@@ -7,6 +7,7 @@ import base64
 import hmac
 import json
 import logging
+import mimetypes
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -552,6 +553,74 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "audio_mime": audio_mime,
         }
 
+    @app.post("/api/chat/upload")
+    async def chat_upload(
+        file: UploadFile = File(...),
+        caption: str = Form(""),
+        session_id: str = Form(_DEFAULT_WEB_SESSION),
+        speak: bool | None = Form(None),
+    ) -> dict[str, Any]:
+        raw_bytes = await file.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Archivo adjunto vacío.")
+        if len(raw_bytes) > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Archivo demasiado grande (máximo 20 MB).")
+
+        original_name = (file.filename or "adjunto").strip()
+        mime_type = (file.content_type or mimetypes.guess_type(original_name)[0] or "application/octet-stream").split(";")[0].strip()
+        ext = Path(original_name).suffix.lower()
+        is_audio = mime_type.startswith("audio/") or ext in {".ogg", ".mp3", ".m4a", ".wav", ".webm"}
+        is_image = mime_type.startswith("image/") or ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+        if not is_audio and not is_image:
+            raise HTTPException(status_code=400, detail="Solo se admiten imágenes o archivos de audio.")
+        kind = "audio" if is_audio else "image"
+
+        staged, result = await asyncio.to_thread(
+            container.orchestrator.handle_user_media,
+            session_id=session_id,
+            raw_bytes=raw_bytes,
+            mime_type=mime_type,
+            original_name=original_name,
+            kind=kind,
+            caption=caption,
+        )
+        voice_policy = await asyncio.to_thread(_get_voice_reply_policy, container)
+        reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
+        speak_now = _should_speak(voice_policy, kind == "audio", speak)
+
+        audio_b64 = None
+        audio_mime = None
+        if speak_now and result.reply:
+            try:
+                tts_res = await container.tts_provider.synthesize_async(result.reply, agent_name=reply_agent)
+                if tts_res.audio_bytes:
+                    audio_b64 = base64.b64encode(tts_res.audio_bytes).decode("ascii")
+                    audio_mime = tts_res.mime_type
+            except Exception:
+                logger.exception("Error sintetizando TTS para /api/chat/upload")
+
+        return {
+            "status": "ok",
+            "media_id": staged.media_id if staged is not None else None,
+            "kind": kind,
+            "original_name": original_name,
+            "analysis": staged.ai_summary_or_transcript if staged is not None else "",
+            "reply": result.reply,
+            "agents_used": result.agents_used,
+            "primary_agent": reply_agent,
+            "pending_confirmations": [
+                {
+                    "confirmation_id": c.confirmation_id,
+                    "action_type": c.action_type,
+                    "summary_text": c.summary_text,
+                }
+                for c in result.pending_confirmations
+            ],
+            "visual_artifacts": _serialize_artifacts(result.visual_artifacts),
+            "audio_b64": audio_b64,
+            "audio_mime": audio_mime,
+        }
+
     @app.get("/api/chat/history")
     async def get_chat_history(
         session_id: str = Query(_DEFAULT_WEB_SESSION),
@@ -684,6 +753,17 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         if note.get("status") == "not_found":
             raise HTTPException(status_code=404, detail="Nota no encontrada.")
         return note
+
+    @app.get("/api/notes/asset/{asset_path:path}")
+    async def get_note_asset(asset_path: str) -> FileResponse:
+        try:
+            resolved = await asyncio.to_thread(container.vault_service.resolve_asset_file, asset_path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if resolved is None:
+            raise HTTPException(status_code=404, detail="Recurso no encontrado.")
+        guessed_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
+        return FileResponse(path=resolved, media_type=guessed_type)
 
     @app.get("/api/finances")
     async def get_finances(month: str = Query("")) -> dict[str, Any]:

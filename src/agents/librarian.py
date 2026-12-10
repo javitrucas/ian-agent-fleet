@@ -73,8 +73,11 @@ def build_librarian_agent(
             "reclasifica con `organize_or_move_note` y añade tags/enlaces útiles.\n"
             "5. **Listado rápido y respaldo Git:** Para resúmenes rápidos llama una vez a `list_notes(folder='')` o `vault_overview()`. "
             "Al crear notas no repitas `# Título` al inicio de `content`. Toda edición hace backup Git automático.\n"
+            "6. **SKILL · ADJUNTOS MULTIMODALES (`attach_media_to_note`):** Cuando el usuario haya enviado una foto o audio "
+            "en el chat reciente (verás su `media_id` como `med_...` en el contexto) y pida guardarlo o incorporarlo a una nota, "
+            "usa `attach_media_to_note(note_path, media_id, caption, section, include_analysis=True)`.\n"
             f"{reminders_block}{web_block}"
-            "6. Responde como un humano claro y directo en español: indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
+            "7. Responde como un humano claro y directo en español: indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
             f"{prefs_block}"
         )
 

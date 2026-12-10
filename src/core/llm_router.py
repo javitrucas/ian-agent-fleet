@@ -793,6 +793,26 @@ class ResilientLLMRouter:
             model=chosen,
         )
 
+    def analyze_image(
+        self,
+        *,
+        image_bytes: bytes,
+        mime_type: str = "image/jpeg",
+        prompt: str = "",
+        model: str = "gemini-flash-lite-latest",
+    ) -> str:
+        if self.gemini_client is None:
+            raise RuntimeError("Se necesita GEMINI_API_KEY para analizar imágenes con Gemini Vision.")
+        chosen = self.choose_best_model("auto") if self._provider_for_model(model) != "google" else model
+        if self._provider_for_model(chosen) != "google":
+            chosen = "gemini-flash-lite-latest"
+        return self.gemini_client.analyze_image(
+            image_bytes=image_bytes,
+            mime_type=mime_type,
+            prompt=prompt,
+            model=chosen,
+        )
+
     def embed_text(self, text: str) -> list[float]:
         if self.gemini_client is not None:
             return self.gemini_client.embed_text(text)

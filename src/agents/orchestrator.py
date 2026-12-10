@@ -43,6 +43,7 @@ from src.core.background_jobs import LiveAgentTracker
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.fast_router import FastPathRouter
+from src.core.media_staging import MediaStagingService, StagedMediaItem
 from src.core.interfaces import (
     AgentExecutionResult,
     LLMClient,
@@ -91,6 +92,7 @@ class OrchestratorService:
         live_tracker: LiveAgentTracker | None = None,
         context_snapshot: ContextSnapshotService | None = None,
         fast_router: FastPathRouter | None = None,
+        media_staging: MediaStagingService | None = None,
     ) -> None:
         self.llm_client = llm_client
         self.db = db
@@ -108,6 +110,7 @@ class OrchestratorService:
         self.web_search_service = web_search_service
         self.live_tracker = live_tracker or LiveAgentTracker()
         self.context_snapshot = context_snapshot
+        self.media_staging = media_staging
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
         self.max_tool_iterations: int = settings.max_tool_iterations
@@ -1077,6 +1080,10 @@ class OrchestratorService:
             cached_orch_prompt = self._build_orchestrator_prompt(query_text=cleaned_text)
             orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
             snap_block = self.context_snapshot.get_prompt_block(auto_refresh=False) if self.context_snapshot else ""
+            media_ctx = self.media_staging.format_prompt_context(session_id) if self.media_staging else ""
+            if media_ctx:
+                snap_block = f"{snap_block}\n\n{media_ctx}".strip()
+                cached_orch_prompt = f"{cached_orch_prompt}\n\n{media_ctx}"
 
             is_external_orch = not self.settings.use_mock_llm and (
                 is_agy_cli_model(active_orch_model) or is_antigravity_model(active_orch_model)
@@ -1623,9 +1630,95 @@ class OrchestratorService:
                 reply="No he detectado voz inteligible en ese audio. ¿Puedes repetirlo?"
             )
 
+        if self.media_staging is not None:
+            try:
+                self.media_staging.stage_media(
+                    session_id=session_id,
+                    raw_bytes=audio_bytes,
+                    kind="audio",
+                    mime_type=mime_type,
+                    original_name="nota_de_voz.ogg",
+                    ai_summary_or_transcript=transcript,
+                )
+            except Exception:
+                logger.debug("No se pudo registrar audio en media_staging", exc_info=True)
+
         combined = f"{transcript}\n({caption.strip()})" if caption.strip() else transcript
         result = self.handle_user_message(session_id, combined, on_event=on_event)
         return transcript, result
+
+    def handle_user_media(
+        self,
+        *,
+        session_id: str,
+        raw_bytes: bytes,
+        mime_type: str,
+        original_name: str = "",
+        kind: str = "image",
+        caption: str = "",
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> tuple[StagedMediaItem | None, AgentExecutionResult]:
+        """Stage uploaded image or audio, analyze/transcribe via Gemini, and run Orchestrator turn."""
+        norm_kind = "audio" if kind == "audio" else "image"
+        if on_event is not None:
+            on_event({"type": "status", "phase": "thinking", "agent": "orchestrator", "detail": "Analizando adjunto multimedia..."})
+
+        analysis = ""
+        if norm_kind == "audio":
+            analysis = self.llm_client.transcribe_audio(
+                audio_bytes=raw_bytes,
+                mime_type=mime_type,
+                model=self.orchestrator_model,
+            ).strip()
+            if analysis == "[SIN_VOZ]":
+                analysis = ""
+        else:
+            analyze_fn = getattr(self.llm_client, "analyze_image", None)
+            if callable(analyze_fn):
+                analysis = str(
+                    analyze_fn(
+                        image_bytes=raw_bytes,
+                        mime_type=mime_type,
+                        prompt=caption,
+                        model=self.orchestrator_model,
+                    )
+                ).strip()
+
+        staged: StagedMediaItem | None = None
+        if self.media_staging is not None:
+            staged = self.media_staging.stage_media(
+                session_id=session_id,
+                raw_bytes=raw_bytes,
+                kind=norm_kind,
+                mime_type=mime_type,
+                original_name=original_name or f"{norm_kind}_adjunto",
+                ai_summary_or_transcript=analysis,
+            )
+
+        clean_caption = (caption or "").strip()
+        media_ref = f"media_id={staged.media_id}" if staged is not None else "sin media_id"
+        if norm_kind == "image":
+            prompt = (
+                f"{clean_caption}\n\n[Adjunto imagen ({media_ref}, archivo='{original_name or 'imagen'}'). "
+                f"Análisis visual Gemini: {analysis or 'Sin texto detectado'}]"
+            ).strip()
+            if not clean_caption:
+                prompt = (
+                    f"Acabo de enviarte una imagen ({media_ref}, archivo='{original_name or 'imagen'}'). "
+                    f"Análisis visual Gemini: {analysis or 'Imagen recibida'}. "
+                    "Resume qué ves útil y ten disponible su media_id."
+                )
+        else:
+            if not analysis and not clean_caption:
+                return staged, AgentExecutionResult(reply="No he detectado voz inteligible en ese audio.")
+            prompt = (
+                f"{clean_caption}\n\n{analysis}\n[Adjunto audio ({media_ref})]"
+                if clean_caption
+                else f"{analysis}\n[Adjunto audio ({media_ref})]"
+            ).strip()
+
+        result = self.handle_user_message(session_id, prompt, on_event=on_event)
+        return staged, result
 
     def _spawn_memory_observer(self, *, session_id: str, user_text: str, assistant_reply: str) -> None:
         """Run the Memory Agent asynchronously after a turn containing preference cues."""

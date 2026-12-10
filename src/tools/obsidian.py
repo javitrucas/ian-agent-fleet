@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -14,6 +15,7 @@ import yaml
 
 from src.core.embeddings import cosine_similarity, local_semantic_vector
 from src.core.interfaces import ToolSpec
+from src.core.media_staging import MediaStagingService
 
 logger = logging.getLogger(__name__)
 
@@ -165,12 +167,14 @@ class ObsidianVaultService:
         git_user_email: str = "agente@local.demo",
         db: Any | None = None,
         embed_fn: Callable[[str], list[float]] | None = None,
+        media_staging: MediaStagingService | None = None,
     ) -> None:
         self.vault_path = Path(vault_path).resolve()
         self.git_user_name = git_user_name
         self.git_user_email = git_user_email
         self.db = db
         self.embed_fn = embed_fn
+        self.media_staging = media_staging
 
     def _run_git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -986,6 +990,192 @@ class ObsidianVaultService:
             )
         return res
 
+    _ALLOWED_ASSET_EXTS = frozenset({".webp", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ogg", ".mp3", ".m4a", ".wav"})
+
+    def resolve_asset_file(self, asset_path: str) -> Path | None:
+        """Resolve a safe vault asset path (relative path or Obsidian bare filename inside `_assets/`)."""
+        cleaned = (asset_path or "").strip().lstrip("/").replace("\\", "/")
+        if not cleaned or ".." in Path(cleaned).parts:
+            raise ValueError("Ruta de recurso no permitida.")
+
+        candidate = (self.vault_path / cleaned).resolve()
+        if candidate.is_file() and candidate.suffix.lower() in self._ALLOWED_ASSET_EXTS:
+            if candidate == self.vault_path or self.vault_path not in candidate.parents:
+                raise ValueError("Ruta fuera del vault.")
+            return candidate
+
+        # Support bare Obsidian wikilink embed names like ![[2026-12-10-pizarra.webp]]
+        assets_dir = (self.vault_path / "_assets").resolve()
+        if "/" not in cleaned and assets_dir.exists():
+            matches = [
+                p.resolve()
+                for p in assets_dir.rglob(cleaned)
+                if p.is_file() and p.suffix.lower() in self._ALLOWED_ASSET_EXTS
+            ]
+            if matches:
+                resolved = matches[0]
+                if self.vault_path in resolved.parents:
+                    return resolved
+        return None
+
+    def _compress_image_to_webp(self, src_path: Path, dest_dir: Path, base_name: str) -> Path:
+        from PIL import Image, ImageOps
+
+        dest = dest_dir / f"{base_name}.webp"
+        with Image.open(src_path) as img:
+            transposed = ImageOps.exif_transpose(img)
+            if transposed.mode not in ("RGB", "RGBA"):
+                transposed = transposed.convert("RGB")
+            transposed.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            stripped = Image.new(transposed.mode, transposed.size)
+            stripped.paste(transposed)
+            stripped.save(dest, format="WEBP", quality=80, method=4)
+        return dest
+
+    def _compress_audio_to_ogg(self, src_path: Path, dest_dir: Path, base_name: str) -> Path:
+        ogg_dest = dest_dir / f"{base_name}.ogg"
+        res = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(src_path), "-c:a", "libopus", "-b:a", "56k", "-vn", str(ogg_dest)],
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        if res.returncode == 0 and ogg_dest.exists() and ogg_dest.stat().st_size > 0:
+            return ogg_dest
+
+        m4a_dest = dest_dir / f"{base_name}.m4a"
+        res_m4a = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(src_path), "-c:a", "aac", "-b:a", "64k", "-vn", str(m4a_dest)],
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        if res_m4a.returncode == 0 and m4a_dest.exists() and m4a_dest.stat().st_size > 0:
+            return m4a_dest
+
+        if src_path.suffix.lower() in {".ogg", ".m4a", ".mp3"}:
+            fallback = dest_dir / f"{base_name}{src_path.suffix.lower()}"
+            shutil.copy2(src_path, fallback)
+            return fallback
+        raise RuntimeError(f"No se pudo comprimir el audio con ffmpeg: {res.stderr[-250:]}")
+
+    def _resolve_existing_or_new_note_path(self, note_path: str) -> tuple[str, bool]:
+        raw = (note_path or "").strip().replace("\\", "/").lstrip("/")
+        if not raw:
+            raise ValueError("Debes indicar la nota destino (`note_path`).")
+        with_ext = raw if raw.lower().endswith(".md") else f"{raw}.md"
+        candidate = self._resolve_safe_path(with_ext)
+        if candidate.exists() and candidate.is_file():
+            return candidate.relative_to(self.vault_path).as_posix(), True
+
+        stem_target = Path(with_ext).stem.lower()
+        slug_target = _slugify(Path(with_ext).stem)
+        for existing in self._iter_markdown_files():
+            rel_lower = existing.relative_to(self.vault_path).as_posix().lower()
+            if rel_lower == with_ext.lower() or existing.stem.lower() == stem_target or _slugify(existing.stem) == slug_target:
+                return existing.relative_to(self.vault_path).as_posix(), True
+
+        if "/" not in with_ext:
+            with_ext = f"00_Inbox/{with_ext}"
+        return with_ext, False
+
+    def attach_media_to_note(
+        self,
+        note_path: str,
+        media_id: str,
+        caption: str = "",
+        section: str = "",
+        include_analysis: bool = True,
+    ) -> dict[str, Any]:
+        """Compress a staged image/audio into `_assets/YYYY-MM/` and embed `![[...]]` + callout inside a note."""
+        if self.media_staging is None:
+            return {"status": "error", "message": "El buzón temporal media_staging no está habilitado."}
+
+        item = self.media_staging.get_media(media_id)
+        if item is None:
+            return {"status": "not_found", "message": f"No encontré el adjunto `{media_id}` o ha caducado (>24h)."}
+
+        today = date.today()
+        month_dir = (self.vault_path / "_assets" / today.strftime("%Y-%m")).resolve()
+        month_dir.mkdir(parents=True, exist_ok=True)
+
+        desc_hint = caption or Path(item.original_name).stem or item.kind
+        slug = _slugify(desc_hint)[:40].strip("-") or item.kind
+        base_name = f"{today.isoformat()}-{slug}"
+        # Avoid filename collision if same slug is attached twice on the same day
+        suffix_idx = 1
+        candidate_stem = base_name
+        while any((month_dir / f"{candidate_stem}{ext}").exists() for ext in (".webp", ".ogg", ".m4a", ".mp3")):
+            suffix_idx += 1
+            candidate_stem = f"{base_name}-{suffix_idx}"
+
+        src_path = Path(item.temp_path)
+        if item.kind == "image":
+            saved_asset = self._compress_image_to_webp(src_path, month_dir, candidate_stem)
+        else:
+            saved_asset = self._compress_audio_to_ogg(src_path, month_dir, candidate_stem)
+
+        asset_rel = saved_asset.relative_to(self.vault_path).as_posix()
+        asset_name = saved_asset.name
+
+        embed_lines = [f"![[{asset_name}]]"]
+        if (caption or "").strip():
+            embed_lines.append(f"*{caption.strip()}*")
+        if include_analysis and item.ai_summary_or_transcript.strip():
+            label = "Transcripción" if item.kind == "audio" else "Análisis visual"
+            quoted = "\n".join(f"> {line}" if line.strip() else ">" for line in item.ai_summary_or_transcript.strip().splitlines())
+            embed_lines.append(f"> [!note]- {label}\n{quoted}")
+        block = "\n".join(embed_lines)
+
+        resolved_note_rel, exists = self._resolve_existing_or_new_note_path(note_path)
+        if not exists:
+            folder_part = Path(resolved_note_rel).parent.as_posix()
+            title_part = Path(resolved_note_rel).stem.replace("-", " ").title()
+            heading = f"## {section.strip()}\n\n" if section.strip() else ""
+            res = self.create_note(
+                folder="" if folder_part == "." else folder_part,
+                title=title_part,
+                content=f"{heading}{block}",
+                tags=[item.kind, "adjunto"],
+                summary=caption.strip() or f"Adjunto {item.kind} incorporado",
+                force_new=True,
+            )
+            final_note = str(res.get("path") or resolved_note_rel)
+        else:
+            target = self._resolve_safe_path(resolved_note_rel)
+            pre_commit = self._git_backup_before_write(f"attach media {asset_name} -> {resolved_note_rel}")
+            raw = target.read_text(encoding="utf-8", errors="replace")
+            meta, body = _parse_frontmatter(raw)
+            meta["updated"] = today.isoformat()
+            clean_section = (section or "").strip()
+            inserted_under_existing = False
+            if clean_section:
+                sec_pat = re.compile(rf"(^##\s+{re.escape(clean_section)}\b[^\n]*$)", re.IGNORECASE | re.MULTILINE)
+                match = sec_pat.search(body)
+                if match:
+                    pos = match.end()
+                    body = f"{body[:pos]}\n\n{block}{body[pos:]}"
+                    inserted_under_existing = True
+            if not inserted_under_existing:
+                heading = f"## {today.isoformat()}" + (f" — {clean_section}" if clean_section else "")
+                body = f"{body.rstrip()}\n\n{heading}\n\n{block}"
+            target.write_text(_render_markdown(meta, body), encoding="utf-8")
+            self._git_commit_if_dirty(f"librarian: attach {asset_name} to {resolved_note_rel}")
+            self._refresh_note_embedding(resolved_note_rel)
+            final_note = resolved_note_rel
+            _ = pre_commit
+
+        return {
+            "status": "attached",
+            "note_path": final_note,
+            "asset_path": asset_rel,
+            "asset_filename": asset_name,
+            "media_id": item.media_id,
+            "kind": item.kind,
+            "compressed_bytes": saved_asset.stat().st_size,
+            "embed_markdown": f"![[{asset_name}]]",
+        }
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose Librarian + Semantic Linking tools as provider-agnostic ToolSpecs."""
         return [
@@ -1217,5 +1407,24 @@ class ObsidianVaultService:
                     "required": ["source_path", "target_path"],
                 },
                 func=self.link_notes,
+            ),
+            ToolSpec(
+                name="attach_media_to_note",
+                description=(
+                    "Comprime una imagen (WebP máx 1200px) o audio (OGG Opus) del buzón temporal (`media_id`), "
+                    "lo guarda en `_assets/YYYY-MM/` e incrusta `![[archivo]]` + análisis/transcripción en la nota."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "note_path": {"type": "string", "description": "Ruta o nombre de la nota de Obsidian (ej. '01_Proyectos/Reforma.md' o 'Gimnasio')."},
+                        "media_id": {"type": "string", "description": "Identificador `med_...` del adjunto reciente en media_staging."},
+                        "caption": {"type": "string", "description": "Pie descriptivo opcional (usado también para nombrar el archivo)."},
+                        "section": {"type": "string", "description": "Sección opcional (ej. 'Adjuntos' o 'Pizarra') donde insertarlo."},
+                        "include_analysis": {"type": "boolean", "description": "Si true (defecto), añade callout plegable con el análisis visual o transcripción."},
+                    },
+                    "required": ["note_path", "media_id"],
+                },
+                func=self.attach_media_to_note,
             ),
         ]

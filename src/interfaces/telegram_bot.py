@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 _TELEGRAM_MSG_LIMIT = 4000
 _MAX_AUDIO_BYTES = 15 * 1024 * 1024
+_MAX_PHOTO_BYTES = 15 * 1024 * 1024
 
 
 def _split_text(text: str, limit: int = _TELEGRAM_MSG_LIMIT) -> list[str]:
@@ -407,6 +408,54 @@ class TelegramBotAdapter:
             agent_name=primary_agent,
         )
 
+    async def handle_photo(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update) or not update.message:
+            return
+        file_obj = None
+        mime_type = "image/jpeg"
+        original_name = "foto_telegram.jpg"
+        file_size = 0
+        if update.message.photo:
+            best = update.message.photo[-1]
+            file_obj = best
+            file_size = getattr(best, "file_size", None) or 0
+        elif update.message.document and (getattr(update.message.document, "mime_type", "") or "").startswith("image/"):
+            file_obj = update.message.document
+            mime_type = update.message.document.mime_type or "image/jpeg"
+            original_name = update.message.document.file_name or "imagen_telegram.jpg"
+            file_size = getattr(update.message.document, "file_size", None) or 0
+
+        if file_obj is None:
+            return
+        if file_size > _MAX_PHOTO_BYTES:
+            await self._send_reply(update, "⚠️ La imagen supera el límite de 15 MB.")
+            return
+
+        caption = update.message.caption or ""
+        session_id = self._session_id(update)
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.TYPING)
+
+        try:
+            tg_file = await context.bot.get_file(file_obj.file_id)
+            raw_bytes = bytes(await tg_file.download_as_bytearray())
+            _staged, result = await asyncio.to_thread(
+                self.orchestrator.handle_user_media,
+                session_id=session_id,
+                raw_bytes=raw_bytes,
+                mime_type=mime_type,
+                original_name=original_name,
+                kind="image",
+                caption=caption,
+            )
+        except Exception as exc:
+            logger.exception("Error procesando imagen en Telegram")
+            await self._send_reply(update, f"⚠️ Error procesando la imagen: {exc}")
+            return
+
+        keyboard = _build_confirmation_keyboard(result.pending_confirmations)
+        await self._send_reply(update, result.reply, reply_markup=keyboard)
+        await self._send_visual_artifacts(update, getattr(result, "visual_artifacts", []))
+
     async def handle_confirmation_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
@@ -461,6 +510,7 @@ class TelegramBotAdapter:
         application.add_handler(CommandHandler("cuota", self.cmd_cuota))
         application.add_handler(CommandHandler("clear", self.cmd_clear))
         application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))
+        application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.handle_photo))
         application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.handle_voice_or_audio))
         application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message))
         return application

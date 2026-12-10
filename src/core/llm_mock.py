@@ -45,6 +45,21 @@ class MockLLMClient:
             return "[SIN_VOZ]"
         return "¿Qué tengo en mi calendario esta semana?"
 
+    def analyze_image(
+        self,
+        *,
+        image_bytes: bytes,
+        mime_type: str = "image/jpeg",
+        prompt: str = "",
+        model: str = "gemini-3.1-flash-lite",
+    ) -> str:
+        if not image_bytes:
+            return "Imagen vacía."
+        return (
+            "Análisis visual de la imagen adjunta (pizarra/ticket/captura): "
+            "elementos clave detectados y listos para incorporar a Obsidian."
+        )
+
     def generate(
         self,
         *,

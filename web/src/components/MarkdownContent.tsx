@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -11,7 +11,63 @@ import {
   Info,
   Lightbulb,
   Sparkles,
+  Volume2,
+  X,
 } from "lucide-react";
+
+const IMAGE_EMBED_RE = /!\[\[([^\|\]]+?\.(?:webp|png|jpe?g|gif|svg))(?:\|([^\]]*))?\]\]/gi;
+const AUDIO_EMBED_RE = /!\[\[([^\|\]]+?\.(?:ogg|mp3|m4a|wav))(?:\|([^\]]*))?\]\]/gi;
+
+function preprocessObsidianEmbeds(raw: string): string {
+  const lines = (raw || "").split(/\r?\n/);
+  let inFence = false;
+  return lines
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      let out = line.replace(IMAGE_EMBED_RE, (_m, pathPart: string, altPart?: string) => {
+        const cleanPath = pathPart.trim();
+        const alt = (altPart || cleanPath.split("/").pop() || "Imagen").trim();
+        return `![${alt}](ian-asset://${encodeURIComponent(cleanPath)})`;
+      });
+      out = out.replace(AUDIO_EMBED_RE, (_m, pathPart: string, labelPart?: string) => {
+        const cleanPath = pathPart.trim();
+        const label = (labelPart || cleanPath.split("/").pop() || "Audio").trim();
+        return `[${label}](ian-audio://${encodeURIComponent(cleanPath)})`;
+      });
+      return out;
+    })
+    .join("\n");
+}
+
+function safeUrlTransform(url: string): string {
+  const trimmed = (url || "").trim();
+  if (
+    trimmed.startsWith("ian-asset://") ||
+    trimmed.startsWith("ian-audio://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("mailto:")
+  ) {
+    return trimmed;
+  }
+  return "";
+}
+
+function resolveAssetApiUrl(rawUrl: string): string {
+  const encoded = rawUrl.replace(/^ian-(?:asset|audio):\/\//, "");
+  const decoded = decodeURIComponent(encoded).replace(/^\/+/, "");
+  const safePath = decoded
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  return `/api/notes/asset/${safePath}`;
+}
 
 const MermaidArtifact = lazy(() => import("./artifacts/MermaidArtifact"));
 
@@ -170,15 +226,58 @@ const CodeBlockWithCopy: React.FC<{ code: string; language: string }> = ({ code,
   );
 };
 
-const MarkdownSegmentView: React.FC<{ content: string }> = ({ content }) => (
-  <ReactMarkdown
-    remarkPlugins={[remarkGfm]}
-    components={{
-      a: ({ href, children }) => (
-        <a href={href} target="_blank" rel="noopener noreferrer">
-          {children}
-        </a>
-      ),
+const MarkdownSegmentView: React.FC<{
+  content: string;
+  onExpandImage: (src: string, alt: string) => void;
+}> = ({ content, onExpandImage }) => {
+  const normalized = useMemo(() => preprocessObsidianEmbeds(content), [content]);
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      urlTransform={safeUrlTransform}
+      components={{
+        img: ({ src, alt }) => {
+          const rawSrc = src || "";
+          const resolvedSrc = rawSrc.startsWith("ian-asset://")
+            ? resolveAssetApiUrl(rawSrc)
+            : rawSrc;
+          const cleanAlt = alt || "Imagen adjunta";
+          return (
+            <button
+              type="button"
+              onClick={() => onExpandImage(resolvedSrc, cleanAlt)}
+              className="block my-2.5 rounded-xl overflow-hidden border border-white/12 bg-black/25 hover:border-amber-400/45 transition-colors cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              title="Ampliar imagen"
+            >
+              <img
+                src={resolvedSrc}
+                alt={cleanAlt}
+                loading="lazy"
+                className="max-h-80 w-auto object-contain block"
+              />
+            </button>
+          );
+        },
+        a: ({ href, children }) => {
+          const rawHref = href || "";
+          if (rawHref.startsWith("ian-audio://")) {
+            const audioSrc = resolveAssetApiUrl(rawHref);
+            return (
+              <span className="my-2.5 flex flex-col gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-200">
+                  <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {children}
+                </span>
+                <audio controls preload="metadata" src={audioSrc} className="w-full h-9" />
+              </span>
+            );
+          }
+          return (
+            <a href={rawHref} target="_blank" rel="noopener noreferrer">
+              {children}
+            </a>
+          );
+        },
       table: ({ children }) => (
         <div className="my-3 overflow-x-auto rounded-xl border border-white/10 bg-white/[0.015]">
           <table className="w-full border-collapse text-xs">{children}</table>
@@ -227,9 +326,10 @@ const MarkdownSegmentView: React.FC<{ content: string }> = ({ content }) => (
       },
     }}
   >
-    {content}
+    {normalized}
   </ReactMarkdown>
-);
+  );
+};
 
 interface MarkdownContentProps {
   content: string;
@@ -238,12 +338,24 @@ interface MarkdownContentProps {
 
 export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className = "" }) => {
   const segments = useMemo(() => splitObsidianCallouts(content), [content]);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
+
+  useEffect(() => {
+    if (!lightboxImage) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxImage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxImage]);
+
+  const handleExpandImage = (src: string, alt: string) => setLightboxImage({ src, alt });
 
   return (
     <div className={`chat-markdown leading-relaxed ${className}`.trim()}>
       {segments.map((seg, idx) => {
         if (seg.kind === "markdown") {
-          return <MarkdownSegmentView key={idx} content={seg.content} />;
+          return <MarkdownSegmentView key={idx} content={seg.content} onExpandImage={handleExpandImage} />;
         }
 
         const cfg = CALLOUT_STYLES[seg.calloutType] || CALLOUT_STYLES.note;
@@ -266,7 +378,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
               </summary>
               {seg.body && (
                 <div className="px-3.5 pb-3 pt-1 text-xs border-t border-white/[0.06]">
-                  <MarkdownSegmentView content={seg.body} />
+                  <MarkdownSegmentView content={seg.body} onExpandImage={handleExpandImage} />
                 </div>
               )}
             </details>
@@ -281,12 +393,37 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
             </div>
             {seg.body && (
               <div className="text-xs">
-                <MarkdownSegmentView content={seg.body} />
+                <MarkdownSegmentView content={seg.body} onExpandImage={handleExpandImage} />
               </div>
             )}
           </div>
         );
       })}
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.alt}
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Cerrar imagen"
+            className="pressable absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.alt}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[92vw] max-h-[88vh] rounded-2xl border border-white/15 object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 });

@@ -233,6 +233,45 @@ class GoogleGenAIClient:
         )
         return (getattr(response, "text", None) or "").strip()
 
+    def analyze_image(
+        self,
+        *,
+        image_bytes: bytes,
+        mime_type: str = "image/jpeg",
+        prompt: str = "",
+        model: str = "gemini-3.1-flash-lite",
+    ) -> str:
+        """Analyze image bytes natively using Gemini Vision (tickets, whiteboards, meals, screenshots)."""
+        fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3.5-flash-lite"
+        clean_prompt = (prompt or "").strip() or (
+            "Describe y extrae de forma estructurada, precisa y en español todo el contenido útil "
+            "de esta imagen (texto legible, importes/fechas si es ticket/factura, diagramas o conceptos "
+            "si es pizarra/captura, o alimentos si es comida)."
+        )
+        contents = [
+            types.Content(
+                role="user",
+                parts=[
+                    types.Part.from_text(text=clean_prompt),
+                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                ],
+            )
+        ]
+        config_kwargs: dict[str, Any] = {
+            "max_output_tokens": 700,
+            "temperature": 0.1,
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+        }
+        if "flash-lite" not in (model or "").lower():
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+        response = self._call_with_resilience(
+            model=model,
+            fallback_model=fallback_model,
+            messages=contents,
+            config_kwargs=config_kwargs,
+        )
+        return (getattr(response, "text", None) or "").strip()
+
     def _mark_cooldown(self, model_name: str, exc: Exception, seconds: float) -> None:
         self._cooldown_until[model_name] = time.monotonic() + seconds
         self._last_cooldown_error[model_name] = exc
