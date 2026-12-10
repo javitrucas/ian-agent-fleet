@@ -32,6 +32,7 @@ from src.core.agy_bridge_client import (
     run_agent_via_agy_bridge,
 )
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
+from src.core.background_jobs import LiveAgentTracker
 from src.core.database import Database
 from src.core.interfaces import (
     AgentExecutionResult,
@@ -74,6 +75,7 @@ class OrchestratorService:
         graphics_agent: SpecialistAgent | None = None,
         music_agent: SpecialistAgent | None = None,
         trainer_agent: SpecialistAgent | None = None,
+        live_tracker: LiveAgentTracker | None = None,
     ) -> None:
         self.llm_client = llm_client
         self.db = db
@@ -88,6 +90,7 @@ class OrchestratorService:
         self.graphics_agent = graphics_agent
         self.music_agent = music_agent
         self.trainer_agent = trainer_agent
+        self.live_tracker = live_tracker or LiveAgentTracker()
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
 
@@ -166,12 +169,15 @@ class OrchestratorService:
             "y proyecta el cierre de mes (`forecast_month_end`).\n"
             f"{graphics_desc}{engineer_desc}{memory_desc}{music_desc}{trainer_desc}\n"
             "CÓMO ORQUESTAR Y ENCADENAR AGENTES CON CRITERIO:\n"
-            "- Si una petición combina dominios, coordina pasos claros en secuencia: por ejemplo, consulta cifras reales a **Jaime** o agenda a **Claudia** "
-            "antes de pedirle una gráfica a **Natalia**; o tras guardar una receta/entreno/idea con **Aitor**, enlaza notas relacionadas o crea recordatorio si aplica.\n"
+            "- Si una petición combina dominios, coordina pasos claros en paralelo o secuencia: por ejemplo, consulta cifras reales a **Jaime** o agenda a **Claudia** "
+            "antes de pedirle una gráfica a **Natalia**.\n"
+            "- **Ejecución asíncrona en segundo plano (`run_in_background=true`):** Si el usuario pide guardar/organizar notas o recordatorios (`Aitor`), "
+            "memorizar una preferencia o hecho (`Maia`) o tareas secundarias de agenda (`Claudia`) que NO necesitan bloquear tu respuesta inmediata al usuario "
+            "(especialmente cuando acompañan a otra consulta), pasa `run_in_background=true` en la delegación para que trabajen en paralelo sin añadir latencia.\n"
             "- **Visuales:** Solo afirma que una gráfica o tabla interactiva está disponible si **Natalia** confirma `artifacts_created >= 1`. Nunca inventes URLs externas ni JSON.\n"
             "- **Control de modelos, cuotas y subagentes temporales:**\n"
-            "  * Tienes `get_fleet_models_and_quotas` para ver modelos activos, thinking levels, estado del puente `agy` y cuotas reales (Gemini 4 / Claude 5.5 5h y semanal, más Hydrogen API diario).\n"
-            "  * Tienes `set_agent_model(agent_id, model_id, thinking_level)` para cambiar en caliente el modelo y/o el thinking level (`auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`) de Ian, de cualquier especialista (`calendar`/`claudia`, `librarian`/`aitor`, `finance`/`jaime`, `engineer`/`valencia`, `graphics`/`natalia`, `memory`/`maia`), de `all` o de `engineer_sdk`.\n"
+            "  * Tienes `get_fleet_models_and_quotas` para ver modelos activos, thinking levels, estado del puente `agy` y cuotas reales.\n"
+            "  * Tienes `set_agent_model(agent_id, model_id, thinking_level)` para cambiar en caliente el modelo Gemini y/o thinking level (`auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`) de Ian, de cualquier especialista, `all` o `engineer_sdk`.\n"
             "  * Tienes `spawn_temporary_subagent` para crear un subagente temporal a medida si una tarea se beneficia de un perfil ad-hoc o segunda opinión.\n"
             "- **Confirmaciones y transparencia:** Si **Claudia** o **Valencia** requieren confirmación para modificar, borrar o tocar código/ramas, trasládalo con claridad. "
             "No inventes datos, importes, rutas ni acciones no confirmadas.\n"
@@ -191,12 +197,118 @@ class OrchestratorService:
         token_acc: dict[str, int],
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> list[ToolSpec]:
-        def _run_specialist(agent: SpecialistAgent, task: str) -> dict[str, Any]:
+        def _run_specialist(agent: SpecialistAgent, task: str, run_in_background: bool = False) -> dict[str, Any]:
+            if run_in_background and not self.settings.use_mock_llm:
+                def _bg_runner(bg_job_id: str) -> dict[str, Any]:
+                    def _bg_event(ev: dict[str, Any]) -> None:
+                        et = str(ev.get("type") or "")
+                        if et in {"tool_call", "tool_result"}:
+                            self.live_tracker.record_step(
+                                bg_job_id,
+                                kind=et,
+                                tool=str(ev.get("tool") or ""),
+                                status="running" if et == "tool_call" else str(ev.get("status") or "ok"),
+                            )
+                        if on_event is not None:
+                            on_event({**ev, "background": True, "job_id": bg_job_id})
+
+                    tok_sess = current_session_var.set(session_id)
+                    try:
+                        res = agent.run(
+                            session_id=session_id,
+                            turn_id=f"{turn_id}_bg",
+                            task=task,
+                            on_event=_bg_event,
+                        )
+                    finally:
+                        current_session_var.reset(tok_sess)
+
+                    confs = [
+                        {"confirmation_id": c.confirmation_id, "summary": c.summary_text}
+                        for c in res.pending_confirmations
+                    ]
+                    if confs:
+                        self.db.create_notification(
+                            title=f"{agent.name} requiere confirmación",
+                            body=confs[0]["summary"][:280],
+                            kind="reminder",
+                            source_agent=agent.name,
+                        )
+                    elif res.reply and agent.name in {"librarian", "calendar", "engineer"}:
+                        self.db.create_notification(
+                            title=f"{agent.name} completó tarea en segundo plano",
+                            body=res.reply[:260],
+                            kind="reminder",
+                            source_agent=agent.name,
+                        )
+                    if on_event is not None:
+                        on_event({"type": "background_done", "job_id": bg_job_id, "agent": agent.name})
+                    return {
+                        "status": "done",
+                        "reply": res.reply,
+                        "pending_confirmations": confs,
+                    }
+
+                job_id = self.live_tracker.submit_background(
+                    session_id=session_id,
+                    agent_name=agent.name,
+                    task=task,
+                    runner_fn=_bg_runner,
+                    model_name=agent.model_name,
+                )
+                if agent.name not in collected_agents:
+                    collected_agents.append(agent.name)
+                if on_event is not None:
+                    on_event({"type": "background_started", "job_id": job_id, "agent": agent.name, "task": task[:120]})
+                return {
+                    "agent": agent.name,
+                    "status": "background_started",
+                    "job_id": job_id,
+                    "reply": f"{agent.name} ejecutando en segundo plano sin añadir tiempo a tu consulta.",
+                }
+
+            fg_job_id = self.live_tracker.start_job(
+                session_id=session_id,
+                agent_name=agent.name,
+                task=task,
+                mode="foreground",
+                model_name=agent.model_name,
+            )
+
+            def _fg_event(ev: dict[str, Any]) -> None:
+                et = str(ev.get("type") or "")
+                if et in {"tool_call", "tool_result"}:
+                    self.live_tracker.record_step(
+                        fg_job_id,
+                        kind=et,
+                        tool=str(ev.get("tool") or ""),
+                        status="running" if et == "tool_call" else str(ev.get("status") or "ok"),
+                    )
+                if on_event is not None:
+                    on_event({**ev, "job_id": fg_job_id})
+
             if on_event is not None:
-                on_event({"type": "agent_start", "agent": agent.name})
-                on_event({"type": "agent", "agent": agent.name})
+                on_event({"type": "agent_start", "agent": agent.name, "job_id": fg_job_id})
+                on_event({"type": "agent", "agent": agent.name, "job_id": fg_job_id})
             artifacts_before = len(current_artifacts_var.get())
-            res = agent.run(session_id=session_id, turn_id=turn_id, task=task, on_event=on_event)
+            try:
+                res = agent.run(session_id=session_id, turn_id=turn_id, task=task, on_event=_fg_event)
+            except Exception as exc:
+                self.live_tracker.finish_job(fg_job_id, status="error", error=str(exc))
+                if on_event is not None:
+                    on_event({"type": "agent_done", "agent": agent.name, "job_id": fg_job_id})
+                raise
+
+            confs = [
+                {"confirmation_id": c.confirmation_id, "summary": c.summary_text}
+                for c in res.pending_confirmations
+            ]
+            self.live_tracker.finish_job(
+                fg_job_id,
+                status="confirmation_required" if confs else "done",
+                reply=res.reply,
+                pending_confirmations=confs,
+            )
             artifacts_delta = len(current_artifacts_var.get()) - artifacts_before
             for name in res.agents_used:
                 if name not in collected_agents:
@@ -206,15 +318,12 @@ class OrchestratorService:
             token_acc["in"] += res.input_tokens
             token_acc["out"] += res.output_tokens
             if on_event is not None:
-                on_event({"type": "agent_done", "agent": agent.name})
+                on_event({"type": "agent_done", "agent": agent.name, "job_id": fg_job_id})
             return {
                 "agent": agent.name,
                 "reply": res.reply,
                 "artifacts_created": artifacts_delta,
-                "pending_confirmations": [
-                    {"confirmation_id": c.confirmation_id, "summary": c.summary_text}
-                    for c in res.pending_confirmations
-                ],
+                "pending_confirmations": confs,
             }
 
         tools = [
@@ -224,11 +333,12 @@ class OrchestratorService:
                 parameters={
                     "type": "object",
                     "properties": {
-                        "task": {"type": "string", "description": "Instrucción clara para el Agente Bibliotecario."}
+                        "task": {"type": "string", "description": "Instrucción clara para el Agente Bibliotecario."},
+                        "run_in_background": {"type": "boolean", "description": "True para ejecutar guardar/enlazar/organizar en paralelo sin esperar respuesta."},
                     },
                     "required": ["task"],
                 },
-                func=lambda task: _run_specialist(self.librarian, task),
+                func=lambda task, run_in_background=False: _run_specialist(self.librarian, task, run_in_background=bool(run_in_background)),
             ),
             ToolSpec(
                 name="delegate_to_calendar",
@@ -236,11 +346,12 @@ class OrchestratorService:
                 parameters={
                     "type": "object",
                     "properties": {
-                        "task": {"type": "string", "description": "Instrucción clara para el Agente Calendario."}
+                        "task": {"type": "string", "description": "Instrucción clara para el Agente Calendario."},
+                        "run_in_background": {"type": "boolean", "description": "True si es una tarea secundaria en paralelo que no bloquea la respuesta."},
                     },
                     "required": ["task"],
                 },
-                func=lambda task: _run_specialist(self.calendar_agent, task),
+                func=lambda task, run_in_background=False: _run_specialist(self.calendar_agent, task, run_in_background=bool(run_in_background)),
             ),
             ToolSpec(
                 name="delegate_to_finance",
@@ -248,41 +359,44 @@ class OrchestratorService:
                 parameters={
                     "type": "object",
                     "properties": {
-                        "task": {"type": "string", "description": "Instrucción clara para el Agente Finanzas."}
+                        "task": {"type": "string", "description": "Instrucción clara para el Agente Finanzas."},
+                        "run_in_background": {"type": "boolean", "description": "Opcional: ejecutar en segundo plano sin bloquear."},
                     },
                     "required": ["task"],
                 },
-                func=lambda task: _run_specialist(self.finance_agent, task),
+                func=lambda task, run_in_background=False: _run_specialist(self.finance_agent, task, run_in_background=bool(run_in_background)),
             ),
         ]
         if self.memory_agent is not None:
             tools.append(
                 ToolSpec(
                     name="delegate_to_memory",
-                    description="Guarda o actualiza preferencias duraderas del usuario para que los agentes aprendan de su estilo.",
+                    description="Guarda o actualiza preferencias duraderas del usuario o responde qué recuerda de él.",
                     parameters={
                         "type": "object",
                         "properties": {
-                            "task": {"type": "string", "description": "Preferencia o corrección detectada a memorizar."}
+                            "task": {"type": "string", "description": "Preferencia o corrección detectada a memorizar o consultar."},
+                            "run_in_background": {"type": "boolean", "description": "True para guardar preferencias/hechos en paralelo sin añadir latencia."},
                         },
                         "required": ["task"],
                     },
-                    func=lambda task: _run_specialist(self.memory_agent, task),
+                    func=lambda task, run_in_background=False: _run_specialist(self.memory_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
         if self.engineer_agent is not None:
             tools.append(
                 ToolSpec(
                     name="delegate_to_engineer",
-                    description="Consulta código, arquitectura, tests, Docker y últimas actualizaciones del repositorio (solo lectura).",
+                    description="Consulta código, arquitectura, tests, Docker y últimas actualizaciones del repositorio.",
                     parameters={
                         "type": "object",
                         "properties": {
-                            "task": {"type": "string", "description": "Pregunta técnica sobre el repositorio o actualizaciones."}
+                            "task": {"type": "string", "description": "Pregunta técnica sobre el repositorio o actualizaciones."},
+                            "run_in_background": {"type": "boolean", "description": "True para ejecutar análisis largo de código en segundo plano."},
                         },
                         "required": ["task"],
                     },
-                    func=lambda task: _run_specialist(self.engineer_agent, task),
+                    func=lambda task, run_in_background=False: _run_specialist(self.engineer_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
         _AGENT_NAME_ALIASES: dict[str, str] = {
@@ -499,20 +613,45 @@ class OrchestratorService:
                     seen_tool_names.add(t.name)
                     domain_tools.append(t)
 
-            sub_res = run_temporary_subagent(
-                role_name=role_name,
-                mission=mission,
-                instructions=instructions,
-                model_name=chosen_model,
-                tools=domain_tools,
-                llm_client=self.llm_client,
-                db=self.db,
-                settings=self.settings,
+            sub_job_id = self.live_tracker.start_job(
                 session_id=session_id,
-                turn_id=turn_id,
-                creator="orchestrator",
-                on_event=on_event,
+                agent_name="orchestrator",
+                task=mission,
+                mode="subagent",
+                parent_agent="orchestrator",
+                is_subagent=True,
+                role_name=role_name,
+                model_name=chosen_model,
             )
+            if on_event is not None:
+                on_event({"type": "subagent_start", "job_id": sub_job_id, "parent_agent": "orchestrator", "role_name": role_name, "model": chosen_model})
+            try:
+                sub_res = run_temporary_subagent(
+                    role_name=role_name,
+                    mission=mission,
+                    instructions=instructions,
+                    model_name=chosen_model,
+                    tools=domain_tools,
+                    llm_client=self.llm_client,
+                    db=self.db,
+                    settings=self.settings,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    creator="orchestrator",
+                    on_event=on_event,
+                )
+                self.live_tracker.finish_job(
+                    sub_job_id,
+                    status="done" if sub_res.get("status") == "ok" else "error",
+                    reply=str(sub_res.get("reply") or ""),
+                    error=str(sub_res.get("message") or "") if sub_res.get("status") != "ok" else "",
+                )
+            except Exception as exc:
+                self.live_tracker.finish_job(sub_job_id, status="error", error=str(exc))
+                raise
+            finally:
+                if on_event is not None:
+                    on_event({"type": "subagent_done", "job_id": sub_job_id, "parent_agent": "orchestrator", "role_name": role_name})
             if sub_res.get("status") != "ok":
                 return sub_res
             token_acc["in"] += int(sub_res.get("input_tokens") or 0)
@@ -535,11 +674,12 @@ class OrchestratorService:
                     parameters={
                         "type": "object",
                         "properties": {
-                            "task": {"type": "string", "description": "Datos y tipo de gráfica o tabla visual que debe diseñar Natalia."}
+                            "task": {"type": "string", "description": "Datos y tipo de gráfica o tabla visual que debe diseñar Natalia."},
+                            "run_in_background": {"type": "boolean", "description": "Opcional: ejecutar en segundo plano sin bloquear."},
                         },
                         "required": ["task"],
                     },
-                    func=lambda task: _run_specialist(self.graphics_agent, task),
+                    func=lambda task, run_in_background=False: _run_specialist(self.graphics_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
         if self.music_agent is not None:
@@ -550,11 +690,12 @@ class OrchestratorService:
                     parameters={
                         "type": "object",
                         "properties": {
-                            "task": {"type": "string", "description": "Instrucción musical o de Spotify para Sofía."}
+                            "task": {"type": "string", "description": "Instrucción musical o de Spotify para Sofía."},
+                            "run_in_background": {"type": "boolean", "description": "Opcional: ejecutar acción en paralelo sin bloquear."},
                         },
                         "required": ["task"],
                     },
-                    func=lambda task: _run_specialist(self.music_agent, task),
+                    func=lambda task, run_in_background=False: _run_specialist(self.music_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
         if self.trainer_agent is not None:
@@ -565,11 +706,12 @@ class OrchestratorService:
                     parameters={
                         "type": "object",
                         "properties": {
-                            "task": {"type": "string", "description": "Instrucción deportiva o de Strava para Matías."}
+                            "task": {"type": "string", "description": "Instrucción deportiva o de Strava para Matías."},
+                            "run_in_background": {"type": "boolean", "description": "Opcional: ejecutar en segundo plano sin bloquear."},
                         },
                         "required": ["task"],
                     },
-                    func=lambda task: _run_specialist(self.trainer_agent, task),
+                    func=lambda task, run_in_background=False: _run_specialist(self.trainer_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
         tools.extend(
@@ -577,8 +719,8 @@ class OrchestratorService:
                 ToolSpec(
                     name="get_fleet_models_and_quotas",
                     description=(
-                        "Consulta el modelo activo de cada agente (y del SDK de Valencia), el catálogo completo de modelos "
-                        "(AI Studio, Gemini 4 Pro, Claude Opus/Sonnet 5.5) y las cuotas restantes reales (5h/semanal `agy` + API)."
+                        "Consulta el modelo activo de cada agente (y del SDK de Valencia), el catálogo completo de modelos Gemini "
+                        "(AI Studio y Gemini 4 Pro) y las cuotas restantes reales (5h/semanal `agy` + API)."
                     ),
                     parameters={
                         "type": "object",
@@ -752,9 +894,17 @@ class OrchestratorService:
 
         token_ctx = current_session_var.set(session_id)
         artifacts_ctx = current_artifacts_var.set(collected_artifacts)
+        orch_job_id = self.live_tracker.start_job(
+            session_id=session_id,
+            agent_name="orchestrator",
+            task=cleaned_text,
+            mode="foreground",
+            model_name=self.orchestrator_model,
+        )
         try:
             used_antigravity_ok = False
             active_orch_model = self.orchestrator_model
+            cached_orch_prompt = self._build_orchestrator_prompt(query_text=cleaned_text)
             if not self.settings.use_mock_llm and (
                 is_agy_cli_model(active_orch_model) or is_antigravity_model(active_orch_model)
             ):
@@ -775,7 +925,7 @@ class OrchestratorService:
                             bridge_token=self.settings.agy_bridge_token,
                             agent_name="orchestrator",
                             model_name=active_orch_model,
-                            system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                            system_instruction=cached_orch_prompt,
                             prompt_text=prompt_text,
                             tools=delegation_tools,
                             session_id=session_id,
@@ -792,7 +942,7 @@ class OrchestratorService:
                             api_key=self.settings.gemini_api_key,
                             use_vertex=False,
                             workspace_path=self.settings.vault_path,
-                            system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                            system_instruction=cached_orch_prompt,
                             prompt_text=prompt_text,
                             tools=delegation_tools,
                             session_id=session_id,
@@ -816,8 +966,8 @@ class OrchestratorService:
                             self.settings.gemini_model
                             if not is_antigravity_model(self.settings.gemini_model)
                             and not is_agy_cli_model(self.settings.gemini_model)
-                            else "gemini-3.1-flash-lite"
-                        ) or "gemini-3.1-flash-lite"
+                            else "gemini-flash-lite-latest"
+                        ) or "gemini-flash-lite-latest"
                         logger.warning(
                             "Orquestador (%s) no disponible (%s); cambiando automáticamente a %s.",
                             active_orch_model,
@@ -841,7 +991,7 @@ class OrchestratorService:
                 for _ in range(self.settings.max_tool_iterations):
                     turn_res = self.llm_client.generate(
                         model=active_orch_model,
-                        system_instruction=self._build_orchestrator_prompt(query_text=cleaned_text),
+                        system_instruction=cached_orch_prompt,
                         messages=messages,
                         tools=delegation_tools,
                         max_output_tokens=self.settings.max_output_tokens,
@@ -914,6 +1064,7 @@ class OrchestratorService:
                 else:
                     final_reply = "Se alcanzó el máximo de pasos de coordinación para esta solicitud."
         finally:
+            self.live_tracker.finish_job(orch_job_id, status="done" if final_reply else "error", reply=final_reply)
             current_artifacts_var.reset(artifacts_ctx)
             current_session_var.reset(token_ctx)
 

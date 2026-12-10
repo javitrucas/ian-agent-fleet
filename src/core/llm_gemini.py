@@ -68,7 +68,11 @@ class GoogleGenAIClient:
     def __init__(self, api_key: str) -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY no puede estar vacío al inicializar GoogleGenAIClient.")
-        self._client = genai.Client(api_key=api_key)
+        try:
+            http_opts = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+            self._client = genai.Client(api_key=api_key, http_options=http_opts)
+        except Exception:
+            self._client = genai.Client(api_key=api_key)
         self._preferred_embed_model: str | None = None
 
     def make_user_message(self, text: str) -> types.Content:
@@ -88,7 +92,8 @@ class GoogleGenAIClient:
             types.Part.from_function_response(name=call.name, response=result)
             for call, result in zip(calls, results, strict=True)
         ]
-        return types.Content(role="tool", parts=parts)
+        # Google GenAI REST/v1beta expects function responses under `user` role across Flash-Lite/Gemini 3.
+        return types.Content(role="user", parts=parts)
 
     def generate(
         self,
@@ -113,7 +118,8 @@ class GoogleGenAIClient:
             config_kwargs["tool_config"] = types.ToolConfig(
                 function_calling_config=types.FunctionCallingConfig(mode="AUTO")
             )
-        if thinking_budget is not None:
+        # Flash-Lite rejects explicit thinking_budget=0 with generic 400 INVALID_ARGUMENT; omit when <= 0.
+        if thinking_budget is not None and not (thinking_budget <= 0 and "flash-lite" in (model or "").lower()):
             config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
         fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3-flash-preview"
@@ -187,8 +193,9 @@ class GoogleGenAIClient:
             "max_output_tokens": 512,
             "temperature": 0.0,
             "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
-            "thinking_config": types.ThinkingConfig(thinking_budget=0),
         }
+        if "flash-lite" not in (model or "").lower():
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
         response = self._call_with_resilience(
             model=model,
             fallback_model=fallback_model,
@@ -205,36 +212,48 @@ class GoogleGenAIClient:
         messages: list[Any],
         config_kwargs: dict[str, Any],
     ) -> Any:
-        """Execute generate_content with thinking_config fallback and transient 503/429 resilience."""
-        attempts = [
-            (model, 0.0),
-            (fallback_model, 0.3),
-            ("gemini-3-flash-preview" if fallback_model != "gemini-3-flash-preview" else "gemini-flash-latest", 0.4),
-        ]
+        """Execute generate_content with fast thinking_config fallback and 503/429 resilience."""
+        ordered_models: list[str] = []
+        for candidate_m in (model, fallback_model, "gemini-flash-lite-latest", "gemini-3-flash-preview"):
+            if candidate_m and candidate_m not in ordered_models:
+                ordered_models.append(candidate_m)
+
         last_exc: Exception | None = None
-        for target_model, delay in attempts:
-            if delay > 0:
-                time.sleep(delay)
+        for idx, target_model in enumerate(ordered_models):
+            if idx > 0:
+                time.sleep(0.05)
+            local_cfg = dict(config_kwargs)
+            if "flash-lite" in target_model.lower():
+                tc = local_cfg.get("thinking_config")
+                if tc is not None and getattr(tc, "thinking_budget", None) == 0:
+                    local_cfg.pop("thinking_config", None)
             try:
                 return self._client.models.generate_content(
                     model=target_model,
                     contents=messages,
-                    config=types.GenerateContentConfig(**config_kwargs),
+                    config=types.GenerateContentConfig(**local_cfg),
                 )
             except genai_errors.ServerError as exc:
                 last_exc = exc
-                logger.warning("Error transitorio del modelo %s (%s); reintentando...", target_model, exc)
+                logger.warning("Error transitorio del modelo %s (%s); saltando rápido...", target_model, exc)
                 continue
             except Exception as exc:
-                if "thinking" in str(exc).lower() and "thinking_config" in config_kwargs:
+                err_low = str(exc).lower()
+                if "thinking_config" in local_cfg and ("thinking" in err_low or "invalid_argument" in err_low or "invalid argument" in err_low):
                     logger.warning("Modelo %s no aceptó thinking_config; reintentando sin él.", target_model)
-                    config_kwargs.pop("thinking_config", None)
-                    return self._client.models.generate_content(
-                        model=target_model,
-                        contents=messages,
-                        config=types.GenerateContentConfig(**config_kwargs),
-                    )
-                if "503" in str(exc) or "UNAVAILABLE" in str(exc) or "429" in str(exc):
+                    local_cfg.pop("thinking_config", None)
+                    try:
+                        return self._client.models.generate_content(
+                            model=target_model,
+                            contents=messages,
+                            config=types.GenerateContentConfig(**local_cfg),
+                        )
+                    except Exception as inner_exc:
+                        if "503" in str(inner_exc) or "UNAVAILABLE" in str(inner_exc) or "429" in str(inner_exc) or "RESOURCE_EXHAUSTED" in str(inner_exc):
+                            last_exc = inner_exc
+                            continue
+                        raise
+                if "503" in str(exc) or "UNAVAILABLE" in str(exc) or "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
                     last_exc = exc
                     logger.warning("Modelo %s ocupado (%s); probando fallback...", target_model, exc)
                     continue

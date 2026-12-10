@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from http import HTTPStatus
@@ -21,6 +22,19 @@ from typing import Any
 
 _USAGE_CACHE_LOCK = threading.Lock()
 _USAGE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+_ISOLATED_CWD_DIR: str | None = None
+_LEVEL_SUFFIXES = ("-xhigh", "-high", "-medium", "-low")
+
+
+def _get_isolated_cwd() -> str:
+    """Return a reusable empty working directory so non-code agents avoid repo workspace token bloat."""
+    global _ISOLATED_CWD_DIR
+    if _ISOLATED_CWD_DIR and Path(_ISOLATED_CWD_DIR).exists():
+        return _ISOLATED_CWD_DIR
+    target = Path(tempfile.gettempdir()) / "agy_isolated_cwd"
+    target.mkdir(parents=True, exist_ok=True)
+    _ISOLATED_CWD_DIR = str(target)
+    return _ISOLATED_CWD_DIR
 
 
 def resolve_agy_binary() -> str | None:
@@ -108,6 +122,7 @@ def execute_agy_prompt(
     model: str = "",
     effort: str = "low",
     cwd: str | None = None,
+    use_repo_cwd: bool = False,
     timeout_sec: int = 180,
 ) -> dict[str, Any]:
     """Invoke the official `agy` CLI in headless print mode (`agy -p`) and return structured JSON."""
@@ -124,13 +139,31 @@ def execute_agy_prompt(
         }
 
     resolved_model = _MODEL_ALIASES.get(model.strip().lower(), model.strip())
+    clean_effort = (effort or "").strip().lower()
+    has_level_suffix = any(resolved_model.lower().endswith(sfx) for sfx in _LEVEL_SUFFIXES)
+
+    # `agy` CLI rejects `--model <model>-<level> --effort none` or conflicting levels.
+    if has_level_suffix and clean_effort in {"low", "medium", "high", "xhigh"}:
+        for sfx in _LEVEL_SUFFIXES:
+            if resolved_model.lower().endswith(sfx):
+                resolved_model = resolved_model[: -len(sfx)] + f"-{clean_effort}"
+                break
+        clean_effort = ""
+    elif has_level_suffix and clean_effort in {"none", "auto", "max"}:
+        clean_effort = ""
+
     cmd: list[str] = [agy_bin, "-p", prompt, "--output-format", "json", "--disable-slash-commands"]
     if resolved_model:
         cmd.extend(["--model", resolved_model])
-    if effort.strip():
-        cmd.extend(["--effort", effort.strip()])
+    if clean_effort:
+        cmd.extend(["--effort", clean_effort])
 
-    work_dir = cwd if (cwd and Path(cwd).exists()) else str(Path(__file__).resolve().parent.parent)
+    if cwd and Path(cwd).exists():
+        work_dir = cwd
+    elif use_repo_cwd:
+        work_dir = str(Path(__file__).resolve().parent.parent)
+    else:
+        work_dir = _get_isolated_cwd()
     t0 = time.perf_counter()
     try:
         proc = subprocess.run(
@@ -333,11 +366,15 @@ def make_handler(bridge_token: str = "", default_cwd: str | None = None):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"status": "error", "message": "prompt is required"})
                 return
 
+            use_repo_cwd = bool(req.get("use_repo_cwd", False))
+            explicit_cwd = str(req.get("cwd") or "")
+            chosen_cwd = explicit_cwd or (default_cwd if use_repo_cwd else None)
             result = execute_agy_prompt(
                 prompt=prompt,
                 model=str(req.get("model") or ""),
                 effort=str(req.get("effort") or "low"),
-                cwd=str(req.get("cwd") or "") or default_cwd,
+                cwd=chosen_cwd,
+                use_repo_cwd=use_repo_cwd,
                 timeout_sec=int(req.get("timeout_sec") or 180),
             )
             status_code = HTTPStatus.OK if result.get("status") == "ok" else HTTPStatus.BAD_GATEWAY

@@ -14,6 +14,7 @@ from src.agents.music_agent import build_music_agent
 from src.agents.orchestrator import OrchestratorService
 from src.agents.trainer_agent import build_trainer_agent
 from src.config import Settings
+from src.core.agent_catalog import resolve_model_alias
 from src.core.database import Database
 from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
@@ -178,19 +179,20 @@ def build_app_container(settings: Settings) -> AppContainer:
 
     tts_provider = build_tts_provider(settings)
 
-    # Apply persisted runtime overrides from SQLite if present
+    # Apply persisted runtime overrides from SQLite if present (enforcing Gemini-only models)
     saved = db.get_runtime_settings()
     if isinstance(saved.get("orchestrator_model"), str) and saved["orchestrator_model"].strip():
-        orchestrator.orchestrator_model = saved["orchestrator_model"].strip()
+        orchestrator.orchestrator_model = resolve_model_alias(saved["orchestrator_model"].strip())
     if isinstance(saved.get("max_history_messages"), int) and saved["max_history_messages"] >= 2:
         orchestrator.max_history_messages = int(saved["max_history_messages"])
     if isinstance(saved.get("agent_models"), dict):
         for agent_key, model_val in saved["agent_models"].items():
             if isinstance(model_val, str) and model_val.strip():
+                clean_m = resolve_model_alias(model_val.strip())
                 if agent_key == "orchestrator":
-                    orchestrator.orchestrator_model = model_val.strip()
+                    orchestrator.orchestrator_model = clean_m
                 elif agent_key in orchestrator.specialists:
-                    orchestrator.specialists[agent_key].model_name = model_val.strip()
+                    orchestrator.specialists[agent_key].model_name = clean_m
     if isinstance(saved.get("tts_max_chars"), int) and saved["tts_max_chars"] >= 100:
         if hasattr(tts_provider, "max_chars"):
             setattr(tts_provider, "max_chars", int(saved["tts_max_chars"]))

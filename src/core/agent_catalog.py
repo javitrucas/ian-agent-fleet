@@ -164,6 +164,7 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
 
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
+    "gemini-flash-lite-latest": (0.075, 0.30),
     "gemini-3.1-flash-lite": (0.075, 0.30),
     "gemini-3-flash-preview": (0.20, 1.20),
     "gemini-3.1-pro-preview": (1.25, 10.00),
@@ -185,47 +186,33 @@ MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
     "agy-cli/gemini-pro-orchestrator-neon": (0.0, 0.0),
     "agy-cli/gemini-pro-orchestrator": (0.0, 0.0),
     "agy-cli/gemini-pro-orchestrator-argon": (0.0, 0.0),
-    "agy-cli/claude-opus-5-5-low": (0.0, 0.0),
-    "agy-cli/claude-opus-5-5-medium": (0.0, 0.0),
-    "agy-cli/claude-opus-5-5-high": (0.0, 0.0),
-    "agy-cli/claude-sonnet-5-5-low": (0.0, 0.0),
-    "agy-cli/claude-sonnet-5-5-medium": (0.0, 0.0),
-    "agy-cli/claude-sonnet-5-5-high": (0.0, 0.0),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
 }
 
 _ALL_AGY_GEMINI_MODELS: list[dict[str, str]] = [
-    {"id": "agy-cli/gemini-4-carbon-low", "label": "Gemini 4 Carbon (Low) · Rápido Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-low", "label": "Gemini 4 Hydrogen (Low) · Rápido Pro (~4.3s)", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High) · Potente Pro (~5-6s)", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-xhigh", "label": "Gemini 4 Hydrogen (XHigh) · Máximo Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-carbon-low", "label": "Gemini 4 Carbon (Low) · Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-4-carbon-medium", "label": "Gemini 4 Carbon (Medium) · Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-4-carbon-high", "label": "Gemini 4 Carbon (High) · Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-4-neon-low", "label": "Gemini 4 Neon (Low) · Equilibrado Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-4-neon-medium", "label": "Gemini 4 Neon (Medium) · Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-4-neon-high", "label": "Gemini 4 Neon (High) · Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-4-neon-xhigh", "label": "Gemini 4 Neon (XHigh) · Máximo Pro", "provider": "agy_gemini"},
-    {"id": "agy-cli/gemini-4-hydrogen-low", "label": "Gemini 4 Hydrogen (Low) · Potente Pro", "provider": "agy_gemini"},
-    {"id": "agy-cli/gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium) · Pro", "provider": "agy_gemini"},
-    {"id": "agy-cli/gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High) · Pro", "provider": "agy_gemini"},
-    {"id": "agy-cli/gemini-4-hydrogen-xhigh", "label": "Gemini 4 Hydrogen (XHigh) · Máximo Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-pro-orchestrator-neon", "label": "Orchestrator (Neon) · agy Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-pro-orchestrator", "label": "Orchestrator (Carbon) · agy Pro", "provider": "agy_gemini"},
     {"id": "agy-cli/gemini-pro-orchestrator-argon", "label": "Orchestrator (Argon) · agy Pro", "provider": "agy_gemini"},
-    {"id": "agy-cli/default", "label": "Antigravity Pro · Default (`agy` cuenta Pro)", "provider": "agy_gemini"},
-]
-
-_ALL_AGY_CLAUDE_MODELS: list[dict[str, str]] = [
-    {"id": "agy-cli/claude-opus-5-5-low", "label": "Claude Opus 5.5 (Low) · agy Pro", "provider": "agy_claude"},
-    {"id": "agy-cli/claude-opus-5-5-medium", "label": "Claude Opus 5.5 (Medium) · agy Pro", "provider": "agy_claude"},
-    {"id": "agy-cli/claude-opus-5-5-high", "label": "Claude Opus 5.5 (High) · agy Pro", "provider": "agy_claude"},
-    {"id": "agy-cli/claude-sonnet-5-5-low", "label": "Claude Sonnet 5.5 (Low) · agy Pro", "provider": "agy_claude"},
-    {"id": "agy-cli/claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5 (Medium) · agy Pro", "provider": "agy_claude"},
-    {"id": "agy-cli/claude-sonnet-5-5-high", "label": "Claude Sonnet 5.5 (High) · agy Pro", "provider": "agy_claude"},
+    {"id": "agy-cli/default", "label": "Antigravity Pro · Default (`agy` Gemini Pro)", "provider": "agy_gemini"},
 ]
 
 _ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
-    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Ultra rápido · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-flash-lite-latest", "label": "Gemini Flash-Lite Latest (Ultra rápido · ~400ms · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Fallback · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Código · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-pro-latest", "label": "Gemini Pro Latest (AI Studio)", "provider": "api_studio"},
@@ -236,22 +223,20 @@ AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
     _ALL_API_DIRECT_MODELS[0],
     _ALL_API_DIRECT_MODELS[1],
     *_ALL_AGY_GEMINI_MODELS,
-    *_ALL_AGY_CLAUDE_MODELS,
     *_ALL_API_DIRECT_MODELS[2:],
 ]
 
 AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [
-    _ALL_AGY_GEMINI_MODELS[9],   # hydrogen-high
-    _ALL_AGY_GEMINI_MODELS[10],  # hydrogen-xhigh
-    _ALL_AGY_CLAUDE_MODELS[2],   # opus-5-5-high
-    _ALL_AGY_CLAUDE_MODELS[5],   # sonnet-5-5-high
-    *[m for m in _ALL_AGY_GEMINI_MODELS if m["id"] not in {"agy-cli/gemini-4-hydrogen-high", "agy-cli/gemini-4-hydrogen-xhigh"}],
-    *[m for m in _ALL_AGY_CLAUDE_MODELS if m["id"] not in {"agy-cli/claude-opus-5-5-high", "agy-cli/claude-sonnet-5-5-high"}],
-    _ALL_API_DIRECT_MODELS[5],   # gemini-4-hydrogen
-    _ALL_API_DIRECT_MODELS[3],   # 3.1-pro-customtools
-    _ALL_API_DIRECT_MODELS[2],   # 3.1-pro-preview
+    _ALL_AGY_GEMINI_MODELS[2],   # hydrogen-high
+    _ALL_AGY_GEMINI_MODELS[3],   # hydrogen-xhigh
+    _ALL_AGY_GEMINI_MODELS[0],   # hydrogen-low
+    *[m for m in _ALL_AGY_GEMINI_MODELS if m["id"] not in {"agy-cli/gemini-4-hydrogen-high", "agy-cli/gemini-4-hydrogen-xhigh", "agy-cli/gemini-4-hydrogen-low"}],
+    _ALL_API_DIRECT_MODELS[6],   # gemini-4-hydrogen
+    _ALL_API_DIRECT_MODELS[4],   # 3.1-pro-customtools
+    _ALL_API_DIRECT_MODELS[3],   # 3.1-pro-preview
     _ALL_API_DIRECT_MODELS[1],   # 3-flash-preview
-    _ALL_API_DIRECT_MODELS[0],   # 3.1-flash-lite
+    _ALL_API_DIRECT_MODELS[0],   # flash-lite-latest
+    _ALL_API_DIRECT_MODELS[2],   # 3.1-flash-lite
 ]
 
 
@@ -361,32 +346,32 @@ def resolve_engineer_sdk_thinking_level(db: Any) -> str:
 
 
 _MODEL_SHORTHAND_ALIASES: dict[str, str] = {
-    "opus": "agy-cli/claude-opus-5-5-high",
-    "claude-opus": "agy-cli/claude-opus-5-5-high",
-    "sonnet": "agy-cli/claude-sonnet-5-5-high",
-    "claude-sonnet": "agy-cli/claude-sonnet-5-5-high",
     "carbon": "agy-cli/gemini-4-carbon-low",
     "neon": "agy-cli/gemini-4-neon-medium",
     "hydrogen-low": "agy-cli/gemini-4-hydrogen-low",
     "hydrogen-medium": "agy-cli/gemini-4-hydrogen-medium",
     "hydrogen-high": "agy-cli/gemini-4-hydrogen-high",
     "hydrogen-xhigh": "agy-cli/gemini-4-hydrogen-xhigh",
-    "hydrogen": "gemini-4-hydrogen",
-    "flash-lite": "gemini-3.1-flash-lite",
+    "hydrogen": "agy-cli/gemini-4-hydrogen-low",
+    "flash-lite": "gemini-flash-lite-latest",
+    "flash-lite-latest": "gemini-flash-lite-latest",
+    "flash-3": "gemini-3-flash-preview",
 }
 
 
 def resolve_model_alias(raw_model: str) -> str:
-    """Normalize shorthand names (e.g. `opus` / `claude-opus-5-5-high` -> `agy-cli/...`)."""
+    """Normalize shorthand names cleanly using only Gemini-family models."""
     clean = (raw_model or "").strip()
     if not clean:
         return ""
     low = clean.lower()
     if low in _MODEL_SHORTHAND_ALIASES:
         return _MODEL_SHORTHAND_ALIASES[low]
+    if "claude" in low:
+        return "agy-cli/gemini-4-hydrogen-high" if "high" in low else "agy-cli/gemini-4-hydrogen-low"
     if low.startswith("agy-cli/"):
         return clean
-    if low.startswith(("claude-", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen-", "gemini-pro-orchestrator")):
+    if low.startswith(("gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen-", "gemini-pro-orchestrator")):
         return f"agy-cli/{clean}"
     return clean
 

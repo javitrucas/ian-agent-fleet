@@ -6,6 +6,7 @@ JSON tool-calling loop so `agy` can invoke local fleet tools cleanly.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
@@ -13,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from src.core.agent_catalog import infer_effort_for_model
@@ -125,6 +127,7 @@ def call_agy_bridge_prompt(
     prompt: str,
     model: str = "",
     effort: str = "low",
+    use_repo_cwd: bool = False,
     token: str = "",
     timeout_sec: float = 180.0,
 ) -> dict[str, Any]:
@@ -138,6 +141,7 @@ def call_agy_bridge_prompt(
             "prompt": prompt,
             "model": model,
             "effort": effort,
+            "use_repo_cwd": bool(use_repo_cwd),
             "timeout_sec": int(timeout_sec),
         },
         ensure_ascii=False,
@@ -170,11 +174,11 @@ def call_agy_bridge_prompt(
     return data
 
 
-def _extract_tool_call(text: str) -> tuple[str, dict[str, Any]] | None:
-    """Parse an optional `{\"tool_call\": {\"name\": ..., \"args\": {...}}}` block from model text."""
+def _extract_tool_calls(text: str) -> list[tuple[str, dict[str, Any]]]:
+    """Parse one `{"tool_call": ...}` or batched `{"tool_calls": [...]}` JSON block from model text."""
     raw = (text or "").strip()
-    if not raw or '"tool_call"' not in raw:
-        return None
+    if not raw or ('"tool_call"' not in raw and '"tool_calls"' not in raw):
+        return []
 
     candidates: list[str] = []
     for match in _JSON_BLOCK_RE.finditer(raw):
@@ -192,13 +196,31 @@ def _extract_tool_call(text: str) -> tuple[str, dict[str, Any]] | None:
             obj = json.loads(cand)
         except json.JSONDecodeError:
             continue
-        if isinstance(obj, dict) and isinstance(obj.get("tool_call"), dict):
+        if not isinstance(obj, dict):
+            continue
+        if isinstance(obj.get("tool_calls"), list):
+            batch: list[tuple[str, dict[str, Any]]] = []
+            for item in obj["tool_calls"]:
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("name") or "").strip()
+                args = item.get("args") if isinstance(item.get("args"), dict) else {}
+                if name:
+                    batch.append((name, args))
+            if batch:
+                return batch
+        if isinstance(obj.get("tool_call"), dict):
             tc = obj["tool_call"]
             name = str(tc.get("name") or "").strip()
             args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
             if name:
-                return name, args
-    return None
+                return [(name, args)]
+    return []
+
+
+def _extract_tool_call(text: str) -> tuple[str, dict[str, Any]] | None:
+    calls = _extract_tool_calls(text)
+    return calls[0] if calls else None
 
 
 def _format_tools_brief(tools: list[ToolSpec]) -> str:
@@ -253,8 +275,10 @@ def run_agent_via_agy_bridge(
         tool_protocol = (
             "\n\nPROTOCOLO DE HERRAMIENTAS DE LA FLOTA:\n"
             f"{tools_guide}\n"
-            "Si necesitas ejecutar una herramienta de la lista, responde ÚNICAMENTE con un JSON válido:\n"
+            "Si necesitas ejecutar una herramienta de la lista, responde ÚNICAMENTE con JSON válido:\n"
             '```json\n{"tool_call": {"name": "nombre_herramienta", "args": {...}}}\n```\n'
+            'Si necesitas lanzar varias herramientas independientes a la vez en paralelo, usa:\n'
+            '```json\n{"tool_calls": [{"name": "t1", "args": {...}}, {"name": "t2", "args": {...}}]}\n```\n'
             "Cuando ya tengas toda la información (o no necesites herramientas), responde directamente al usuario en español sin formato JSON."
             if tools
             else ""
@@ -276,69 +300,80 @@ def run_agent_via_agy_bridge(
             prompt=composed_prompt,
             model=cli_model,
             effort=resolved_effort,
+            use_repo_cwd=(agent_name == "engineer"),
             token=bridge_token,
         )
         total_in += int(res.get("input_tokens") or 0)
         total_out += int(res.get("output_tokens") or 0)
         raw_reply = str(res.get("reply") or "").strip()
 
-        parsed_call = _extract_tool_call(raw_reply) if tools else None
-        if parsed_call is None:
+        parsed_calls = _extract_tool_calls(raw_reply) if tools else []
+        if not parsed_calls:
             final_reply = raw_reply or "Listo."
             break
 
-        tool_name, tool_args = parsed_call
-        if on_event is not None:
-            on_event({"type": "tool_call", "agent": agent_name, "tool": tool_name})
-
-        spec = tool_map.get(tool_name)
-        if spec is None:
-            payload: dict[str, Any] = {"status": "error", "message": f"Herramienta desconocida: {tool_name}"}
-            status = "error"
-        else:
-            try:
-                raw_result = spec.func(**tool_args)
-                payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
-                status = str(payload.get("status", "ok"))
-            except Exception as exc:
-                logger.exception("Error ejecutando %s vía Puente Antigravity CLI", tool_name)
-                payload = {"status": "error", "message": str(exc)}
+        def _exec_bridge_tool(t_name: str, t_args: dict[str, Any]) -> tuple[dict[str, Any], str]:
+            if on_event is not None:
+                on_event({"type": "tool_call", "agent": agent_name, "tool": t_name})
+            spec = tool_map.get(t_name)
+            if spec is None:
+                payload: dict[str, Any] = {"status": "error", "message": f"Herramienta desconocida: {t_name}"}
                 status = "error"
+            else:
+                try:
+                    raw_result = spec.func(**t_args)
+                    payload = raw_result if isinstance(raw_result, dict) else {"result": raw_result}
+                    status = str(payload.get("status", "ok"))
+                except Exception as exc:
+                    logger.exception("Error ejecutando %s vía Puente Antigravity CLI", t_name)
+                    payload = {"status": "error", "message": str(exc)}
+                    status = "error"
+            if on_event is not None:
+                on_event({"type": "tool_result", "agent": agent_name, "tool": t_name, "status": status})
+            return payload, status
 
-        if on_event is not None:
-            on_event({"type": "tool_result", "agent": agent_name, "tool": tool_name, "status": status})
+        if len(parsed_calls) > 1:
+            with ThreadPoolExecutor(max_workers=min(4, len(parsed_calls))) as pool:
+                futs = [
+                    pool.submit(contextvars.copy_context().run, _exec_bridge_tool, tn, ta)
+                    for tn, ta in parsed_calls
+                ]
+                outcomes = [f.result() for f in futs]
+        else:
+            outcomes = [_exec_bridge_tool(parsed_calls[0][0], parsed_calls[0][1])]
 
-        if payload.get("status") == "confirmation_required" and "confirmation_id" in payload:
-            conf_id = int(payload["confirmation_id"])
-            row = db.get_pending_confirmation(conf_id, session_id=session_id)
-            pending_confirmations.append(
-                PendingConfirmationInfo(
-                    confirmation_id=conf_id,
-                    action_type=row["action_type"] if row else tool_name,
-                    summary_text=row["summary_text"] if row else payload.get("message", ""),
+        for (tool_name, tool_args), (payload, status) in zip(parsed_calls, outcomes, strict=True):
+            if payload.get("status") == "confirmation_required" and "confirmation_id" in payload:
+                conf_id = int(payload["confirmation_id"])
+                row = db.get_pending_confirmation(conf_id, session_id=session_id)
+                pending_confirmations.append(
+                    PendingConfirmationInfo(
+                        confirmation_id=conf_id,
+                        action_type=row["action_type"] if row else tool_name,
+                        summary_text=row["summary_text"] if row else payload.get("message", ""),
+                    )
                 )
-            )
 
-        preview = json.dumps(payload, ensure_ascii=False, default=str)[:1200]
-        db.log_tool_call(
-            session_id=session_id,
-            turn_id=turn_id,
-            agent_name=agent_name,
-            tool_name=tool_name,
-            arguments=tool_args,
-            result_preview=preview[:800],
-            status=status,
-        )
-        tools_executed.append(
-            ToolExecutionRecord(
+            preview = json.dumps(payload, ensure_ascii=False, default=str)[:1200]
+            db.log_tool_call(
+                session_id=session_id,
+                turn_id=turn_id,
                 agent_name=agent_name,
                 tool_name=tool_name,
                 arguments=tool_args,
                 result_preview=preview[:800],
                 status=status,
             )
-        )
-        scratchpad.append(f"- Llamaste `{tool_name}({json.dumps(tool_args, ensure_ascii=False)})` -> {preview}")
+            tools_executed.append(
+                ToolExecutionRecord(
+                    agent_name=agent_name,
+                    tool_name=tool_name,
+                    arguments=tool_args,
+                    result_preview=preview[:800],
+                    status=status,
+                )
+            )
+            scratchpad.append(f"- Llamaste `{tool_name}({json.dumps(tool_args, ensure_ascii=False)})` -> {preview}")
     else:
         final_reply = "Alcancé el límite de pasos para esta consulta; prueba a concretar un poco más."
 

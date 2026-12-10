@@ -29,7 +29,8 @@ class Database:
         with self._lock, self._conn:
             self._conn.executescript(
                 """
-                PRAGMA journal_mode=DELETE;
+                PRAGMA journal_mode=WAL;
+                PRAGMA synchronous=NORMAL;
                 PRAGMA busy_timeout=10000;
 
                 CREATE TABLE IF NOT EXISTS messages (
