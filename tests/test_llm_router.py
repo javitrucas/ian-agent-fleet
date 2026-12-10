@@ -375,3 +375,22 @@ def test_specialist_prevents_identical_tool_loop(tmp_path: Path) -> None:
         assert res.tools_executed[2].status == "loop_prevented"
     finally:
         db.close()
+
+
+def test_router_escalates_503_cooldown_and_resets_on_success() -> None:
+    class _FakeGemini(GoogleGenAIClient):
+        def __init__(self) -> None:
+            self._preferred_embed_model = None
+            self._cooldown_until = {}
+            self._last_cooldown_error = {}
+
+    router = ResilientLLMRouter(gemini_client=_FakeGemini())
+    _, cd1 = router._record_failure("gemma-4-31b-it", RuntimeError("503 UNAVAILABLE"))
+    _, cd2 = router._record_failure("gemma-4-31b-it", RuntimeError("504 DEADLINE_EXCEEDED"))
+    _, cd3 = router._record_failure("gemma-4-31b-it", RuntimeError("503 UNAVAILABLE"))
+    _, cd4 = router._record_failure("gemma-4-31b-it", RuntimeError("503 UNAVAILABLE"))
+    assert (cd1, cd2, cd3, cd4) == (20.0, 40.0, 80.0, 120.0)
+
+    router._record_success("gemma-4-31b-it", "google", 500)
+    _, cd_after = router._record_failure("gemma-4-31b-it", RuntimeError("503 UNAVAILABLE"))
+    assert cd_after == 20.0

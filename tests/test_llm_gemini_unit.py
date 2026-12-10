@@ -138,3 +138,18 @@ def test_json_schema_strips_empty_enum_values() -> None:
         }
     )
     assert schema.properties["scope"].enum == ["global", "calendar"]
+
+
+def test_google_genai_client_sets_35s_http_timeout(monkeypatch) -> None:
+    captured = {}
+
+    def _fake_client(*, api_key, http_options=None):
+        captured["api_key"] = api_key
+        captured["http_options"] = http_options
+        return SimpleNamespace(models=SimpleNamespace())
+
+    monkeypatch.setattr("src.core.llm_gemini.genai.Client", _fake_client)
+    GoogleGenAIClient(api_key="fake-key")
+    assert captured["http_options"] is not None
+    assert captured["http_options"].timeout == 35000
+    assert captured["http_options"].retry_options.attempts == 1

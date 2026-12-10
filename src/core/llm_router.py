@@ -147,6 +147,7 @@ class _ModelRuntimeState:
     successes_today: int = 0
     errors_429_today: int = 0
     errors_503_today: int = 0
+    consecutive_503: int = 0
 
 
 def _ensure_portable_to_gemini_messages(messages: list[Any]) -> list[Any]:
@@ -300,6 +301,7 @@ class ResilientLLMRouter:
             st.last_latency_ms = latency_ms
             st.calls_today += 1
             st.successes_today += 1
+            st.consecutive_503 = 0
             self.last_model_used = model_id
             self.last_provider_used = provider
 
@@ -339,6 +341,11 @@ class ResilientLLMRouter:
         with self._lock:
             now = time.monotonic()
             st = self._get_state(model_id, now)
+            if new_status == "overloaded_503":
+                st.consecutive_503 += 1
+                cooldown = min(120.0, 20.0 * (2 ** (st.consecutive_503 - 1)))
+            else:
+                st.consecutive_503 = 0
             st.status = new_status
             st.cooldown_until = now + cooldown
             st.last_error = err_str[:220]
