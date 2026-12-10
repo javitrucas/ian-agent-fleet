@@ -86,18 +86,71 @@ def _tokenize(text: str) -> list[str]:
     return [t for t in tokens if t not in _STOPWORDS]
 
 
+_CANONICAL_FOLDER_ALIASES: dict[str, str] = {
+    "inbox": "00_Inbox",
+    "00_inbox": "00_Inbox",
+    "bandeja": "00_Inbox",
+    "captura": "00_Inbox",
+    "proyectos": "01_Proyectos",
+    "proyecto": "01_Proyectos",
+    "01_proyectos": "01_Proyectos",
+    "projects": "01_Proyectos",
+    "areas": "02_Areas",
+    "area": "02_Areas",
+    "áreas": "02_Areas",
+    "área": "02_Areas",
+    "02_areas": "02_Areas",
+    "diario": "03_Diario",
+    "03_diario": "03_Diario",
+    "daily": "03_Diario",
+    "journal": "03_Diario",
+    "receta": "Recetas",
+    "recetas": "Recetas",
+    "cocina": "Recetas",
+    "gimnasio": "Gimnasio",
+    "gym": "Gimnasio",
+    "entreno": "Gimnasio",
+    "entrenos": "Gimnasio",
+    "fitness": "Gimnasio",
+    "idea": "Ideas",
+    "ideas": "Ideas",
+    "recordatorio": "Recordatorios",
+    "recordatorios": "Recordatorios",
+    "lectura": "Lecturas",
+    "lecturas": "Lecturas",
+    "libros": "Lecturas",
+    "memoria": "Memoria",
+}
+
+
+def _normalize_tags(tags: list[str] | None) -> list[str]:
+    """Normalize Obsidian tags into lowercase kebab-style tokens without leading #."""
+    cleaned: list[str] = []
+    for raw in tags or []:
+        tok = str(raw).strip().lstrip("#").lower()
+        tok = re.sub(r"\s+", "-", tok)
+        tok = re.sub(r"[^a-z0-9_áéíóúüñ-]+", "", tok).strip("-")
+        if tok and tok not in cleaned:
+            cleaned.append(tok)
+    return cleaned
+
+
 def _sanitize_folder_path(folder: str) -> str:
     """Normalize dynamic vault folder paths while blocking traversal or hidden dirs."""
     raw = folder.strip().replace("\\", "/").strip("/")
     if not raw:
         return ""
     parts: list[str] = []
-    for segment in raw.split("/"):
+    for idx, segment in enumerate(raw.split("/")):
         cleaned = re.sub(r'[<>:"|?*]+', "", segment).strip()
         if not cleaned or cleaned in {".", ".."} or cleaned.startswith("."):
             raise ValueError(f"Nombre de carpeta no válido: {folder}")
         if cleaned == "_templates":
             raise ValueError("La carpeta _templates está reservada para plantillas.")
+        if idx == 0:
+            alias = _CANONICAL_FOLDER_ALIASES.get(cleaned.lower())
+            if alias:
+                cleaned = alias
         parts.append(cleaned)
     return "/".join(parts)
 
@@ -552,11 +605,10 @@ class ObsidianVaultService:
         meta, body = _parse_frontmatter(raw)
         today = date.today().isoformat()
 
-        existing_tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
+        existing_tags = _normalize_tags(meta.get("tags") or [])
         if tags:
-            for tag in tags:
-                cleaned_tag = str(tag).strip().lower()
-                if cleaned_tag and cleaned_tag not in existing_tags:
+            for cleaned_tag in _normalize_tags(tags):
+                if cleaned_tag not in existing_tags:
                     existing_tags.append(cleaned_tag)
         meta["tags"] = existing_tags
         meta["updated"] = today
@@ -766,14 +818,14 @@ class ObsidianVaultService:
         dst_rel = dst.relative_to(self.vault_path).as_posix()
         pre_commit = self._git_backup_before_write(f"link {src_rel} <-> {dst_rel}")
         today = date.today().isoformat()
-        clean_shared = [str(t).strip().lower() for t in (shared_tags or []) if str(t).strip()]
+        clean_shared = _normalize_tags(shared_tags)
 
         def _inject_link(note_file: Path, link_stem: str) -> bool:
             raw = note_file.read_text(encoding="utf-8", errors="replace")
             meta, body = _parse_frontmatter(raw)
             changed = False
 
-            existing_tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
+            existing_tags = _normalize_tags(meta.get("tags") or [])
             for tag in clean_shared:
                 if tag not in existing_tags:
                     existing_tags.append(tag)
@@ -814,9 +866,114 @@ class ObsidianVaultService:
             "commit": post_commit,
         }
 
+    def vault_overview(self) -> dict[str, Any]:
+        """Summarize vault folders, pending Inbox notes, orphan notes, and top tags for triage."""
+        graph = self.get_notes_graph()
+        folder_counts: dict[str, int] = {}
+        inbox_notes: list[dict[str, Any]] = []
+        orphan_notes: list[dict[str, Any]] = []
+
+        for node in graph["nodes"]:
+            folder = node["folder"]
+            folder_counts[folder] = folder_counts.get(folder, 0) + 1
+            if folder == "00_Inbox":
+                inbox_notes.append(
+                    {
+                        "path": node["id"],
+                        "title": node["title"],
+                        "tags": node["tags"],
+                        "summary": node["summary"],
+                        "updated": node["updated"],
+                    }
+                )
+            if node["degree"] == 0 or not node["tags"]:
+                orphan_notes.append(
+                    {
+                        "path": node["id"],
+                        "title": node["title"],
+                        "folder": folder,
+                        "tags": node["tags"],
+                        "degree": node["degree"],
+                    }
+                )
+
+        return {
+            "total_notes": len(graph["nodes"]),
+            "total_edges": len(graph["edges"]),
+            "folders": dict(sorted(folder_counts.items())),
+            "inbox_pending_count": len(inbox_notes),
+            "inbox_pending": inbox_notes,
+            "orphan_notes_count": len(orphan_notes),
+            "orphan_notes": orphan_notes[:20],
+            "top_tags": graph["tags"][:15],
+        }
+
+    def append_daily_note(
+        self,
+        entry: str,
+        section_title: str = "",
+        tags: list[str] | None = None,
+        note_date: str = "",
+    ) -> dict[str, Any]:
+        """Create or append a dated entry inside `03_Diario/YYYY-MM-DD.md` without duplicates."""
+        target_day = (note_date or "").strip() or date.today().isoformat()
+        rel_path = f"03_Diario/{_slugify(target_day)}.md"
+        clean_tags = _normalize_tags(["diario", *(tags or [])])
+        target = self._resolve_safe_path(rel_path)
+
+        if target.exists() and target.is_file():
+            return self.append_or_edit_note(
+                relative_path=rel_path,
+                section_content=entry,
+                section_title=section_title,
+                mode="append_dated_section",
+                tags=clean_tags,
+            )
+
+        heading = f"## {section_title.strip()}\n\n" if section_title.strip() else ""
+        return self.create_note(
+            folder="03_Diario",
+            title=target_day,
+            content=f"{heading}{entry.strip()}",
+            tags=clean_tags,
+            summary=f"Bitácora diaria del {target_day}.",
+            force_new=True,
+        )
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose Librarian + Semantic Linking tools as provider-agnostic ToolSpecs."""
         return [
+            ToolSpec(
+                name="vault_overview",
+                description=(
+                    "Devuelve un mapa rápido del vault: conteo por carpeta, notas pendientes en 00_Inbox/, "
+                    "notas huérfanas sin enlaces/tags y top de etiquetas."
+                ),
+                parameters={"type": "object", "properties": {}},
+                func=self.vault_overview,
+            ),
+            ToolSpec(
+                name="append_daily_note",
+                description=(
+                    "Añade una entrada en el diario de hoy (03_Diario/AAAA-MM-DD.md), creándolo si no existe "
+                    "o añadiendo sección si ya existe, sin duplicar archivos."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "entry": {"type": "string", "description": "Texto Markdown de la entrada diaria."},
+                        "section_title": {"type": "string", "description": "Subtítulo opcional de la entrada."},
+                        "tags": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Etiquetas opcionales en minúsculas.",
+                        },
+                        "note_date": {"type": "string", "description": "Fecha AAAA-MM-DD opcional (por defecto hoy)."},
+                    },
+                    "required": ["entry"],
+                },
+                func=self.append_daily_note,
+            ),
             ToolSpec(
                 name="list_notes",
                 description="Lista las notas Markdown del vault de Obsidian, sus carpetas disponibles o una carpeta concreta.",

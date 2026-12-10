@@ -4,6 +4,8 @@ import remarkGfm from "remark-gfm";
 import {
   Activity,
   Bell,
+  BookOpen,
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -16,9 +18,11 @@ import {
   PhoneOff,
   Plus,
   Send,
+  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
+  Wallet,
 } from "lucide-react";
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
@@ -1326,7 +1330,7 @@ export function App() {
       <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
-      <header className="relative z-20 shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/8">
+      <header className="relative z-20 shrink-0 flex items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
         <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-slate-400">
           <span
             aria-hidden="true"
@@ -1348,7 +1352,7 @@ export function App() {
             type="button"
             onClick={() => toggleDrawer("notifications")}
             aria-label="Abrir buzón de avisos y recordatorios"
-            className={`relative pressable glass-pill p-2 rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+            className={`relative pressable glass-pill min-w-[42px] min-h-[42px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
               openDrawer === "notifications"
                 ? "border-amber-400/50 text-amber-200 bg-white/10"
                 : "text-slate-300 hover:text-white hover:border-white/25"
@@ -1370,7 +1374,7 @@ export function App() {
               aria-expanded={menuOpen}
               aria-haspopup="menu"
               aria-label="Abrir menú de vistas"
-              className={`pressable glass-pill px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+              className={`pressable glass-pill min-h-[42px] px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                 menuOpen || openDrawer
                   ? "border-amber-400/50 text-amber-200 bg-white/10"
                   : "text-slate-300 hover:text-white hover:border-white/25"
@@ -1423,11 +1427,11 @@ export function App() {
           isResizingStage ? "cursor-col-resize select-none" : ""
         }`}
       >
-        {/* Left Living Fleet Stage (pure circular spheres drifting freely; grows when widened) */}
+        {/* Left Living Fleet Stage (compact horizontal dock on mobile, drifting orbital spheres on desktop) */}
         <aside
           aria-label="Flota de agentes"
           style={{ "--stage-width": `${stageWidthPct}%` } as React.CSSProperties}
-          className="w-full md:w-[var(--stage-width)] md:min-w-[230px] md:max-w-[66vw] shrink-0 border-b md:border-b-0 border-white/8 px-3 pt-1 pb-2 md:p-2 flex flex-col items-center justify-center overflow-hidden"
+          className="w-full md:w-[var(--stage-width)] md:min-w-[230px] md:max-w-[66vw] shrink-0 p-0 md:p-2 flex flex-col items-center justify-center overflow-hidden"
         >
           <IanFace
             layoutMode="rail"
@@ -1736,7 +1740,7 @@ export function App() {
           </div>
 
           {/* Sticky Centered Composer */}
-          <div className="w-full max-w-3xl mx-auto px-4 sm:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shrink-0 space-y-2.5">
+          <div className="w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,env(safe-area-inset-bottom))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
             {liveJobsSnap.running.filter((j) => j.mode === "background").length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 {liveJobsSnap.running
@@ -1875,6 +1879,7 @@ export function App() {
               ) : (
                 <input
                   type="text"
+                  enterKeyHint="send"
                   aria-label="Escribe un mensaje para Ian"
                   autoComplete="off"
                   value={inputText}
@@ -1890,8 +1895,8 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder="Escríbele a Ian o pulsa Llamar para hablar…"
-                  className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-2 focus:outline-none min-w-0"
+                  placeholder="Escríbele a Ian o pulsa el teléfono…"
+                  className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
 
@@ -1900,7 +1905,7 @@ export function App() {
                   type="button"
                   onClick={() => stopAudioPlayback(true)}
                   aria-label="Cortar voz del agente"
-                  className="pressable p-2 rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40 hover:bg-rose-500/30 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+                  className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40 hover:bg-rose-500/30 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
                   title="Cortar voz del agente"
                 >
                   <VolumeX className="w-4 h-4" aria-hidden="true" />
@@ -1912,7 +1917,7 @@ export function App() {
                   type="submit"
                   disabled={!inputText.trim() || avatarState === "thinking"}
                   aria-label="Enviar mensaje"
-                  className="pressable p-2.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  className="pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   title="Enviar mensaje"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
@@ -1920,6 +1925,45 @@ export function App() {
               )}
             </form>
           </div>
+
+          {/* Mobile Thumb Navigation Dock: 1-tap access to Chat & primary Drawers */}
+          <nav
+            aria-label="Navegación rápida móvil"
+            className="md:hidden shrink-0 border-t border-white/10 bg-black/25 backdrop-blur-md px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1"
+          >
+            {(
+              [
+                { id: "chat", label: "Chat", icon: MessageSquare, activeColor: "text-amber-200" },
+                { id: "calendar", label: "Agenda", icon: Calendar, activeColor: "text-sky-300" },
+                { id: "notes", label: "Notas", icon: BookOpen, activeColor: "text-amber-300" },
+                { id: "finances", label: "Finanzas", icon: Wallet, activeColor: "text-emerald-300" },
+                { id: "settings", label: "Ajustes", icon: SlidersHorizontal, activeColor: "text-orange-300" },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = tab.id === "chat" ? openDrawer === null : openDrawer === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === "chat") {
+                      setOpenDrawer(null);
+                    } else {
+                      toggleDrawer(tab.id);
+                    }
+                  }}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`pressable min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
+                    isActive ? `${tab.activeColor} bg-white/[0.06]` : "text-slate-400"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </section>
       </main>
 

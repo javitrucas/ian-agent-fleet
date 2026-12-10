@@ -227,3 +227,60 @@ def test_dynamic_folders_tags_move_and_two_stage_semantic_linking(tmp_path: Path
         assert "nutricion-deportiva" in rec_note["frontmatter"]["tags"]
     finally:
         db.close()
+
+
+def test_canonical_folders_daily_note_and_vault_overview(tmp_path: Path) -> None:
+    vault = tmp_path / "vault_demo"
+    svc = ObsidianVaultService(vault_path=vault)
+    svc.initialize_vault()
+
+    # Alias folder normalization ('recetas' -> 'Recetas', 'gym' -> 'Gimnasio') + clean tag normalization
+    r_rec = svc.create_note(
+        folder="recetas",
+        title="Tortilla de claras",
+        content="Claras de huevo con avena.",
+        tags=["#Desayuno Proteico", "cocina"],
+    )
+    assert r_rec["status"] == "created"
+    assert r_rec["folder"] == "Recetas"
+
+    r_gym = svc.create_note(
+        folder="gym",
+        title="Series Hyrox",
+        content="8x1000m carrera + sled push.",
+        tags=["Hyrox"],
+    )
+    assert r_gym["status"] == "created"
+    assert r_gym["folder"] == "Gimnasio"
+
+    # Unconnected inbox note with no tags should show up in inbox_pending & orphan_notes
+    r_orphan = svc.create_note(
+        folder="inbox",
+        title="Apunte suelto sin tags",
+        content="Mirar seguro coche.",
+        tags=[],
+    )
+    assert r_orphan["status"] == "created"
+    assert r_orphan["folder"] == "00_Inbox"
+
+    # Daily note creation + second append same day without duplication
+    d1 = svc.append_daily_note("Arranque del día con energía.", section_title="Mañana", tags=["#Enfoque Diario"], note_date="2026-12-10")
+    assert d1["status"] == "created"
+    assert d1["path"] == "03_Diario/2026-12-10.md"
+
+    d2 = svc.append_daily_note("Entreno completado por la tarde.", section_title="Tarde", note_date="2026-12-10")
+    assert d2["status"] == "updated"
+    assert d2["path"] == "03_Diario/2026-12-10.md"
+    daily_read = svc.read_note("03_Diario/2026-12-10.md")
+    assert "Arranque del día con energía." in daily_read["content"]
+    assert "Entreno completado por la tarde." in daily_read["content"]
+    assert "enfoque-diario" in daily_read["frontmatter"]["tags"]
+
+    overview = svc.vault_overview()
+    assert overview["inbox_pending_count"] == 1
+    assert overview["inbox_pending"][0]["path"] == "00_Inbox/Apunte suelto sin tags.md"
+    orphan_paths = {item["path"] for item in overview["orphan_notes"]}
+    assert "00_Inbox/Apunte suelto sin tags.md" in orphan_paths
+    assert overview["folders"]["Recetas"] == 1
+    assert overview["folders"]["Gimnasio"] == 1
+

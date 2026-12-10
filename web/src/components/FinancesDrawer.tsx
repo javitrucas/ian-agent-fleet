@@ -538,27 +538,27 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
         ) : (
           <div className={`space-y-6 transition-opacity duration-150 ${loading ? "opacity-65" : "opacity-100"}`}>
             {/* KPI Summary Strip with hairline dividers and vs-history deltas */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 relative overflow-hidden">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400/70 to-transparent" />
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Ingresos</p>
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Ingresos</p>
                   {incomeDelta && (
                     <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-300">
                       {incomeDelta.text}
                     </span>
                   )}
                 </div>
-                <p className="font-display font-mono-tabular text-2xl font-semibold text-amber-200 mt-1.5">{eur(k.total_income)}</p>
-                <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
-                  Media hist: {eur(k.hist_avg_income)}
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-amber-200 mt-1.5">{eur(k.total_income)}</p>
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
+                  Hist: {eur(k.hist_avg_income)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 relative overflow-hidden">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-rose-400/65 to-transparent" />
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Consumo</p>
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Consumo</p>
                   {consumptionDelta && (
                     <span
                       className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
@@ -571,31 +571,31 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="font-display font-mono-tabular text-2xl font-semibold text-slate-100 mt-1.5">
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-slate-100 mt-1.5">
                   {eur(k.total_consumption)}
                 </p>
-                <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
-                  Media hist: {eur(k.hist_avg_consumption)}
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
+                  Hist: {eur(k.hist_avg_consumption)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-4 relative overflow-hidden">
+              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400/80 to-transparent" />
-                <p className="text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-                  <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" /> Ahorro / Inversión
+                <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                  <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Ahorro
                 </p>
-                <p className="font-display font-mono-tabular text-2xl font-semibold text-emerald-300 mt-1.5">
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-emerald-300 mt-1.5">
                   {k.savings_rate_pct.toFixed(1)}%
                 </p>
-                <p className="font-mono-tabular text-[11px] text-emerald-200 mt-1">
-                  {eur(k.net_savings)} · Inv: {eur(k.total_investment)}
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-emerald-200 mt-1 truncate">
+                  {eur(k.net_savings)} · Inv {eur(k.total_investment)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 relative overflow-hidden">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/70 to-transparent" />
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Gasto Diario</p>
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Gasto/día</p>
                   {dailyDelta && (
                     <span
                       className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
@@ -608,9 +608,9 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="font-display font-mono-tabular text-2xl font-semibold text-slate-100 mt-1.5">{eur(k.daily_avg)}</p>
-                <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
-                  Ritmo hist: {eur(k.hist_avg_daily)}/día
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-slate-100 mt-1.5">{eur(k.daily_avg)}</p>
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
+                  Hist: {eur(k.hist_avg_daily)}/día
                 </p>
               </div>
             </div>
@@ -766,21 +766,21 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                       {eur(filteredTxTotal)}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                     <input
                       type="search"
                       aria-label="Filtrar movimientos por concepto o método"
                       value={txQuery}
                       onChange={(e) => setTxQuery(e.target.value)}
                       placeholder="Buscar concepto…"
-                      className="w-44 bg-white/[0.03] border border-white/10 rounded-full px-3 py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      className="w-full sm:w-44 bg-white/[0.03] border border-white/10 rounded-full px-3 py-1.5 sm:py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                     />
                     <select
                       aria-label="Filtrar movimientos por categoría"
                       value={txCategory}
                       onChange={(e) => setTxCategory(e.target.value)}
                       style={{ backgroundColor: "var(--surface-select)" }}
-                      className="border border-white/15 rounded-full px-3 py-1 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      className="w-full sm:w-auto border border-white/15 rounded-full px-3 py-1.5 sm:py-1 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                     >
                       <option value="">Todas las categorías</option>
                       {txCategories.map((c) => (

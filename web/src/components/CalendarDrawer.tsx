@@ -196,23 +196,56 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="calendar-drawer-title" maxWidthClass="max-w-4xl">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300">
-            <CalendarIcon className="w-4 h-4" aria-hidden="true" />
+      {/* Header */}
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
+              <CalendarIcon className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 id="calendar-drawer-title" className="font-display text-base sm:text-lg font-semibold text-white truncate">
+                Calendario · Claudia
+              </h2>
+              <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+                {data?.mode === "mock" ? "Simulador" : "Google Calendar"} · {data?.timezone || "Europe/Dublin"}
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 id="calendar-drawer-title" className="font-display text-lg font-semibold text-white">
-              Calendario · Claudia
-            </h2>
-            <p className="text-xs text-slate-400">
-              {data?.mode === "mock" ? "Simulador" : "Google Calendar en vivo"} · {data?.timezone || "Europe/Dublin"}
-            </p>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowCreateForm((v) => !v)}
+              aria-expanded={showCreateForm}
+              className="pressable min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-200 text-xs flex items-center gap-1 hover:bg-sky-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Nuevo</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRefresh}
+              aria-label="Actualizar calendario"
+              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              title="Actualizar"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar calendario"
+              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              title="Cerrar (Esc)"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
         </div>
 
         {/* View switcher + Navigation */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="glass-pill rounded-xl p-0.5 flex text-xs" role="group" aria-label="Vista del calendario">
             {(
               [
@@ -227,7 +260,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                 type="button"
                 aria-pressed={viewMode === v.id}
                 onClick={() => onChangeView(v.id, anchorDate)}
-                className={`pressable px-2.5 py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                className={`pressable min-h-[34px] px-2.5 py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                   viewMode === v.id ? "bg-sky-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
                 }`}
               >
@@ -236,70 +269,40 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={goToday}
-            className="pressable glass-pill px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-          >
-            Hoy
-          </button>
-
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 ml-auto">
+            <button
+              type="button"
+              onClick={goToday}
+              className="pressable glass-pill min-h-[34px] px-2.5 py-1 rounded-lg text-xs text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            >
+              Hoy
+            </button>
             <button
               type="button"
               onClick={() => stepPeriod(-1)}
               aria-label="Periodo anterior"
-              className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
-            <span className="text-xs font-medium text-slate-200 min-w-[130px] text-center capitalize">
+            <span className="text-xs font-medium text-slate-200 min-w-[106px] sm:min-w-[130px] text-center capitalize truncate">
               {headingLabel}
             </span>
             <button
               type="button"
               onClick={() => stepPeriod(1)}
               aria-label="Periodo siguiente"
-              className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
-            aria-expanded={showCreateForm}
-            className="pressable px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200 text-xs flex items-center gap-1 hover:bg-sky-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Nuevo
-          </button>
-
-          <button
-            type="button"
-            onClick={onRefresh}
-            aria-label="Actualizar calendario"
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            title="Actualizar"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar calendario"
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            title="Cerrar (Esc)"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
         </div>
       </div>
 
       {/* Pending confirmation banner */}
       {data?.pending_confirmation && (
-        <div className="mx-6 mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="mx-4 sm:mx-6 mt-3 sm:mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs text-amber-100">
             <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{data.pending_confirmation.summary_text}</span>
@@ -314,14 +317,14 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                   data.pending_confirmation!.action_type === "force_overlap",
                 )
               }
-              className="pressable px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+              className="pressable px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
             >
               Confirmar
             </button>
             <button
               type="button"
               onClick={() => onResolveConfirmation(data.pending_confirmation!.confirmation_id, false, false)}
-              className="pressable px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               Cancelar
             </button>
@@ -331,7 +334,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
 
       {/* Quick Create Event Form */}
       {showCreateForm && (
-        <form onSubmit={submitCreate} className="mx-6 mt-4 glass-pill rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2.5">
+        <form onSubmit={submitCreate} className="mx-4 sm:mx-6 mt-3 sm:mt-4 glass-pill rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2.5">
           <input
             type="text"
             required
@@ -400,7 +403,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
       )}
 
       {/* Main calendar canvas + side event/day inspector */}
-      <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-5 min-h-0">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5 min-h-0">
         <div className="lg:col-span-2 flex flex-col min-h-0">
           {/* MONTH VIEW */}
           {viewMode === "month" && (
@@ -412,7 +415,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-7 gap-1.5 flex-1">
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5 flex-1">
                 {monthCells.map((cell) => {
                   const iso = toIsoDate(cell);
                   const inMonth = cell.getMonth() === anchorDate.getMonth();
@@ -428,7 +431,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         setSelectedDayIso(iso);
                         setSelectedEvent(dayEvents[0]?.event || null);
                       }}
-                      className={`pressable min-h-[74px] rounded-xl p-1.5 text-left flex flex-col gap-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                      className={`pressable min-h-[48px] sm:min-h-[74px] rounded-xl p-1 sm:p-1.5 text-center sm:text-left flex flex-col items-center sm:items-stretch justify-between sm:justify-start gap-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                         isSelected
                           ? "border-sky-400/60 bg-sky-500/12"
                           : isToday
@@ -444,7 +447,24 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         {cell.getDate()}
                       </span>
 
-                      <div className="space-y-0.5 w-full overflow-hidden">
+                      {/* Mobile: clean event dots so 7 columns stay spacious and legible */}
+                      {dayEvents.length > 0 && (
+                        <div className="flex sm:hidden items-center justify-center gap-0.5 pb-0.5">
+                          {dayEvents.slice(0, 3).map((occ) => (
+                            <span
+                              key={`${occ.event.id}-${occ.dayIso}-dot`}
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: calendarColor(occ.event.calendar_name) }}
+                            />
+                          ))}
+                          {dayEvents.length > 3 && (
+                            <span className="text-[8px] font-mono text-slate-400">+</span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Desktop: compact event title pills */}
+                      <div className="hidden sm:block space-y-0.5 w-full overflow-hidden">
                         {dayEvents.slice(0, 2).map((occ) => (
                           <div
                             key={`${occ.event.id}-${occ.dayIso}`}

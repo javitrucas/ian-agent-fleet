@@ -881,7 +881,8 @@ export const IanFace: React.FC<IanFaceProps> = ({
   const centerRoles: AvatarRole[] =
     normalizedActive.length > 0 ? normalizedActive : ["orchestrator"];
   const orbitRoles = ALL_ROLES.filter((r) => !centerRoles.includes(r));
-  const primaryProfile = ROLE_PROFILES[centerRoles[centerRoles.length - 1] || "orchestrator"];
+  const primaryRole: AvatarRole = centerRoles[centerRoles.length - 1] || "orchestrator";
+  const primaryProfile = ROLE_PROFILES[primaryRole];
 
   const activeHalo =
     state === "error"
@@ -985,101 +986,124 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
   if (layoutMode === "rail") {
     if (!isDesktop) {
-      // Compact mobile spotlight + pure circular floating mini-orbs (zero rectangular boxes)
+      const mobileStateLabel =
+        state === "thinking"
+          ? "Pensando…"
+          : state === "speaking"
+            ? "Hablando"
+            : state === "listening"
+              ? callActive
+                ? "En llamada"
+                : "Escuchando"
+              : state === "error"
+                ? "Error"
+                : primaryProfile.profession;
+
       return (
-        <div className="relative flex flex-col items-center select-none w-full gap-2">
-          <div className="relative flex items-center justify-center w-full pt-1">
+        <div className="relative flex flex-col select-none w-full gap-1.5 px-3 py-2 border-b border-white/8 bg-white/[0.015]">
+          <div className="flex items-center justify-between gap-2.5 w-full min-h-[48px]">
+            {/* Focal agent compact button (~48px height, saves ~220px for chat on mobile) */}
+            <button
+              type="button"
+              onClick={() => onInspectAgent(primaryRole)}
+              aria-label={`Ver ficha de ${primaryProfile.name} (${primaryProfile.profession})`}
+              className="pressable flex items-center gap-2.5 min-w-0 text-left rounded-full pr-2 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+            >
+              <div className="relative shrink-0">
+                <div
+                  ref={auraRef}
+                  aria-hidden="true"
+                  className={`${
+                    callActive && state === "listening" ? "" : "animate-aura-breathe"
+                  } pointer-events-none absolute -inset-2 rounded-full transition-opacity duration-300`}
+                  style={{
+                    background: activeHalo,
+                    transform: callActive && state === "listening" ? `scale(${scaleVoice})` : undefined,
+                  }}
+                />
+                <div
+                  className="relative z-10 w-11 h-11 agent-orb-surface rounded-full flex items-center justify-center"
+                  style={
+                    {
+                      border: `2px solid ${state === "idle" ? primaryProfile.ringStyle : primaryProfile.color}`,
+                      boxShadow: `0 4px 14px ${primaryProfile.color}36, inset 0 0 10px ${primaryProfile.color}1a`,
+                      "--agent-color": primaryProfile.color,
+                    } as React.CSSProperties
+                  }
+                >
+                  <OrganicFaceSvg
+                    role={primaryRole}
+                    state={state}
+                    sizeClass="w-8 h-6"
+                    phaseOffset={0}
+                    paused={stagePaused}
+                    reducedMotion={reducedMotion}
+                    pointerNormRef={pointerNormRef}
+                    voiceEnergyRef={voiceEnergyRef}
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0 leading-tight">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[13px] font-semibold text-white truncate" translate="no">
+                    {primaryProfile.name}
+                  </span>
+                  {state !== "idle" && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full animate-pulse shrink-0"
+                      style={{ backgroundColor: state === "error" ? "#fb7185" : primaryProfile.color }}
+                    />
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 truncate max-w-[130px]">{mobileStateLabel}</p>
+              </div>
+            </button>
+
+            {/* Horizontal scrollable specialist dock (tap any specialist orb to inspect/switch focus) */}
             <div
-              ref={auraRef}
-              className={`${
-                callActive && state === "listening" ? "" : "animate-aura-breathe"
-              } pointer-events-none absolute w-[156px] h-[156px] rounded-full transition-opacity duration-300`}
-              style={{
-                background: activeHalo,
-                transform: callActive && state === "listening" ? `scale(${scaleVoice})` : undefined,
-              }}
-            />
-            <div className="relative z-10 flex items-center justify-center gap-3">
-              {centerRoles.map((role, idx) => {
+              className="flex-1 min-w-0 flex items-center justify-end gap-1 overflow-x-auto no-scrollbar touch-pan-x pl-1"
+              aria-label="Especialistas de la flota"
+            >
+              {orbitRoles.map((role, idx) => {
                 const prof = ROLE_PROFILES[role];
-                const isMulti = centerRoles.length > 1;
+                const isActive = centerRoles.includes(role);
                 return (
                   <button
                     key={role}
                     type="button"
                     onClick={() => onInspectAgent(role)}
-                    aria-label={`Ver ficha de ${prof.name}`}
-                    className="group flex flex-col items-center gap-1.5 rounded-full p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                    aria-label={`${prof.name} — ${prof.profession}`}
+                    title={`${prof.name} · ${prof.profession}`}
+                    className="pressable shrink-0 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   >
-                    <div
-                      className={`${isMulti ? "w-18 h-18" : "w-22 h-22"} agent-orb-surface rounded-full flex items-center justify-center relative`}
+                    <span
+                      className="w-8 h-8 rounded-full flex items-center justify-center agent-orb-surface"
                       style={
                         {
-                          border: `2px solid ${state === "idle" ? prof.ringStyle : prof.color}`,
-                          boxShadow: `0 8px 24px ${prof.color}36, inset 0 0 18px ${prof.color}1a`,
+                          border: `1.5px solid ${isActive ? prof.color : prof.ringStyle}`,
+                          boxShadow: `0 2px 8px ${prof.color}24, inset 0 0 6px ${prof.color}14`,
                           "--agent-color": prof.color,
                         } as React.CSSProperties
                       }
                     >
                       <OrganicFaceSvg
                         role={role}
-                        state={state}
-                        sizeClass={isMulti ? "w-14 h-9" : "w-16 h-11"}
-                        phaseOffset={idx * 0.7}
+                        state={isActive ? state : "idle"}
+                        sizeClass="w-5.5 h-4"
+                        phaseOffset={idx * 0.9}
                         paused={stagePaused}
                         reducedMotion={reducedMotion}
-                        pointerNormRef={pointerNormRef}
-                        voiceEnergyRef={voiceEnergyRef}
+                        isOrbit
                       />
-                    </div>
-                    <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {statusFeedbackBlock}
-
-          <div className="flex items-center justify-center flex-wrap gap-3 px-2 pt-0.5">
-            {orbitRoles.map((role, idx) => {
-              const prof = ROLE_PROFILES[role];
-              return (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => onInspectAgent(role)}
-                  aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
-                  title={`${prof.name} · ${prof.profession}`}
-                  className="pressable group flex flex-col items-center gap-1 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-                >
-                  <span
-                    className="w-10 h-10 rounded-full flex items-center justify-center agent-orb-surface transition-transform duration-150 group-hover:scale-110"
-                    style={
-                      {
-                        border: `1.5px solid ${prof.ringStyle}`,
-                        boxShadow: `0 3px 12px ${prof.color}28, inset 0 0 10px ${prof.color}16`,
-                        "--agent-color": prof.color,
-                      } as React.CSSProperties
-                    }
-                  >
-                    <OrganicFaceSvg
-                      role={role}
-                      state="idle"
-                      sizeClass="w-7 h-5"
-                      phaseOffset={idx * 0.9}
-                      paused={stagePaused}
-                      reducedMotion={reducedMotion}
-                      isOrbit
-                    />
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-medium" translate="no">
-                    {prof.name}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {(state === "speaking" || state === "error" || (callActive && state === "listening")) && statusFeedbackBlock}
         </div>
       );
     }
