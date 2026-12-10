@@ -270,3 +270,52 @@ def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Pa
         assert called_specs[-1]["model_name"] == "gemini-4-hydrogen"
     finally:
         container.db.close()
+
+
+def test_engineer_git_panel_diff_artifact_and_github_pr_guards(tmp_path: Path) -> None:
+    import subprocess
+    from src.tools.graphics import current_artifacts_var
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "app.py").write_text("def greet():\n    return 'hola'\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-b", "main"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@local"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "remote", "add", "origin", "git@github.com:javitrucas/ian-agent-fleet.git"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "add", "src/app.py"], cwd=str(repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+
+    container = build_app_container(_make_settings(tmp_path, repo))
+    try:
+        eng = container.engineer_service
+        eng.create_feature_branch("feat/code-ui", confirmed=True)
+        eng.apply_code_edit("src/app.py", mode="patch", target="return 'hola'", replacement="return 'hola v2'", confirmed=True)
+
+        panel = eng.get_repo_git_panel()
+        assert panel["git_initialized"] is True
+        assert panel["current_branch"] == "feat/code-ui"
+        assert panel["github_repo"] == "javitrucas/ian-agent-fleet"
+        assert "https://github.com/javitrucas/ian-agent-fleet/compare/main...feat/code-ui" in panel["compare_url"]
+        assert any(f["path"] == "src/app.py" for f in panel["changed_files"])
+        assert "+    return 'hola v2'" in panel["unified_diff"]
+
+        # Preview diff inside chat registers a VisualArtifact with kind='code'
+        token = current_artifacts_var.set([])
+        try:
+            diff_res = eng.preview_code_diff_in_chat(title="Cambio en app.py", summary="Actualiza saludo")
+            arts = current_artifacts_var.get()
+        finally:
+            current_artifacts_var.reset(token)
+
+        assert diff_res["status"] == "ok"
+        assert diff_res["additions"] >= 1
+        assert arts is not None and len(arts) == 1
+        assert arts[0].kind == "code"
+        assert "hola v2" in arts[0].html
+
+        # PR requires confirmed=True and clean working tree
+        assert eng.create_github_pr("PR Test", confirmed=False)["status"] == "confirmation_required"
+        assert eng.create_github_pr("PR Test", confirmed=True)["status"] == "error"
+    finally:
+        container.db.close()

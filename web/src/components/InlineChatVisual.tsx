@@ -40,6 +40,7 @@ function kindBadgeLabel(kind: string): string {
   if (clean === "kpi" || clean === "kpi_grid") return "Indicadores";
   if (clean === "image") return "Imagen";
   if (clean === "diagram") return "Diagrama";
+  if (clean === "code") return "Código · Diff";
   return "Gráfica interactiva";
 }
 
@@ -152,9 +153,15 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
       {/* Minimal integrated header bar (no duplicate giant heading when interactive HTML shows it) */}
       <div className="px-3.5 py-2 border-b border-white/8 flex items-center justify-between gap-2 bg-white/[0.025]">
         <div className="flex items-center gap-2 min-w-0">
-          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+          <span
+            aria-hidden="true"
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              artifact.kind === "code" ? "bg-indigo-400" : "bg-rose-400"
+            }`}
+          />
           <span className="text-[11px] font-medium text-slate-300 truncate">
-            Natalia · {viewMode === "svg" ? artifact.title : kindBadgeLabel(artifact.kind)}
+            {artifact.kind === "code" ? "Valencia" : "Natalia"} ·{" "}
+            {viewMode === "svg" ? artifact.title : kindBadgeLabel(artifact.kind)}
           </span>
         </div>
 

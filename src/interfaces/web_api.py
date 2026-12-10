@@ -714,6 +714,13 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         saved_text = await asyncio.to_thread(_save)
         return {"status": "ok", "agent": key, "custom_instructions": saved_text}
 
+    @app.get("/api/repo/git")
+    async def get_repo_git(
+        path: str = Query(""),
+        commit: str = Query(""),
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(container.engineer_service.get_repo_git_panel, path, commit)
+
     @app.get("/api/backend/overview")
     async def get_backend_overview() -> dict[str, Any]:
         raw = await asyncio.to_thread(container.db.get_backend_overview, 30)

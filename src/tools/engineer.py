@@ -946,6 +946,295 @@ class RepoEngineerService:
             "reply": res["reply"],
         }
 
+    @staticmethod
+    def _parse_github_urls(remote_url: str) -> tuple[str, str]:
+        """Convert SSH/HTTPS git remote URL into (owner/repo, clean https URL)."""
+        raw = (remote_url or "").strip()
+        if not raw:
+            return "", ""
+        if raw.startswith("git@github.com:"):
+            slug = raw[len("git@github.com:") :].removesuffix(".git").strip("/")
+            return slug, f"https://github.com/{slug}"
+        if "github.com/" in raw:
+            part = raw.split("github.com/", 1)[1].removesuffix(".git").strip("/")
+            return part, f"https://github.com/{part}"
+        return "", raw.removesuffix(".git")
+
+    def get_repo_git_panel(self, relative_path: str = "", commit_sha: str = "") -> dict[str, Any]:
+        """Structured Git, GitHub remote, numstat changed files, commits, and unified diff for Web UI & Valencia."""
+        import shutil
+
+        if not (self.repo_path / ".git").exists():
+            return {"git_initialized": False, "message": "No existe repositorio Git en la ruta del proyecto."}
+
+        branch = self._current_git_branch()
+        remote_url = self._run_git("remote", "get-url", "origin").stdout.strip()
+        github_repo, github_url = self._parse_github_urls(remote_url)
+        branches = [b.strip() for b in self._run_git("branch", "--format=%(refname:short)").stdout.splitlines() if b.strip()]
+        commits = self._git_log(limit=12)
+
+        numstat_map: dict[str, tuple[int, int]] = {}
+        ns_proc = self._run_git("diff", "--numstat")
+        for ln in ns_proc.stdout.splitlines():
+            parts = ln.split("\t", 2)
+            if len(parts) == 3:
+                try:
+                    add_n = int(parts[0]) if parts[0].isdigit() else 0
+                    del_n = int(parts[1]) if parts[1].isdigit() else 0
+                    numstat_map[parts[2].strip()] = (add_n, del_n)
+                except ValueError:
+                    pass
+
+        changed_files: list[dict[str, Any]] = []
+        st_proc = self._run_git("status", "--short")
+        for line in st_proc.stdout.splitlines():
+            if not line.strip():
+                continue
+            code = line[:2].strip() or "M"
+            fpath = line[3:].strip().strip('"')
+            if fpath.startswith((".env", "credentials/", "data/")):
+                continue
+            adds, dels = numstat_map.get(fpath, (0, 0))
+            changed_files.append({"status": code, "path": fpath, "additions": adds, "deletions": dels})
+
+        clean_sha = re.sub(r"[^a-zA-Z0-9_^~.-]", "", (commit_sha or "").strip())
+        clean_path = (relative_path or "").strip()
+        if clean_path:
+            # Validate safe repo path before invoking git diff on it
+            safe_p = self._resolve_safe_repo_file(clean_path)
+            clean_path = safe_p.relative_to(self.repo_path).as_posix()
+
+        if clean_sha:
+            diff_args = ["show", "--stat", "--patch", clean_sha]
+        elif clean_path:
+            diff_args = ["diff", "HEAD", "--", clean_path]
+        else:
+            diff_args = ["diff", "HEAD"]
+        diff_proc = self._run_git(*diff_args)
+        unified_diff = (diff_proc.stdout or "").strip()
+        if not unified_diff and not clean_sha and not clean_path:
+            # Show latest commit diff if tree is clean so inspector isn't blank
+            last_proc = self._run_git("show", "--stat", "--patch", "HEAD")
+            unified_diff = (last_proc.stdout or "").strip()
+
+        plans = self.db.list_feature_plans()[:8]
+        compare_url = ""
+        if github_url and branch and branch not in _PROTECTED_BRANCHES:
+            compare_url = f"{github_url}/compare/main...{branch}?expand=1"
+
+        return {
+            "git_initialized": True,
+            "current_branch": branch,
+            "is_protected_branch": branch in _PROTECTED_BRANCHES,
+            "branches": branches,
+            "remote_url": remote_url,
+            "github_repo": github_repo,
+            "github_url": github_url,
+            "compare_url": compare_url,
+            "gh_cli_available": shutil.which("gh") is not None,
+            "changed_files": changed_files,
+            "recent_commits": commits,
+            "unified_diff": unified_diff[:18000],
+            "diff_target": clean_sha or clean_path or ("HEAD" if not changed_files else "working_tree"),
+            "feature_plans": plans,
+        }
+
+    def create_github_pr(
+        self,
+        title: str,
+        body: str = "",
+        base_branch: str = "main",
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Push feature branch and create a GitHub PR via `gh` CLI (or return compare PR URL)."""
+        import shutil
+
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "message": "Necesitas confirmación explícita (`confirmed=true`) antes de publicar rama o abrir PR en GitHub.",
+            }
+        if not (self.repo_path / ".git").exists():
+            return {"status": "error", "message": "No existe repositorio Git inicializado."}
+
+        branch = self._current_git_branch()
+        if branch in _PROTECTED_BRANCHES:
+            return {"status": "error", "message": f"No puedes abrir PR desde la rama protegida '{branch}'."}
+
+        clean_title = (title or "").strip()
+        if not clean_title:
+            return {"status": "error", "message": "Debes indicar un título para la Pull Request."}
+
+        dirty = self._run_git("status", "--porcelain", "-uno").stdout.strip()
+        if dirty:
+            return {
+                "status": "error",
+                "message": "Hay cambios sin commitear. Ejecuta primero `commit_feature_branch(..., confirmed=true)`.",
+            }
+
+        remote_url = self._run_git("remote", "get-url", "origin").stdout.strip()
+        github_repo, github_url = self._parse_github_urls(remote_url)
+        base = (base_branch or "main").strip() or "main"
+        compare_url = f"{github_url}/compare/{base}...{branch}?expand=1" if github_url else ""
+
+        pushed = False
+        push_note = ""
+        if remote_url:
+            p = self._run_git("push", "-u", "origin", branch)
+            pushed = p.returncode == 0
+            push_note = (p.stderr or p.stdout or "").strip()
+
+        if shutil.which("gh") is not None and pushed:
+            pr_proc = subprocess.run(
+                ["gh", "pr", "create", "--base", base, "--head", branch, "--title", clean_title, "--body", body or clean_title],
+                cwd=str(self.repo_path),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+            if pr_proc.returncode == 0:
+                return {
+                    "status": "created",
+                    "branch": branch,
+                    "base": base,
+                    "github_repo": github_repo,
+                    "pr_url": pr_proc.stdout.strip(),
+                    "pushed": True,
+                }
+            push_note = (pr_proc.stderr or pr_proc.stdout or push_note).strip()
+
+        return {
+            "status": "pr_url_ready" if compare_url else "pushed_no_gh",
+            "branch": branch,
+            "base": base,
+            "github_repo": github_repo,
+            "compare_url": compare_url,
+            "pushed": pushed,
+            "note": push_note or "Usa el enlace compare_url para abrir la PR con 1 clic en GitHub.",
+        }
+
+    def preview_code_diff_in_chat(
+        self,
+        title: str = "Diff de cambios",
+        summary: str = "",
+        relative_path: str = "",
+        commit_sha: str = "",
+    ) -> dict[str, Any]:
+        """Render an interactive syntax-highlighted unified diff card directly inside chat."""
+        import html as html_lib
+        import uuid
+        from src.core.interfaces import VisualArtifact
+        from src.tools.graphics import current_artifacts_var
+
+        panel = self.get_repo_git_panel(relative_path=relative_path, commit_sha=commit_sha)
+        diff_text = str(panel.get("unified_diff") or "")
+        if not diff_text:
+            return {"status": "empty", "message": "No hay diferencias de código que mostrar."}
+
+        adds = sum(1 for ln in diff_text.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+        dels = sum(1 for ln in diff_text.splitlines() if ln.startswith("-") and not ln.startswith("---"))
+        esc = html_lib.escape
+        branch = str(panel.get("current_branch") or "HEAD")
+
+        rows_html: list[str] = []
+        for idx, line in enumerate(diff_text.splitlines()[:220], start=1):
+            cls = "ctx"
+            if line.startswith(("diff --git", "index ", "--- ", "+++ ")):
+                cls = "hdr"
+            elif line.startswith("@@"):
+                cls = "hunk"
+            elif line.startswith("+"):
+                cls = "add"
+            elif line.startswith("-"):
+                cls = "del"
+            rows_html.append(
+                f'<div class="ln {cls}"><span class="no">{idx}</span><span class="tx">{esc(line)}</span></div>'
+            )
+
+        diff_html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root {{ --bg: #121118; --card: #17151F; --border: rgba(246,241,231,0.1); --ink: #F4EFE6; --muted: #9D9487; --add-bg: rgba(16,185,129,0.13); --add-tx: #6EE7B7; --del-bg: rgba(244,63,94,0.13); --del-tx: #FDA4AF; --hunk-bg: rgba(232,155,72,0.12); --hunk-tx: #F5C787; --hdr-tx: #A78BFA; }}
+  html[data-theme="light"] {{ --bg: #FAF7F0; --card: #F3EFE6; --border: rgba(28,25,23,0.12); --ink: #1C1917; --muted: #78716C; --add-bg: rgba(4,120,87,0.11); --add-tx: #047857; --del-bg: rgba(190,18,60,0.10); --del-tx: #BE123C; --hunk-bg: rgba(194,116,34,0.12); --hunk-tx: #9A5514; --hdr-tx: #4338CA; }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; padding: 14px 16px; background: var(--bg); color: var(--ink); font-family: "Plus Jakarta Sans", -apple-system, sans-serif; }}
+  .top {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }}
+  .title {{ font-family: "Fraunces", Georgia, serif; font-size: 16px; font-weight: 500; margin: 0; }}
+  .sub {{ font-size: 11.5px; color: var(--muted); margin: 2px 0 0; }}
+  .badges {{ display: flex; align-items: center; gap: 6px; font-family: ui-monospace, monospace; font-size: 11px; }}
+  .b {{ padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); }}
+  .b-add {{ color: var(--add-tx); }}
+  .b-del {{ color: var(--del-tx); }}
+  .code {{ border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--card); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11.5px; line-height: 1.5; }}
+  .ln {{ display: flex; gap: 10px; padding: 1px 10px; white-space: pre-wrap; word-break: break-word; }}
+  .no {{ color: var(--muted); min-width: 28px; text-align: right; user-select: none; opacity: 0.6; }}
+  .tx {{ flex: 1; }}
+  .add {{ background: var(--add-bg); color: var(--add-tx); }}
+  .del {{ background: var(--del-bg); color: var(--del-tx); }}
+  .hunk {{ background: var(--hunk-bg); color: var(--hunk-tx); font-weight: 600; }}
+  .hdr {{ color: var(--hdr-tx); font-weight: 600; padding-top: 4px; }}
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h3 class="title">{esc(title)}</h3>
+      {f'<p class="sub">{esc(summary)}</p>' if summary else ''}
+    </div>
+    <div class="badges">
+      <span class="b">{esc(branch)}</span>
+      <span class="b b-add">+{adds}</span>
+      <span class="b b-del">-{dels}</span>
+    </div>
+  </div>
+  <div class="code">{"".join(rows_html)}</div>
+  <script>
+    (function () {{
+      const n = () => {{ try {{ window.parent.postMessage({{ type: "ian-visual-height", height: Math.ceil(document.documentElement.scrollHeight) }}, "*"); }} catch (e) {{}} }};
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(n).observe(document.body);
+      window.addEventListener("load", n); setTimeout(n, 60);
+    }})();
+  </script>
+</body>
+</html>"""
+
+        clean_title = (title or "Diff de cambios").strip()
+        svg_stub = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="680" height="160" viewBox="0 0 680 160">'
+            f'<rect width="680" height="160" rx="14" fill="#121118" stroke="#2B2735"/>'
+            f'<text x="28" y="54" fill="#F4EFE6" font-size="18" font-family="Georgia, serif">{esc(clean_title[:56])}</text>'
+            f'<text x="28" y="88" fill="#A78BFA" font-size="13" font-family="monospace">Rama: {esc(branch)}</text>'
+            f'<text x="28" y="118" fill="#6EE7B7" font-size="13" font-family="monospace">+{adds} añadidos</text>'
+            f'<text x="170" y="118" fill="#FDA4AF" font-size="13" font-family="monospace">-{dels} eliminados</text>'
+            f"</svg>"
+        )
+        art = VisualArtifact(
+            artifact_id=f"code_{uuid.uuid4().hex[:10]}",
+            title=clean_title,
+            kind="code",
+            summary=summary or f"Rama {branch} (+{adds} / -{dels})",
+            html=diff_html,
+            svg=svg_stub,
+            png_b64=None,
+        )
+        bucket = current_artifacts_var.get()
+        if bucket is not None:
+            bucket.append(art)
+        return {
+            "status": "ok",
+            "artifact_id": art.artifact_id,
+            "branch": branch,
+            "additions": adds,
+            "deletions": dels,
+            "diff_target": panel.get("diff_target"),
+        }
+
     def build_tools(self, *, include_subagent_tool: bool = True) -> list[ToolSpec]:
         """Expose inspection, planning, subagent, telemetry, and branch-isolated implementation tools."""
         tools = [
@@ -1176,6 +1465,41 @@ class RepoEngineerService:
                 },
                 func=self.get_fleet_quotas_and_telemetry,
             ),
+            ToolSpec(
+                name="preview_code_diff_in_chat",
+                description=(
+                    "Genera un visor interactivo de diff de código (`+`/`-` coloreado) integrado en el chat "
+                    "para los cambios en curso o un commit concreto."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Título del bloque de diff."},
+                        "summary": {"type": "string", "description": "Breve resumen técnico del cambio."},
+                        "relative_path": {"type": "string", "description": "Archivo concreto opcional."},
+                        "commit_sha": {"type": "string", "description": "Hash de commit opcional (ej: HEAD o a1b2c3d)."},
+                    },
+                },
+                func=self.preview_code_diff_in_chat,
+            ),
+            ToolSpec(
+                name="create_github_pr",
+                description=(
+                    "Publica la rama de feature activa en origin y abre Pull Request con `gh` CLI (o devuelve URL compare_url). "
+                    "Requiere confirmed=true."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Título de la Pull Request."},
+                        "body": {"type": "string", "description": "Descripción técnica y tests verificados."},
+                        "base_branch": {"type": "string", "description": "Rama destino (por defecto 'main')."},
+                        "confirmed": {"type": "boolean", "description": "Solo true con confirmación del usuario."},
+                    },
+                    "required": ["title"],
+                },
+                func=self.create_github_pr,
+            ),
         ]
         if include_subagent_tool:
             tools.append(
@@ -1183,14 +1507,14 @@ class RepoEngineerService:
                     name="spawn_engineer_subagent",
                     description=(
                         "Crea y ejecuta un subagente temporal de ingeniería en modo solo lectura "
-                        "(auditoría, revisión de seguridad, búsqueda paralela o verificación) con el modelo que elijas."
+                        "(auditoría, revisión de seguridad, búsqueda paralela o verificación) con el modelo Gemini que elijas."
                     ),
                     parameters={
                         "type": "object",
                         "properties": {
                             "role_name": {"type": "string", "description": "Rol del subagente (ej. 'Revisor Backend', 'Auditor Frontend')."},
                             "task": {"type": "string", "description": "Tarea técnica concreta a investigar o auditar."},
-                            "model_id": {"type": "string", "description": "Modelo opcional (ej. `agy-cli/claude-sonnet-5-5-high`, `agy-cli/gemini-4-hydrogen-high`)."},
+                            "model_id": {"type": "string", "description": "Modelo opcional (ej. `agy-cli/gemini-4-hydrogen-low`, `agy-cli/gemini-4-hydrogen-high`)."},
                             "focus": {"type": "string", "description": "Área de foco opcional (`audit`, `security`, `frontend`, `tests`)."},
                         },
                         "required": ["role_name", "task"],
