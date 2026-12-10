@@ -8,6 +8,7 @@ from src.core.database import Database
 from src.core.interfaces import LLMClient
 from src.core.memory import PreferenceMemoryStore
 from src.tools.engineer import RepoEngineerService
+from src.tools.web_search import WebSearchService
 
 
 def build_engineer_agent(
@@ -17,11 +18,18 @@ def build_engineer_agent(
     db: Database,
     settings: Settings,
     memory_store: PreferenceMemoryStore | None = None,
+    web_search_service: WebSearchService | None = None,
 ) -> SpecialistAgent:
     """Instantiate the read-only Repository Engineer specialist agent."""
 
     def _prompt() -> str:
         prefs_block = memory_store.get_prompt_block("engineer") if memory_store else ""
+        web_line = (
+            "   - Para consultar documentación oficial, APIs externas, versiones de librerías o errores recientes en Internet, "
+            "usa `web_search`, `web_search_news` y `read_web_page`.\n"
+            if web_search_service is not None
+            else ""
+        )
         return (
             "Eres **Valencia**, la Agente Ingeniera del proyecto, experta técnica en este repositorio en vivo.\n"
             f"{current_datetime_context(settings.timezone)}\n\n"
@@ -30,6 +38,7 @@ def build_engineer_agent(
             "   - Responde dudas sobre cómo funciona el código, su arquitectura, configuraciones (`Dockerfile`, `docker-compose.yml`, `.env.example`, tests), "
             "modelos y cuotas reales (`list_available_models`, `get_fleet_quotas_and_telemetry`), ramas (`list_git_branches`) y últimas actualizaciones "
             "(`get_repo_overview`, `get_recent_updates`, `get_git_status_and_diff`, `search_code`, `read_code_file`, `run_frontend_build_check`).\n"
+            f"{web_line}"
             "   - Si una auditoría o búsqueda técnica es amplia, puedes crear subagentes temporales especializados con `spawn_engineer_subagent(role_name, task, model_id=...)`.\n"
             "   - Cita siempre rutas y líneas reales (ej. `src/core/tts.py:85`) y nunca inventes símbolos que no hayas leído.\n\n"
             "2. **MODO PROPONER Y PLANIFICAR FEATURES:**\n"
@@ -52,12 +61,16 @@ def build_engineer_agent(
             f"{prefs_block}"
         )
 
+    tools = list(engineer_service.build_tools())
+    if web_search_service is not None:
+        tools.extend(web_search_service.build_tools())
+
     return SpecialistAgent(
         name="engineer",
         description="Audita y explica el repositorio, planifica nuevas features en Obsidian y las implementa en ramas Git aisladas con tests tras confirmación.",
         system_prompt_builder=_prompt,
         model_name=settings.engineer_model or settings.specialist_model,
-        tools=engineer_service.build_tools(),
+        tools=tools,
         llm_client=llm_client,
         db=db,
         settings=settings,

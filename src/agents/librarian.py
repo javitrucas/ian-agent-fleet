@@ -9,6 +9,7 @@ from src.core.interfaces import LLMClient
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
 from src.tools.obsidian import ObsidianVaultService
+from src.tools.web_search import WebSearchService
 
 
 def build_librarian_agent(
@@ -19,6 +20,7 @@ def build_librarian_agent(
     settings: Settings,
     memory_store: PreferenceMemoryStore | None = None,
     reminder_service: ReminderNotificationService | None = None,
+    web_search_service: WebSearchService | None = None,
 ) -> SpecialistAgent:
     """Instantiate the Obsidian Librarian specialist agent."""
 
@@ -31,6 +33,13 @@ def build_librarian_agent(
             "proactiva por Telegram y el Buzón Web, y si tiene fecha/hora (`due_at`) lo añade a su calendario personal (`Principal`).\n"
             "  * Si pide ver pendientes o tachar un recordatorio, usa `list_reminders` o `complete_reminder`.\n"
             if reminder_service is not None
+            else ""
+        )
+        web_block = (
+            "- **SKILL 4 · LECTURA DE ENLACES Y BÚSQUEDA WEB (`read_web_page`, `web_search`, `web_search_news`):**\n"
+            "  * Si el usuario te pasa una URL o pide investigar un tema/receta/libro/artículo para resumirlo y guardarlo "
+            "en Obsidian (`Lecturas/`, `Recetas/`, `Ideas/`), lee primero la página con `read_web_page` o busca con `web_search`.\n"
+            if web_search_service is not None
             else ""
         )
         return (
@@ -64,7 +73,7 @@ def build_librarian_agent(
             "reclasifica con `organize_or_move_note` y añade tags/enlaces útiles.\n"
             "5. **Listado rápido y respaldo Git:** Para resúmenes rápidos llama una vez a `list_notes(folder='')` o `vault_overview()`. "
             "Al crear notas no repitas `# Título` al inicio de `content`. Toda edición hace backup Git automático.\n"
-            f"{reminders_block}"
+            f"{reminders_block}{web_block}"
             "6. Responde como un humano claro y directo en español: indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
             f"{prefs_block}"
         )
@@ -72,6 +81,8 @@ def build_librarian_agent(
     tools = list(vault_service.build_tools())
     if reminder_service is not None:
         tools.extend(reminder_service.build_tools())
+    if web_search_service is not None:
+        tools.extend(web_search_service.build_tools())
 
     return SpecialistAgent(
         name="librarian",

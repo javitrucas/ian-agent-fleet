@@ -27,9 +27,12 @@ from src.tools.calendar_api import CalendarService
 from src.tools.engineer import RepoEngineerService
 from src.tools.finance_api import FinanceService
 from src.tools.graphics import GraphicsService
+from src.tools.maps_api import MapsService
 from src.tools.obsidian import ObsidianVaultService
 from src.tools.spotify_api import SpotifyService
 from src.tools.strava_api import StravaService
+from src.tools.weather_api import WeatherService
+from src.tools.web_search import WebSearchService
 
 
 @dataclass
@@ -49,6 +52,9 @@ class AppContainer:
     tts_provider: TTSProvider
     spotify_service: SpotifyService | None = None
     strava_service: StravaService | None = None
+    weather_service: WeatherService | None = None
+    web_search_service: WebSearchService | None = None
+    maps_service: MapsService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -133,6 +139,16 @@ def build_app_container(settings: Settings) -> AppContainer:
         redirect_uri=settings.strava_redirect_uri,
         token_path=settings.strava_token_path,
     )
+    weather_service = WeatherService(
+        use_mock=bool(settings.use_mock_llm or settings.use_mock_weather),
+        default_timezone=settings.timezone,
+    )
+    web_search_service = WebSearchService(
+        use_mock=bool(settings.use_mock_llm or settings.use_mock_web_search),
+    )
+    maps_service = MapsService(
+        use_mock=bool(settings.use_mock_llm or settings.use_mock_maps),
+    )
     reminder_service = ReminderNotificationService(
         db=db,
         vault_service=vault_service,
@@ -147,9 +163,16 @@ def build_app_container(settings: Settings) -> AppContainer:
         settings=settings,
         memory_store=memory_store,
         reminder_service=reminder_service,
+        web_search_service=web_search_service,
     )
     calendar_agent = build_calendar_agent(
-        calendar_service=calendar_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+        calendar_service=calendar_service,
+        llm_client=llm_client,
+        db=db,
+        settings=settings,
+        memory_store=memory_store,
+        weather_service=weather_service,
+        maps_service=maps_service,
     )
     finance_agent = build_finance_agent(
         finance_service=finance_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
@@ -158,7 +181,12 @@ def build_app_container(settings: Settings) -> AppContainer:
         memory_store=memory_store, llm_client=llm_client, db=db, settings=settings
     )
     engineer_agent = build_engineer_agent(
-        engineer_service=engineer_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+        engineer_service=engineer_service,
+        llm_client=llm_client,
+        db=db,
+        settings=settings,
+        memory_store=memory_store,
+        web_search_service=web_search_service,
     )
     graphics_agent = build_graphics_agent(
         graphics_service=graphics_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
@@ -167,7 +195,12 @@ def build_app_container(settings: Settings) -> AppContainer:
         spotify_service=spotify_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
     )
     trainer_agent = build_trainer_agent(
-        strava_service=strava_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+        strava_service=strava_service,
+        llm_client=llm_client,
+        db=db,
+        settings=settings,
+        memory_store=memory_store,
+        weather_service=weather_service,
     )
 
     orchestrator = OrchestratorService(
@@ -184,6 +217,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         graphics_agent=graphics_agent,
         music_agent=music_agent,
         trainer_agent=trainer_agent,
+        web_search_service=web_search_service,
     )
 
     tts_provider = build_tts_provider(settings)
@@ -222,4 +256,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         tts_provider=tts_provider,
         spotify_service=spotify_service,
         strava_service=strava_service,
+        weather_service=weather_service,
+        web_search_service=web_search_service,
+        maps_service=maps_service,
     )

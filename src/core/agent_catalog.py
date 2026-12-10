@@ -35,9 +35,9 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         pitch="+0Hz",
         skills=(
             "Coordinación multiagente",
+            "Búsqueda web (DuckDuckGo) y lectura Markdown (r.jina.ai)",
             "Gestión de contexto conversacional",
-            "Síntesis de respuestas y tablas",
-            "Confirmaciones de seguridad",
+            "Síntesis de respuestas y confirmaciones de seguridad",
         ),
     ),
     "calendar": AgentProfile(
@@ -49,10 +49,10 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="+4%",
         pitch="+2Hz",
         skills=(
-            "Google Calendar multi-calendario",
-            "Detección de solapamientos",
-            "Confirmación explícita en cambios",
-            "Planificación de agenda",
+            "Google Calendar multi-calendario y solapamientos",
+            "Previsión meteorológica de eventos (Open-Meteo)",
+            "Geocoding y rutas OSRM (coche, a pie, bici)",
+            "Confirmación explícita en cambios de agenda",
         ),
     ),
     "librarian": AgentProfile(
@@ -66,8 +66,8 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         skills=(
             "Organización dinámica y tags en Obsidian",
             "Enlazado semántico (embeddings + lectura)",
-            "Recordatorios unificados y avisos",
-            "Respaldo automático con Git",
+            "Lectura de enlaces web y búsqueda (r.jina.ai + DuckDuckGo)",
+            "Recordatorios unificados y respaldo automático Git",
         ),
     ),
     "finance": AgentProfile(
@@ -95,9 +95,9 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         pitch="-3Hz",
         skills=(
             "Inspección y explicación del repositorio",
+            "Búsqueda técnica web y lectura de docs (DuckDuckGo + r.jina.ai)",
             "Propuesta y planificación de features en Obsidian",
             "SDK Antigravity + edición en rama aislada y pytest",
-            "Merge seguro a main con SHA de rollback",
         ),
     ),
     "graphics": AgentProfile(
@@ -155,9 +155,9 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         pitch="-2Hz",
         skills=(
             "Consulta y análisis de entrenamientos en Strava",
+            "Previsión meteorológica y aptitud exterior (Open-Meteo)",
             "Resúmenes de volumen semanal/mensual por deporte",
             "Registro de entrenos manuales con confirmación explícita",
-            "Seguimiento de progresión, ritmo y constancia",
         ),
     ),
 }
