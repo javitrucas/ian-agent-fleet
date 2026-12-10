@@ -130,6 +130,36 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
             "Sincronización viva en Obsidian y Web",
         ),
     ),
+    "music": AgentProfile(
+        id="music",
+        name="Sofía",
+        profession="Músico",
+        color="#1DB954",
+        voice="es-ES-ElviraNeural",
+        rate="+2%",
+        pitch="+3Hz",
+        skills=(
+            "Búsqueda en Spotify (canciones, artistas y álbumes)",
+            "Estado de reproducción actual y top tracks",
+            "Gestión y curación de playlists personalizadas",
+            "Recomendaciones musicales según contexto y estado de ánimo",
+        ),
+    ),
+    "trainer": AgentProfile(
+        id="trainer",
+        name="Matías",
+        profession="Entrenador",
+        color="#FC4C02",
+        voice="es-ES-AlvaroNeural",
+        rate="+4%",
+        pitch="-2Hz",
+        skills=(
+            "Consulta y análisis de entrenamientos en Strava",
+            "Resúmenes de volumen semanal/mensual por deporte",
+            "Registro de entrenos manuales con confirmación explícita",
+            "Seguimiento de progresión, ritmo y constancia",
+        ),
+    ),
 }
 
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)
@@ -142,38 +172,223 @@ MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
     "gemini-4-hydrogen": (0.50, 3.00),
     "agy-cli/default": (0.0, 0.0),
     "agy-cli/gemini-4-carbon-low": (0.0, 0.0),
+    "agy-cli/gemini-4-carbon-medium": (0.0, 0.0),
+    "agy-cli/gemini-4-carbon-high": (0.0, 0.0),
     "agy-cli/gemini-4-neon-low": (0.0, 0.0),
-    "agy-cli/gemini-4-hydrogen-low": (0.0, 0.0),
-    "agy-cli/gemini-4-hydrogen-high": (0.0, 0.0),
+    "agy-cli/gemini-4-neon-medium": (0.0, 0.0),
     "agy-cli/gemini-4-neon-high": (0.0, 0.0),
+    "agy-cli/gemini-4-neon-xhigh": (0.0, 0.0),
+    "agy-cli/gemini-4-hydrogen-low": (0.0, 0.0),
+    "agy-cli/gemini-4-hydrogen-medium": (0.0, 0.0),
+    "agy-cli/gemini-4-hydrogen-high": (0.0, 0.0),
+    "agy-cli/gemini-4-hydrogen-xhigh": (0.0, 0.0),
+    "agy-cli/gemini-pro-orchestrator-neon": (0.0, 0.0),
+    "agy-cli/gemini-pro-orchestrator": (0.0, 0.0),
+    "agy-cli/gemini-pro-orchestrator-argon": (0.0, 0.0),
+    "agy-cli/claude-opus-5-5-low": (0.0, 0.0),
+    "agy-cli/claude-opus-5-5-medium": (0.0, 0.0),
+    "agy-cli/claude-opus-5-5-high": (0.0, 0.0),
+    "agy-cli/claude-sonnet-5-5-low": (0.0, 0.0),
+    "agy-cli/claude-sonnet-5-5-medium": (0.0, 0.0),
+    "agy-cli/claude-sonnet-5-5-high": (0.0, 0.0),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-pro": (1.25, 10.00),
 }
 
+_ALL_AGY_GEMINI_MODELS: list[dict[str, str]] = [
+    {"id": "agy-cli/gemini-4-carbon-low", "label": "Gemini 4 Carbon (Low) · Rápido Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-carbon-medium", "label": "Gemini 4 Carbon (Medium) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-carbon-high", "label": "Gemini 4 Carbon (High) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-neon-low", "label": "Gemini 4 Neon (Low) · Equilibrado Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-neon-medium", "label": "Gemini 4 Neon (Medium) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-neon-high", "label": "Gemini 4 Neon (High) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-neon-xhigh", "label": "Gemini 4 Neon (XHigh) · Máximo Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-low", "label": "Gemini 4 Hydrogen (Low) · Potente Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-medium", "label": "Gemini 4 Hydrogen (Medium) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen (High) · Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-4-hydrogen-xhigh", "label": "Gemini 4 Hydrogen (XHigh) · Máximo Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-pro-orchestrator-neon", "label": "Orchestrator (Neon) · agy Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-pro-orchestrator", "label": "Orchestrator (Carbon) · agy Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/gemini-pro-orchestrator-argon", "label": "Orchestrator (Argon) · agy Pro", "provider": "agy_gemini"},
+    {"id": "agy-cli/default", "label": "Antigravity Pro · Default (`agy` cuenta Pro)", "provider": "agy_gemini"},
+]
+
+_ALL_AGY_CLAUDE_MODELS: list[dict[str, str]] = [
+    {"id": "agy-cli/claude-opus-5-5-low", "label": "Claude Opus 5.5 (Low) · agy Pro", "provider": "agy_claude"},
+    {"id": "agy-cli/claude-opus-5-5-medium", "label": "Claude Opus 5.5 (Medium) · agy Pro", "provider": "agy_claude"},
+    {"id": "agy-cli/claude-opus-5-5-high", "label": "Claude Opus 5.5 (High) · agy Pro", "provider": "agy_claude"},
+    {"id": "agy-cli/claude-sonnet-5-5-low", "label": "Claude Sonnet 5.5 (Low) · agy Pro", "provider": "agy_claude"},
+    {"id": "agy-cli/claude-sonnet-5-5-medium", "label": "Claude Sonnet 5.5 (Medium) · agy Pro", "provider": "agy_claude"},
+    {"id": "agy-cli/claude-sonnet-5-5-high", "label": "Claude Sonnet 5.5 (High) · agy Pro", "provider": "agy_claude"},
+]
+
+_ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
+    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Ultra rápido · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Código · AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-pro-latest", "label": "Gemini Pro Latest (AI Studio)", "provider": "api_studio"},
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio SDK · 20/día Free Tier)", "provider": "api_studio"},
+]
+
 AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
-    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Ultra rápido · AI Studio)"},
-    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Rápido y equilibrado)"},
-    {"id": "agy-cli/gemini-4-carbon-low", "label": "Antigravity Pro · Carbon Low (Rápido · Tu cuenta 97%)"},
-    {"id": "agy-cli/gemini-4-neon-low", "label": "Antigravity Pro · Neon Low (Equilibrado · Tu cuenta 97%)"},
-    {"id": "agy-cli/gemini-4-hydrogen-low", "label": "Antigravity Pro · Hydrogen Low (Potente · Tu cuenta 97%)"},
-    {"id": "agy-cli/default", "label": "Antigravity Pro · Default (`agy` cuenta Pro)"},
-    {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación avanzada)"},
-    {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Herramientas & Código)"},
-    {"id": "gemini-pro-latest", "label": "Gemini Pro Latest"},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio SDK · 20/día Free Tier)"},
+    _ALL_API_DIRECT_MODELS[0],
+    _ALL_API_DIRECT_MODELS[1],
+    *_ALL_AGY_GEMINI_MODELS,
+    *_ALL_AGY_CLAUDE_MODELS,
+    *_ALL_API_DIRECT_MODELS[2:],
 ]
 
 AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [
-    {"id": "agy-cli/gemini-4-hydrogen-high", "label": "Antigravity Pro · Hydrogen High (`agy` cuenta Pro)"},
-    {"id": "agy-cli/gemini-4-neon-high", "label": "Antigravity Pro · Neon High (`agy` cuenta Pro)"},
-    {"id": "agy-cli/gemini-4-carbon-low", "label": "Antigravity Pro · Carbon Low (`agy` rápido)"},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio Antigravity SDK)"},
-    {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Especialista código)"},
-    {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Razonamiento avanzado)"},
-    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Rápido)"},
-    {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Muy económico)"},
+    _ALL_AGY_GEMINI_MODELS[9],   # hydrogen-high
+    _ALL_AGY_GEMINI_MODELS[10],  # hydrogen-xhigh
+    _ALL_AGY_CLAUDE_MODELS[2],   # opus-5-5-high
+    _ALL_AGY_CLAUDE_MODELS[5],   # sonnet-5-5-high
+    *[m for m in _ALL_AGY_GEMINI_MODELS if m["id"] not in {"agy-cli/gemini-4-hydrogen-high", "agy-cli/gemini-4-hydrogen-xhigh"}],
+    *[m for m in _ALL_AGY_CLAUDE_MODELS if m["id"] not in {"agy-cli/claude-opus-5-5-high", "agy-cli/claude-sonnet-5-5-high"}],
+    _ALL_API_DIRECT_MODELS[5],   # gemini-4-hydrogen
+    _ALL_API_DIRECT_MODELS[3],   # 3.1-pro-customtools
+    _ALL_API_DIRECT_MODELS[2],   # 3.1-pro-preview
+    _ALL_API_DIRECT_MODELS[1],   # 3-flash-preview
+    _ALL_API_DIRECT_MODELS[0],   # 3.1-flash-lite
 ]
+
+
+THINKING_LEVEL_OPTIONS: list[dict[str, Any]] = [
+    {"id": "auto", "label": "Auto (según modelo)", "short_label": "Auto", "effort": None, "budget": None},
+    {"id": "none", "label": "Sin razonamiento (none)", "short_label": "Off", "effort": "none", "budget": 0},
+    {"id": "low", "label": "Bajo (low)", "short_label": "Low", "effort": "low", "budget": 1024},
+    {"id": "medium", "label": "Medio (medium)", "short_label": "Med", "effort": "medium", "budget": 4096},
+    {"id": "high", "label": "Alto (high)", "short_label": "High", "effort": "high", "budget": 8192},
+    {"id": "xhigh", "label": "Muy alto (xhigh)", "short_label": "XHigh", "effort": "xhigh", "budget": 16384},
+    {"id": "max", "label": "Máximo (max)", "short_label": "Max", "effort": "max", "budget": 24576},
+]
+
+VALID_THINKING_LEVELS: set[str] = {opt["id"] for opt in THINKING_LEVEL_OPTIONS}
+
+_THINKING_LEVEL_ALIASES: dict[str, str] = {
+    "auto": "auto",
+    "default": "auto",
+    "none": "none",
+    "off": "none",
+    "0": "none",
+    "disabled": "none",
+    "low": "low",
+    "bajo": "low",
+    "medium": "medium",
+    "med": "medium",
+    "medio": "medium",
+    "high": "high",
+    "alto": "high",
+    "xhigh": "xhigh",
+    "extra_high": "xhigh",
+    "ultra": "xhigh",
+    "max": "max",
+    "maximo": "max",
+    "máximo": "max",
+}
+
+_THINKING_BUDGET_MAP: dict[str, int] = {
+    "none": 0,
+    "low": 1024,
+    "medium": 4096,
+    "high": 8192,
+    "xhigh": 16384,
+    "max": 24576,
+}
+
+
+def normalize_thinking_level(level: str | None) -> str:
+    """Normalize user/runtime thinking level into a canonical option id."""
+    clean = (level or "").strip().lower()
+    return _THINKING_LEVEL_ALIASES.get(clean, "auto")
+
+
+def infer_effort_for_model(model_name: str | None, default: str = "low") -> str:
+    """Infer matching `agy --effort` level from model suffix (-low, -medium, -high, -xhigh)."""
+    clean = (model_name or "").strip().lower()
+    for suffix in ("xhigh", "high", "medium", "low"):
+        if clean.endswith(f"-{suffix}"):
+            return suffix
+    return default
+
+
+def thinking_level_to_effort(
+    level: str | None,
+    model_name: str | None,
+    default: str = "low",
+) -> str:
+    """Resolve effective `agy --effort` taking explicit thinking override before model suffix."""
+    norm = normalize_thinking_level(level)
+    if norm in ("none", "low", "medium", "high", "xhigh", "max"):
+        return norm
+    return infer_effort_for_model(model_name, default=default)
+
+
+def thinking_level_to_gemini_budget(
+    level: str | None,
+    model_name: str | None,
+    default_budget: int = 1024,
+) -> int:
+    """Resolve effective Gemini API thinking_budget from explicit override or model suffix."""
+    norm = normalize_thinking_level(level)
+    if norm in _THINKING_BUDGET_MAP:
+        return _THINKING_BUDGET_MAP[norm]
+    inferred = infer_effort_for_model(model_name, default="")
+    if inferred in _THINKING_BUDGET_MAP:
+        return _THINKING_BUDGET_MAP[inferred]
+    return default_budget
+
+
+def resolve_agent_thinking_level(db: Any, agent_name: str) -> str:
+    """Read an agent's persisted thinking level override from runtime_settings."""
+    if db is None:
+        return "auto"
+    saved = db.get_runtime_settings()
+    levels = saved.get("agent_thinking_levels") if isinstance(saved, dict) else None
+    if isinstance(levels, dict):
+        return normalize_thinking_level(levels.get(agent_name))
+    return "auto"
+
+
+def resolve_engineer_sdk_thinking_level(db: Any) -> str:
+    """Read Valencia's persisted SDK thinking level override from runtime_settings."""
+    if db is None:
+        return "auto"
+    saved = db.get_runtime_settings()
+    return normalize_thinking_level(saved.get("engineer_sdk_effort") if isinstance(saved, dict) else None)
+
+
+_MODEL_SHORTHAND_ALIASES: dict[str, str] = {
+    "opus": "agy-cli/claude-opus-5-5-high",
+    "claude-opus": "agy-cli/claude-opus-5-5-high",
+    "sonnet": "agy-cli/claude-sonnet-5-5-high",
+    "claude-sonnet": "agy-cli/claude-sonnet-5-5-high",
+    "carbon": "agy-cli/gemini-4-carbon-low",
+    "neon": "agy-cli/gemini-4-neon-medium",
+    "hydrogen-low": "agy-cli/gemini-4-hydrogen-low",
+    "hydrogen-medium": "agy-cli/gemini-4-hydrogen-medium",
+    "hydrogen-high": "agy-cli/gemini-4-hydrogen-high",
+    "hydrogen-xhigh": "agy-cli/gemini-4-hydrogen-xhigh",
+    "hydrogen": "gemini-4-hydrogen",
+    "flash-lite": "gemini-3.1-flash-lite",
+}
+
+
+def resolve_model_alias(raw_model: str) -> str:
+    """Normalize shorthand names (e.g. `opus` / `claude-opus-5-5-high` -> `agy-cli/...`)."""
+    clean = (raw_model or "").strip()
+    if not clean:
+        return ""
+    low = clean.lower()
+    if low in _MODEL_SHORTHAND_ALIASES:
+        return _MODEL_SHORTHAND_ALIASES[low]
+    if low.startswith("agy-cli/"):
+        return clean
+    if low.startswith(("claude-", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen-", "gemini-pro-orchestrator")):
+        return f"agy-cli/{clean}"
+    return clean
 
 
 def get_agent_profile(agent_name: str | None) -> AgentProfile:

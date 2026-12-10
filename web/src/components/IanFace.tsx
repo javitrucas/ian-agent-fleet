@@ -30,6 +30,7 @@ interface IanFaceProps {
   paused?: boolean;
   compactStage?: boolean;
   chatOpen?: boolean;
+  layoutMode?: "stage" | "rail";
   onInspectAgent: (agentId: string) => void;
   onRetry?: () => void;
   onInterruptVoice?: () => void;
@@ -782,6 +783,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
   paused = false,
   compactStage = false,
   chatOpen = false,
+  layoutMode = "stage",
   onInspectAgent,
   onRetry,
   onInterruptVoice,
@@ -796,6 +798,25 @@ export const IanFace: React.FC<IanFaceProps> = ({
   );
   const reducedMotion = useReducedMotion();
   const pointerNormRef = useRef<PointerNorm>({ x: 0, y: 0, activeUntil: 0 });
+  const railCanvasRef = useRef<HTMLDivElement | null>(null);
+  const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 360, h: 640 });
+  const orbBtnRefs = useRef<Partial<Record<AvatarRole, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    if (layoutMode !== "rail") return;
+    const el = railCanvasRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const syncSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 40 && rect.height > 40) {
+        setStageBox({ w: rect.width, h: rect.height });
+      }
+    };
+    syncSize();
+    const obs = new ResizeObserver(syncSize);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [layoutMode, isDesktop]);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 768px)");
@@ -863,6 +884,432 @@ export const IanFace: React.FC<IanFaceProps> = ({
   const stagePaused = paused || docHidden;
   const showDesktopOrbit = isDesktop && !compactStage;
   const orbitCoords = chatOpen ? ORBIT_COORDS_CHAT : ORBIT_COORDS;
+
+  const centerRolesRef = useRef<AvatarRole[]>(centerRoles);
+  centerRolesRef.current = centerRoles;
+  const hoveredOrbitRef = useRef<AvatarRole | null>(hoveredOrbitRole);
+  hoveredOrbitRef.current = hoveredOrbitRole;
+
+  // Organic free-float animation for idle spheres inside the resizable left stage
+  useEffect(() => {
+    if (layoutMode !== "rail" || !isDesktop) return;
+    if (reducedMotion || stagePaused) {
+      ALL_ROLES.forEach((r) => {
+        const node = orbBtnRefs.current[r];
+        if (node) node.style.transform = "translate3d(-50%, -50%, 0)";
+      });
+      return;
+    }
+
+    let rafId = 0;
+    const w = stageBox.w;
+    const wideStage = w >= 450;
+    const ampX = wideStage ? Math.min(18, Math.max(8, w * 0.032)) : Math.min(12, Math.max(4, w * 0.028));
+    const ampY = Math.min(13, Math.max(5, stageBox.h * 0.022));
+
+    const tick = (now: number) => {
+      const t = now * 0.001;
+      const activeList = centerRolesRef.current;
+      const hovered = hoveredOrbitRef.current;
+      for (let i = 0; i < ALL_ROLES.length; i++) {
+        const role = ALL_ROLES[i];
+        const node = orbBtnRefs.current[role];
+        if (!node) continue;
+        if (activeList.includes(role) || hovered === role) {
+          node.style.transform = "translate3d(-50%, -50%, 0)";
+          continue;
+        }
+        const phase = i * 1.37;
+        const dx = Math.sin(t * 0.55 + phase) * ampX + Math.cos(t * 0.27 + phase * 1.4) * (ampX * 0.35);
+        const dy = Math.cos(t * 0.44 + phase * 1.15) * ampY + Math.sin(t * 0.23 + phase) * (ampY * 0.35);
+        node.style.transform = `translate3d(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px), 0)`;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [layoutMode, isDesktop, reducedMotion, stagePaused, stageBox.w, stageBox.h]);
+
+  const statusFeedbackBlock = (
+    <div aria-live="polite" className="min-h-[38px] mt-1.5 flex flex-col items-center justify-center gap-1.5 px-2 w-full">
+      {state === "thinking" && (
+        <div className="glass-pill px-3.5 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-2 border-amber-400/35 max-w-full">
+          <span
+            aria-hidden="true"
+            className="w-2 h-2 rounded-full animate-ping shrink-0"
+            style={{ backgroundColor: primaryProfile.color }}
+          />
+          <span className="truncate">
+            {activeToolLabel || `${primaryProfile.name} (${primaryProfile.profession}) procesando…`}
+          </span>
+          <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">{elapsedSec}s</span>
+        </div>
+      )}
+
+      {state === "listening" && (
+        <div className="glass-pill px-3.5 py-1.5 rounded-full text-xs text-amber-200 flex items-center gap-2 border-amber-400/40">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+          <span>{callActive ? "Llamada activa — hablando…" : "Escuchando entrada…"}</span>
+        </div>
+      )}
+
+      {state === "speaking" && (
+        <div className="glass-pill px-3.5 py-1.5 rounded-full text-xs text-emerald-200 flex items-center gap-2.5 border-emerald-400/35">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+          <span>{primaryProfile.name} hablando</span>
+          {onInterruptVoice && (
+            <button
+              type="button"
+              onClick={onInterruptVoice}
+              className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+            >
+              Cortar voz
+            </button>
+          )}
+        </div>
+      )}
+
+      {state === "error" && (
+        <div className="glass-pill px-3.5 py-1.5 rounded-2xl text-xs text-rose-200 flex items-center gap-2.5 border-rose-500/50 bg-rose-500/10 max-w-full">
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+          <span className="truncate">{errorMessage || "Error procesando la petición."}</span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              Reintentar
+            </button>
+          )}
+        </div>
+      )}
+
+      {state === "thinking" && steps.length > 0 && (
+        <div className="flex flex-wrap items-center justify-center gap-1 max-w-full">
+          {steps.slice(-3).map((st) => (
+            <span
+              key={st.id}
+              className={`px-2 py-0.5 rounded-full text-[10.5px] border truncate max-w-[220px] ${
+                st.status === "active"
+                  ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
+                  : st.status === "error"
+                    ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
+                    : "border-white/10 bg-white/5 text-slate-400"
+              }`}
+            >
+              {st.label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  if (layoutMode === "rail") {
+    if (!isDesktop) {
+      // Compact mobile spotlight + pure circular floating mini-orbs (zero rectangular boxes)
+      return (
+        <div className="relative flex flex-col items-center select-none w-full gap-2">
+          <div className="relative flex items-center justify-center w-full pt-1">
+            <div
+              ref={auraRef}
+              className={`${
+                callActive && state === "listening" ? "" : "animate-aura-breathe"
+              } pointer-events-none absolute w-[156px] h-[156px] rounded-full transition-opacity duration-300`}
+              style={{
+                background: activeHalo,
+                transform: callActive && state === "listening" ? `scale(${scaleVoice})` : undefined,
+              }}
+            />
+            <div className="relative z-10 flex items-center justify-center gap-3">
+              {centerRoles.map((role, idx) => {
+                const prof = ROLE_PROFILES[role];
+                const isMulti = centerRoles.length > 1;
+                return (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => onInspectAgent(role)}
+                    aria-label={`Ver ficha de ${prof.name}`}
+                    className="group flex flex-col items-center gap-1.5 rounded-full p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  >
+                    <div
+                      className={`${isMulti ? "w-18 h-18" : "w-22 h-22"} agent-orb-surface rounded-full flex items-center justify-center relative`}
+                      style={
+                        {
+                          border: `2px solid ${state === "idle" ? prof.ringStyle : prof.color}`,
+                          boxShadow: `0 8px 24px ${prof.color}36, inset 0 0 18px ${prof.color}1a`,
+                          "--agent-color": prof.color,
+                        } as React.CSSProperties
+                      }
+                    >
+                      <OrganicFaceSvg
+                        role={role}
+                        state={state}
+                        sizeClass={isMulti ? "w-14 h-9" : "w-16 h-11"}
+                        phaseOffset={idx * 0.7}
+                        paused={stagePaused}
+                        reducedMotion={reducedMotion}
+                        pointerNormRef={pointerNormRef}
+                        voiceEnergyRef={voiceEnergyRef}
+                      />
+                    </div>
+                    <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {statusFeedbackBlock}
+
+          <div className="flex items-center justify-center flex-wrap gap-3 px-2 pt-0.5">
+            {orbitRoles.map((role, idx) => {
+              const prof = ROLE_PROFILES[role];
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => onInspectAgent(role)}
+                  aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
+                  title={`${prof.name} · ${prof.profession}`}
+                  className="pressable group flex flex-col items-center gap-1 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                >
+                  <span
+                    className="w-10 h-10 rounded-full flex items-center justify-center agent-orb-surface transition-transform duration-150 group-hover:scale-110"
+                    style={
+                      {
+                        border: `1.5px solid ${prof.ringStyle}`,
+                        boxShadow: `0 3px 12px ${prof.color}28, inset 0 0 10px ${prof.color}16`,
+                        "--agent-color": prof.color,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <OrganicFaceSvg
+                      role={role}
+                      state="idle"
+                      sizeClass="w-7 h-5"
+                      phaseOffset={idx * 0.9}
+                      paused={stagePaused}
+                      reducedMotion={reducedMotion}
+                      isOrbit
+                    />
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-medium" translate="no">
+                    {prof.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // Desktop resizable free-floating spherical stage (NO rectangles, pure smooth glide to spotlight)
+    const w = stageBox.w;
+    const h = stageBox.h;
+    const wideStage = w >= 450 && h >= 430;
+    const spotX = w * 0.5;
+    const spotY = wideStage ? h * 0.43 : Math.max(106, Math.min(h * 0.24, 156));
+    const isMultiCenter = centerRoles.length > 1;
+    const spotOrbPx = wideStage ? (isMultiCenter ? 104 : 156) : isMultiCenter ? 92 : 132;
+    const floatOrbPx = wideStage ? 64 : 54;
+
+    const getRoleCoords = (role: AvatarRole): { x: number; y: number; isCenter: boolean; cIdx: number } => {
+      const cIdx = centerRoles.indexOf(role);
+      if (cIdx !== -1) {
+        if (centerRoles.length === 1) {
+          return { x: spotX, y: spotY, isCenter: true, cIdx };
+        }
+        const spread = Math.min((w - 80) / Math.max(1, centerRoles.length), spotOrbPx + 18);
+        const offset = (cIdx - (centerRoles.length - 1) / 2) * spread;
+        return { x: spotX + offset, y: spotY, isCenter: true, cIdx };
+      }
+
+      const oIdx = orbitRoles.indexOf(role);
+      const count = Math.max(1, orbitRoles.length);
+      if (wideStage) {
+        // Free organic halo orbiting the focal spotlight when the stage is widened
+        const angle = -Math.PI * 0.85 + (oIdx / count) * Math.PI * 2;
+        const rx = Math.max(135, Math.min(w * 0.37, w * 0.5 - 56));
+        const ry = Math.max(130, Math.min(h * 0.35, h * 0.5 - 64));
+        const rawX = spotX + Math.cos(angle) * rx;
+        const rawY = spotY + Math.sin(angle) * ry;
+        return {
+          x: Math.max(52, Math.min(w - 52, rawX)),
+          y: Math.max(48, Math.min(h - 54, rawY)),
+          isCenter: false,
+          cIdx: -1,
+        };
+      }
+
+      // Organic staggered open field below the spotlight + status dock when rail is narrower
+      const padX = Math.max(44, Math.min(62, w * 0.19));
+      const innerW = Math.max(60, w - padX * 2);
+      const rows = Math.ceil(count / 2);
+      const topSafe = Math.min(h - 140, spotY + spotOrbPx * 0.5 + 106);
+      const bottomSafe = Math.max(topSafe + 48, h - 46);
+      const row = Math.floor(oIdx / 2);
+      const col = oIdx % 2;
+      const xFactors = row === 1 ? [0.14, 0.86] : row === 2 ? [0.24, 0.76] : [0.2, 0.8];
+      const baseX = padX + innerW * xFactors[col];
+      const rowT = rows > 1 ? row / (rows - 1) : 0.5;
+      const baseY = topSafe + rowT * (bottomSafe - topSafe) + (col === 1 ? 10 : -8);
+      return {
+        x: Math.max(40, Math.min(w - 40, baseX)),
+        y: Math.max(topSafe - 8, Math.min(h - 40, baseY)),
+        isCenter: false,
+        cIdx: -1,
+      };
+    };
+
+    const statusTopPx = spotY + spotOrbPx * 0.5 + 42;
+
+    return (
+      <div ref={railCanvasRef} className="relative select-none w-full h-full min-h-[420px] overflow-hidden">
+        {/* Ambient spotlight halo synced with active focal speaker */}
+        <div
+          ref={auraRef}
+          className={`${
+            callActive && state === "listening" ? "" : "animate-aura-breathe"
+          } pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full transition-[left,top,width,height,opacity] duration-500`}
+          style={{
+            left: `${spotX}px`,
+            top: `${spotY}px`,
+            width: `${spotOrbPx * 1.9}px`,
+            height: `${spotOrbPx * 1.9}px`,
+            background: activeHalo,
+            transform:
+              callActive && state === "listening"
+                ? `translate(-50%, -50%) scale(${scaleVoice})`
+                : undefined,
+          }}
+        />
+
+        {/* Continuous floating spheres: active rises & expands to center, idle wanders freely */}
+        {ALL_ROLES.map((role, idx) => {
+          const prof = ROLE_PROFILES[role];
+          const { x, y, isCenter } = getRoleCoords(role);
+          const orbPx = isCenter ? spotOrbPx : floatOrbPx;
+          const isHov = hoveredOrbitRole === role;
+          const borderColor = isCenter
+            ? state === "error"
+              ? "rgba(251, 113, 133, 0.78)"
+              : state === "speaking" || state === "thinking" || state === "listening"
+                ? prof.color
+                : prof.ringStyle
+            : isHov
+              ? prof.color
+              : prof.ringStyle;
+
+          return (
+            <button
+              key={role}
+              ref={(el) => {
+                orbBtnRefs.current[role] = el;
+              }}
+              type="button"
+              onClick={() => onInspectAgent(role)}
+              onPointerEnter={() => setHoveredOrbitRole(role)}
+              onPointerLeave={() => setHoveredOrbitRole((cur) => (cur === role ? null : cur))}
+              aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
+              title={`${prof.name} — ${prof.profession} (pulsa para abrir ficha)`}
+              style={{
+                left: `${x}px`,
+                top: `${y}px`,
+                transform: "translate3d(-50%, -50%, 0)",
+                zIndex: isCenter ? 20 : isHov ? 18 : 10,
+                transition:
+                  "left 560ms cubic-bezier(0.22, 1, 0.36, 1), top 560ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+              className="group absolute flex flex-col items-center gap-1.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+            >
+              <div
+                className="orb-hover-scale agent-orb-surface rounded-full flex items-center justify-center relative transition-[width,height,box-shadow,border-color] duration-450 ease-out"
+                style={
+                  {
+                    width: `${orbPx}px`,
+                    height: `${orbPx}px`,
+                    border: `${isCenter ? 2 : 1.5}px solid ${borderColor}`,
+                    boxShadow: isCenter
+                      ? state === "listening" && callActive
+                        ? `0 8px ${32 + voiceLevel * 36}px ${prof.color}55, inset 0 0 26px ${prof.color}25`
+                        : `0 12px 36px ${prof.color}3c, inset 0 0 24px ${prof.color}1e`
+                      : isHov
+                        ? `0 6px 22px ${prof.color}46, inset 0 0 18px ${prof.color}26`
+                        : `0 4px 16px ${prof.color}28, inset 0 0 14px ${prof.color}18`,
+                    "--agent-color": prof.color,
+                  } as React.CSSProperties
+                }
+              >
+                {isCenter && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-2.5 rounded-full border transition-opacity duration-300"
+                    style={{
+                      borderColor: `${prof.color}3a`,
+                      opacity: state === "idle" ? 0.45 : 0.92,
+                    }}
+                  />
+                )}
+                <OrganicFaceSvg
+                  role={role}
+                  state={isCenter ? state : "idle"}
+                  sizeClass="w-[82%] h-[58%]"
+                  phaseOffset={idx * 0.85}
+                  paused={stagePaused}
+                  reducedMotion={reducedMotion}
+                  isOrbit={!isCenter}
+                  hovered={isHov}
+                  pointerNormRef={pointerNormRef}
+                  voiceEnergyRef={isCenter ? voiceEnergyRef : undefined}
+                />
+              </div>
+
+              {isCenter ? (
+                <div className="px-3 py-1 rounded-full glass-pill flex items-center gap-2 whitespace-nowrap">
+                  <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  {state === "speaking" && (
+                    <span className="inline-flex items-end gap-0.5 h-3" aria-hidden="true">
+                      <span className="w-0.5 rounded-full animate-voice-bar-1" style={{ backgroundColor: prof.color }} />
+                      <span className="w-0.5 rounded-full animate-voice-bar-2" style={{ backgroundColor: prof.color }} />
+                      <span className="w-0.5 rounded-full animate-voice-bar-3" style={{ backgroundColor: prof.color }} />
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center leading-tight pointer-events-none">
+                  <span
+                    translate="no"
+                    className="text-[11px] font-medium text-slate-300 group-hover:text-white transition-colors"
+                  >
+                    {prof.name}
+                  </span>
+                  {isHov && (
+                    <span className="text-[9.5px] whitespace-nowrap" style={{ color: prof.color }}>
+                      {prof.profession}
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+          );
+        })}
+
+        {/* Live state feedback positioned calmly under the central spotlight */}
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[92%] max-w-[340px] z-30 flex justify-center [&_*]:pointer-events-auto"
+          style={{ top: `${statusTopPx}px` }}
+        >
+          {statusFeedbackBlock}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex flex-col items-center justify-center select-none w-full max-w-5xl">
@@ -1096,80 +1543,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
       </div>
 
       {/* Live state feedback / progress steps / persistent error */}
-      <div aria-live="polite" className="min-h-[44px] mt-2 flex flex-col items-center justify-center gap-2 px-4">
-        {state === "thinking" && (
-          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-2.5 border-amber-400/35">
-            <span
-              aria-hidden="true"
-              className="w-2 h-2 rounded-full animate-ping"
-              style={{ backgroundColor: primaryProfile.color }}
-            />
-            <span>
-              {activeToolLabel || `${primaryProfile.name} (${primaryProfile.profession}) procesando…`}
-            </span>
-            <span className="font-mono-tabular text-[11px] text-slate-400">{elapsedSec}s</span>
-          </div>
-        )}
-
-        {state === "listening" && (
-          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-amber-200 flex items-center gap-2.5 border-amber-400/40">
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span>{callActive ? "Llamada activa — hablando…" : "Escuchando entrada…"}</span>
-          </div>
-        )}
-
-        {state === "speaking" && (
-          <div className="glass-pill px-4 py-1.5 rounded-full text-xs text-emerald-200 flex items-center gap-3 border-emerald-400/35">
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>{primaryProfile.name} hablando</span>
-            {onInterruptVoice && (
-              <button
-                type="button"
-                onClick={onInterruptVoice}
-                className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
-              >
-                Cortar voz
-              </button>
-            )}
-          </div>
-        )}
-
-        {state === "error" && (
-          <div className="glass-pill px-4 py-2 rounded-2xl text-xs text-rose-200 flex items-center gap-3 border-rose-500/50 bg-rose-500/10">
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
-            <span className="max-w-md truncate">{errorMessage || "Error procesando la petición."}</span>
-            {onRetry && (
-              <button
-                type="button"
-                onClick={onRetry}
-                className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
-              >
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                Reintentar
-              </button>
-            )}
-          </div>
-        )}
-
-        {state === "thinking" && steps.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-xl">
-            {steps.slice(-4).map((st) => (
-              <span
-                key={st.id}
-                className={`px-2.5 py-0.5 rounded-full text-[11px] border ${
-                  st.status === "active"
-                    ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
-                    : st.status === "error"
-                      ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
-                      : "border-white/10 bg-white/5 text-slate-400"
-                }`}
-              >
-                {st.label}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+      {statusFeedbackBlock}
     </div>
   );
 };

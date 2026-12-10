@@ -10,7 +10,9 @@ from src.agents.finance_agent import build_finance_agent
 from src.agents.graphic_agent import build_graphics_agent
 from src.agents.librarian import build_librarian_agent
 from src.agents.memory_agent import build_memory_agent
+from src.agents.music_agent import build_music_agent
 from src.agents.orchestrator import OrchestratorService
+from src.agents.trainer_agent import build_trainer_agent
 from src.config import Settings
 from src.core.database import Database
 from src.core.interfaces import LLMClient
@@ -24,6 +26,8 @@ from src.tools.engineer import RepoEngineerService
 from src.tools.finance_api import FinanceService
 from src.tools.graphics import GraphicsService
 from src.tools.obsidian import ObsidianVaultService
+from src.tools.spotify_api import SpotifyService
+from src.tools.strava_api import StravaService
 
 
 @dataclass
@@ -41,6 +45,8 @@ class AppContainer:
     reminder_service: ReminderNotificationService
     orchestrator: OrchestratorService
     tts_provider: TTSProvider
+    spotify_service: SpotifyService | None = None
+    strava_service: StravaService | None = None
 
 
 def build_llm_client(settings: Settings) -> LLMClient:
@@ -100,8 +106,23 @@ def build_app_container(settings: Settings) -> AppContainer:
         db=db,
         settings=settings,
         vault_service=vault_service,
+        llm_client=llm_client,
     )
     graphics_service = GraphicsService()
+    spotify_service = SpotifyService(
+        use_mock=settings.use_mock_spotify,
+        client_id=settings.spotify_client_id,
+        client_secret=settings.spotify_client_secret,
+        redirect_uri=settings.spotify_redirect_uri,
+        token_path=settings.spotify_token_path,
+    )
+    strava_service = StravaService(
+        use_mock=settings.use_mock_strava,
+        client_id=settings.strava_client_id,
+        client_secret=settings.strava_client_secret,
+        redirect_uri=settings.strava_redirect_uri,
+        token_path=settings.strava_token_path,
+    )
     reminder_service = ReminderNotificationService(
         db=db,
         vault_service=vault_service,
@@ -132,6 +153,12 @@ def build_app_container(settings: Settings) -> AppContainer:
     graphics_agent = build_graphics_agent(
         graphics_service=graphics_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
     )
+    music_agent = build_music_agent(
+        spotify_service=spotify_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
+    trainer_agent = build_trainer_agent(
+        strava_service=strava_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+    )
 
     orchestrator = OrchestratorService(
         llm_client=llm_client,
@@ -145,6 +172,8 @@ def build_app_container(settings: Settings) -> AppContainer:
         memory_store=memory_store,
         engineer_agent=engineer_agent,
         graphics_agent=graphics_agent,
+        music_agent=music_agent,
+        trainer_agent=trainer_agent,
     )
 
     tts_provider = build_tts_provider(settings)
@@ -178,4 +207,6 @@ def build_app_container(settings: Settings) -> AppContainer:
         reminder_service=reminder_service,
         orchestrator=orchestrator,
         tts_provider=tts_provider,
+        spotify_service=spotify_service,
+        strava_service=strava_service,
     )

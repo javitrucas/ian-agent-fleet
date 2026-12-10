@@ -136,3 +136,97 @@ def test_orchestrator_falls_back_when_agy_bridge_is_down(tmp_path: Path) -> None
         assert "total_eur" in res.reply
     finally:
         container.db.close()
+
+
+def test_thinking_levels_claude_catalog_and_control_tools(monkeypatch, tmp_path: Path) -> None:
+    from src.core.agent_catalog import (
+        AVAILABLE_ENGINEER_SDK_MODELS,
+        AVAILABLE_GEMINI_MODELS,
+        resolve_model_alias,
+        thinking_level_to_effort,
+        thinking_level_to_gemini_budget,
+    )
+
+    chat_ids = {m["id"] for m in AVAILABLE_GEMINI_MODELS}
+    sdk_ids = {m["id"] for m in AVAILABLE_ENGINEER_SDK_MODELS}
+    assert "agy-cli/claude-opus-5-5-high" in chat_ids
+    assert "agy-cli/claude-sonnet-5-5-high" in chat_ids
+    assert "agy-cli/gemini-4-hydrogen-high" in chat_ids
+    assert "agy-cli/claude-opus-5-5-high" in sdk_ids
+
+    assert resolve_model_alias("opus") == "agy-cli/claude-opus-5-5-high"
+    assert thinking_level_to_effort("auto", "agy-cli/gemini-4-hydrogen-high") == "high"
+    assert thinking_level_to_effort("xhigh", "agy-cli/gemini-4-hydrogen-low") == "xhigh"
+    assert thinking_level_to_effort("none", "agy-cli/claude-opus-5-5-high") == "none"
+    assert thinking_level_to_gemini_budget("auto", "gemini-4-hydrogen", default_budget=1024) == 1024
+    assert thinking_level_to_gemini_budget("high", "gemini-4-hydrogen", default_budget=1024) == 8192
+    assert thinking_level_to_gemini_budget("none", "gemini-4-hydrogen", default_budget=1024) == 0
+
+    # Verify explicit effort overrides model suffix when invoking agy bridge
+    captured_cmds: list[list[str]] = []
+    monkeypatch.setattr("scripts.agy_host_bridge.resolve_agy_binary", lambda: "C:/fake/agy.exe")
+
+    def _fake_run(cmd, **kwargs):
+        captured_cmds.append(list(cmd))
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"response": "ok"}), stderr="")
+
+    monkeypatch.setattr("scripts.agy_host_bridge.subprocess.run", _fake_run)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(bridge_token="tok", default_cwd=str(tmp_path)))
+    port = server.server_address[1]
+    th = threading.Thread(target=server.serve_forever, daemon=True)
+    th.start()
+    db = Database(tmp_path / "effort.db")
+    try:
+        run_agent_via_agy_bridge(
+            bridge_url=f"http://127.0.0.1:{port}",
+            bridge_token="tok",
+            agent_name="finance",
+            model_name="agy-cli/gemini-4-hydrogen-low",
+            system_instruction="test",
+            prompt_text="ping",
+            tools=[],
+            session_id="web:effort",
+            turn_id="t1",
+            db=db,
+            effort="xhigh",
+        )
+        assert captured_cmds and "--effort" in captured_cmds[0]
+        eff_idx = captured_cmds[0].index("--effort")
+        assert captured_cmds[0][eff_idx + 1] == "xhigh"
+    finally:
+        server.shutdown()
+        server.server_close()
+        db.close()
+
+    # Verify orchestrator control tools update model + thinking level in DB
+    container = build_app_container(_make_settings(tmp_path))
+    try:
+        tools = {
+            t.name: t
+            for t in container.orchestrator._build_delegation_tools(
+                session_id="web:ctrl",
+                turn_id="t_ctrl",
+                collected_agents=[],
+                collected_tools=[],
+                collected_confirmations=[],
+                token_acc={"in": 0, "out": 0},
+            )
+        }
+        assert "set_agent_model" in tools
+        assert "get_fleet_models_and_quotas" in tools
+        assert "spawn_temporary_subagent" in tools
+
+        upd = tools["set_agent_model"].func(
+            agent_id="jaime",
+            model_id="agy-cli/claude-sonnet-5-5-high",
+            thinking_level="high",
+        )
+        assert upd["status"] == "ok"
+        assert upd["model"] == "agy-cli/claude-sonnet-5-5-high"
+        assert upd["thinking_level"] == "high"
+
+        fleet = tools["get_fleet_models_and_quotas"].func(refresh_usage=False)
+        assert fleet["active_agent_models"]["finance"] == "agy-cli/claude-sonnet-5-5-high"
+        assert fleet["agent_thinking_levels"]["finance"] == "high"
+    finally:
+        container.db.close()

@@ -39,22 +39,37 @@ def _wrap_svg_as_interactive_html(title: str, svg: str, summary: str = "") -> st
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
+  :root {{
+    --bg: #14121A;
+    --ink: #F6F1E7;
+    --muted: #A99F91;
+    --box: rgba(255,255,255,0.025);
+    --border: rgba(246,241,231,0.09);
+  }}
+  html[data-theme="light"] {{
+    --bg: #FAF7F0;
+    --ink: #1C1917;
+    --muted: #78716C;
+    --box: rgba(28,25,23,0.03);
+    --border: rgba(28,25,23,0.10);
+  }}
   * {{ box-sizing: border-box; }}
   body {{
     margin: 0;
-    padding: 18px;
-    background: #100F14;
-    color: #ECE6DB;
+    padding: 16px 18px;
+    background: var(--bg);
+    color: var(--ink);
     font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }}
-  h2 {{ margin: 0 0 6px 0; font-size: 17px; font-weight: 600; color: #ECE6DB; font-family: Georgia, serif; }}
-  p {{ margin: 0 0 14px 0; font-size: 12px; color: #A0978B; line-height: 1.45; }}
+  h2 {{ margin: 0 0 4px 0; font-size: 16px; font-weight: 500; color: var(--ink); font-family: "Fraunces", Georgia, serif; }}
+  p {{ margin: 0 0 12px 0; font-size: 12px; color: var(--muted); line-height: 1.45; }}
   .canvas {{
-    background: rgba(255,255,255,0.025);
-    border: 1px solid rgba(255,255,255,0.08);
+    background: var(--box);
+    border: 1px solid var(--border);
     border-radius: 14px;
     padding: 12px;
-    overflow: auto;
+    overflow-x: auto;
   }}
   svg {{ max-width: 100%; height: auto; display: block; margin: 0 auto; }}
 </style>
@@ -63,6 +78,20 @@ def _wrap_svg_as_interactive_html(title: str, svg: str, summary: str = "") -> st
   <h2>{safe_title}</h2>
   {f"<p>{safe_summary}</p>" if safe_summary else ""}
   <div class="canvas">{svg}</div>
+  <script>
+    (function () {{
+      const notify = () => {{
+        try {{
+          window.parent.postMessage({{ type: "ian-visual-height", height: Math.ceil(document.documentElement.scrollHeight) }}, "*");
+        }} catch (e) {{}}
+      }};
+      if (typeof ResizeObserver !== "undefined") {{
+        new ResizeObserver(notify).observe(document.body);
+      }}
+      window.addEventListener("load", notify);
+      setTimeout(notify, 60);
+    }})();
+  </script>
 </body>
 </html>"""
 
@@ -866,6 +895,19 @@ function render() {{
   }});
 }}
 render();
+(function () {{
+  const notifyHeight = () => {{
+    try {{
+      const h = Math.ceil(document.documentElement.scrollHeight);
+      window.parent.postMessage({{ type: "ian-visual-height", height: h }}, "*");
+    }} catch (e) {{}}
+  }};
+  if (typeof ResizeObserver !== "undefined") {{
+    new ResizeObserver(notifyHeight).observe(document.body);
+  }}
+  window.addEventListener("load", notifyHeight);
+  setTimeout(notifyHeight, 80);
+}})();
 </script>
 </body>
 </html>"""
