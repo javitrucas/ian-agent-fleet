@@ -617,6 +617,15 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         else:
             prompt_preview = ""
 
+        raw_thinking = saved_runtime.get("agent_thinking_levels") if isinstance(saved_runtime.get("agent_thinking_levels"), dict) else {}
+        thinking_level = normalize_thinking_level(raw_thinking.get(key))
+        live_snap = await asyncio.to_thread(container.orchestrator.live_tracker.snapshot, None, 30)
+        agent_recent_jobs = [
+            j for j in live_snap["recent"] if j.get("agent_name") == key or j.get("parent_agent") == key
+        ][:12]
+        agent_running_jobs = [j for j in agent_recent_jobs if j.get("status") == "running"]
+        pending_conf = await asyncio.to_thread(container.db.get_latest_pending_confirmation, _DEFAULT_WEB_SESSION)
+
         return {
             "id": profile.id,
             "name": profile.name,
@@ -626,12 +635,24 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "rate": profile.rate,
             "pitch": profile.pitch,
             "model": model_name,
+            "thinking_level": thinking_level,
             "description": description,
             "skills": list(profile.skills),
             "tools": tools_meta,
             "custom_instructions": custom_instructions,
             "system_prompt_preview": prompt_preview,
             "learned_preferences": scoped_prefs,
+            "live_jobs": agent_recent_jobs,
+            "running_jobs": agent_running_jobs,
+            "pending_confirmation": (
+                {
+                    "confirmation_id": pending_conf["id"],
+                    "action_type": pending_conf["action_type"],
+                    "summary_text": pending_conf["summary_text"],
+                }
+                if pending_conf
+                else None
+            ),
             "metrics": {
                 "runs_count": metrics["runs_count"],
                 "input_tokens": metrics["input_tokens"],
