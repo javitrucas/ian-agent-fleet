@@ -300,7 +300,7 @@ def run_agent_via_agy_bridge(
             prompt=composed_prompt,
             model=cli_model,
             effort=resolved_effort,
-            use_repo_cwd=(agent_name == "engineer"),
+            use_repo_cwd=False,
             token=bridge_token,
         )
         total_in += int(res.get("input_tokens") or 0)
