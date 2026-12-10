@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import re
 import uuid
 from typing import Any, Callable
@@ -12,6 +13,11 @@ from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
 
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
+
+# Carries (live_tracker, on_event) across async/thread calls so both Ian and Valencia emit live subagent events
+current_subagent_hooks_var: contextvars.ContextVar[tuple[Any, Callable[[dict[str, Any]], None] | None] | None] = (
+    contextvars.ContextVar("current_subagent_hooks_var", default=None)
+)
 
 
 def _slugify(label: str) -> str:
@@ -50,8 +56,47 @@ def run_temporary_subagent(
         and t.name not in {"set_agent_model", "apply_code_edit", "commit_feature_branch", "merge_feature_to_main", "create_feature_branch"}
     ]
 
-    if on_event is not None:
-        on_event({"type": "tool_call", "agent": creator, "tool": f"subagent:{clean_role}"})
+    hooks = current_subagent_hooks_var.get()
+    tracker = hooks[0] if hooks else None
+    emit_cb = on_event or (hooks[1] if hooks else None)
+
+    sub_job_id = (
+        tracker.start_job(
+            session_id=session_id,
+            agent_name=creator,
+            task=clean_mission,
+            mode="subagent",
+            parent_agent=creator,
+            is_subagent=True,
+            role_name=clean_role,
+            model_name=model_name,
+        )
+        if tracker is not None
+        else f"sub_{uuid.uuid4().hex[:8]}"
+    )
+
+    if emit_cb is not None:
+        emit_cb({"type": "tool_call", "agent": creator, "tool": f"subagent:{clean_role}"})
+        emit_cb(
+            {
+                "type": "subagent_start",
+                "job_id": sub_job_id,
+                "parent_agent": creator,
+                "role_name": clean_role,
+                "model": model_name,
+            }
+        )
+
+    def _sub_event(ev: dict[str, Any]) -> None:
+        if tracker is not None and ev.get("type") in {"tool_call", "tool_result"}:
+            tracker.record_step(
+                sub_job_id,
+                kind=str(ev.get("type")),
+                tool=str(ev.get("tool") or ""),
+                status="running" if ev.get("type") == "tool_call" else str(ev.get("status") or "ok"),
+            )
+        if emit_cb is not None:
+            emit_cb({**ev, "subagent_job_id": sub_job_id, "parent_agent": creator})
 
     extra_block = f"\n\nINSTRUCCIONES ADICIONALES:\n{instructions.strip()}" if instructions.strip() else ""
 
@@ -77,15 +122,29 @@ def run_temporary_subagent(
     sub_agent.max_output_tokens_override = max(settings.max_output_tokens, 2048)  # type: ignore[attr-defined]
 
     sub_turn_id = f"{turn_id}-{uuid.uuid4().hex[:6]}"
-    res = sub_agent.run(
-        session_id=session_id,
-        turn_id=sub_turn_id,
-        task=clean_mission,
-        on_event=on_event,
-    )
+    try:
+        res = sub_agent.run(
+            session_id=session_id,
+            turn_id=sub_turn_id,
+            task=clean_mission,
+            on_event=_sub_event,
+        )
+        if tracker is not None:
+            tracker.finish_job(sub_job_id, status="done", reply=res.reply)
+    except Exception as exc:
+        if tracker is not None:
+            tracker.finish_job(sub_job_id, status="error", error=str(exc))
+        if emit_cb is not None:
+            emit_cb({"type": "subagent_done", "job_id": sub_job_id, "parent_agent": creator, "role_name": clean_role})
+        raise
+
+    if emit_cb is not None:
+        emit_cb({"type": "subagent_done", "job_id": sub_job_id, "parent_agent": creator, "role_name": clean_role})
+
     return {
         "status": "ok",
         "subagent_id": sub_id,
+        "job_id": sub_job_id,
         "role_name": clean_role,
         "model": model_name,
         "reply": res.reply,

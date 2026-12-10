@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
 from src.agents.memory_agent import should_observe_turn
-from src.agents.subagents import run_temporary_subagent
+from src.agents.subagents import current_subagent_hooks_var, run_temporary_subagent
 from src.config import Settings
 from src.core.agent_catalog import (
     AVAILABLE_ENGINEER_SDK_MODELS,
@@ -613,45 +613,20 @@ class OrchestratorService:
                     seen_tool_names.add(t.name)
                     domain_tools.append(t)
 
-            sub_job_id = self.live_tracker.start_job(
-                session_id=session_id,
-                agent_name="orchestrator",
-                task=mission,
-                mode="subagent",
-                parent_agent="orchestrator",
-                is_subagent=True,
+            sub_res = run_temporary_subagent(
                 role_name=role_name,
+                mission=mission,
+                instructions=instructions,
                 model_name=chosen_model,
+                tools=domain_tools,
+                llm_client=self.llm_client,
+                db=self.db,
+                settings=self.settings,
+                session_id=session_id,
+                turn_id=turn_id,
+                creator="orchestrator",
+                on_event=on_event,
             )
-            if on_event is not None:
-                on_event({"type": "subagent_start", "job_id": sub_job_id, "parent_agent": "orchestrator", "role_name": role_name, "model": chosen_model})
-            try:
-                sub_res = run_temporary_subagent(
-                    role_name=role_name,
-                    mission=mission,
-                    instructions=instructions,
-                    model_name=chosen_model,
-                    tools=domain_tools,
-                    llm_client=self.llm_client,
-                    db=self.db,
-                    settings=self.settings,
-                    session_id=session_id,
-                    turn_id=turn_id,
-                    creator="orchestrator",
-                    on_event=on_event,
-                )
-                self.live_tracker.finish_job(
-                    sub_job_id,
-                    status="done" if sub_res.get("status") == "ok" else "error",
-                    reply=str(sub_res.get("reply") or ""),
-                    error=str(sub_res.get("message") or "") if sub_res.get("status") != "ok" else "",
-                )
-            except Exception as exc:
-                self.live_tracker.finish_job(sub_job_id, status="error", error=str(exc))
-                raise
-            finally:
-                if on_event is not None:
-                    on_event({"type": "subagent_done", "job_id": sub_job_id, "parent_agent": "orchestrator", "role_name": role_name})
             if sub_res.get("status") != "ok":
                 return sub_res
             token_acc["in"] += int(sub_res.get("input_tokens") or 0)
@@ -894,6 +869,7 @@ class OrchestratorService:
 
         token_ctx = current_session_var.set(session_id)
         artifacts_ctx = current_artifacts_var.set(collected_artifacts)
+        sub_hooks_ctx = current_subagent_hooks_var.set((self.live_tracker, on_event))
         orch_job_id = self.live_tracker.start_job(
             session_id=session_id,
             agent_name="orchestrator",
@@ -1112,6 +1088,7 @@ class OrchestratorService:
                     final_reply = "Se alcanzó el máximo de pasos de coordinación para esta solicitud."
         finally:
             self.live_tracker.finish_job(orch_job_id, status="done" if final_reply else "error", reply=final_reply)
+            current_subagent_hooks_var.reset(sub_hooks_ctx)
             current_artifacts_var.reset(artifacts_ctx)
             current_session_var.reset(token_ctx)
 
