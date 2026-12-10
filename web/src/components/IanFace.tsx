@@ -932,37 +932,23 @@ export const IanFace: React.FC<IanFaceProps> = ({
   }, [layoutMode, isDesktop, reducedMotion, stagePaused, stageBox.w, stageBox.h]);
 
   const statusFeedbackBlock = (
-    <div aria-live="polite" className="min-h-[38px] mt-1.5 flex flex-col items-center justify-center gap-1.5 px-2 w-full">
-      {state === "thinking" && (
-        <div className="glass-pill px-3.5 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-2 border-amber-400/35 max-w-full">
-          <span
-            aria-hidden="true"
-            className="w-2 h-2 rounded-full animate-ping shrink-0"
-            style={{ backgroundColor: primaryProfile.color }}
-          />
-          <span className="truncate">
-            {activeToolLabel || `${primaryProfile.name} (${primaryProfile.profession}) procesando…`}
-          </span>
-          <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">{elapsedSec}s</span>
-        </div>
-      )}
-
+    <div aria-live="polite" className="min-h-[28px] mt-1.5 flex flex-col items-center justify-center gap-1.5 px-2 w-full">
       {state === "listening" && (
-        <div className="glass-pill px-3.5 py-1.5 rounded-full text-xs text-amber-200 flex items-center gap-2 border-amber-400/40">
+        <div className="glass-pill px-3 py-1 rounded-full text-[11px] text-amber-200 flex items-center gap-2 border-amber-400/40">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
-          <span>{callActive ? "Llamada activa — hablando…" : "Escuchando entrada…"}</span>
+          <span>{callActive ? "Llamada activa" : "Escuchando…"}</span>
         </div>
       )}
 
       {state === "speaking" && (
-        <div className="glass-pill px-3.5 py-1.5 rounded-full text-xs text-emerald-200 flex items-center gap-2.5 border-emerald-400/35">
+        <div className="glass-pill px-3 py-1 rounded-full text-[11px] text-emerald-200 flex items-center gap-2 border-emerald-400/35">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-          <span>{primaryProfile.name} hablando</span>
+          <span>{primaryProfile.name}</span>
           {onInterruptVoice && (
             <button
               type="button"
               onClick={onInterruptVoice}
-              className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+              className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10.5px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
             >
               Cortar voz
             </button>
@@ -971,38 +957,19 @@ export const IanFace: React.FC<IanFaceProps> = ({
       )}
 
       {state === "error" && (
-        <div className="glass-pill px-3.5 py-1.5 rounded-2xl text-xs text-rose-200 flex items-center gap-2.5 border-rose-500/50 bg-rose-500/10 max-w-full">
+        <div className="glass-pill px-3 py-1 rounded-2xl text-[11px] text-rose-200 flex items-center gap-2 border-rose-500/50 bg-rose-500/10 max-w-full">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
           <span className="truncate">{errorMessage || "Error procesando la petición."}</span>
           {onRetry && (
             <button
               type="button"
               onClick={onRetry}
-              className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[11px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+              className="pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[10.5px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               Reintentar
             </button>
           )}
-        </div>
-      )}
-
-      {state === "thinking" && steps.length > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-1 max-w-full">
-          {steps.slice(-3).map((st) => (
-            <span
-              key={st.id}
-              className={`px-2 py-0.5 rounded-full text-[10.5px] border truncate max-w-[220px] ${
-                st.status === "active"
-                  ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
-                  : st.status === "error"
-                    ? "border-rose-400/40 bg-rose-500/10 text-rose-200"
-                    : "border-white/10 bg-white/5 text-slate-400"
-              }`}
-            >
-              {st.label}
-            </span>
-          ))}
         </div>
       )}
     </div>

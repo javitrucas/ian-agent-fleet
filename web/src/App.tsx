@@ -2,9 +2,13 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
+  Activity,
   Bell,
+  CheckCircle2,
   ChevronDown,
+  ChevronUp,
   LayoutGrid,
+  Loader2,
   Phone,
   PhoneOff,
   Send,
@@ -27,6 +31,9 @@ import type {
   ChatMessageRecord,
   DrawerKind,
   FinancesDashboardResponse,
+  LiveAgentJob,
+  LiveAgentsSnapshot,
+  LiveStepItem,
   NoteDetailResponse,
   NotesGraphResponse,
   NotesListResponse,
@@ -123,9 +130,12 @@ interface ChatMessageBubbleProps {
 
 const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
   ({ message: m, showContextBoundary, maxHistoryContext, onPlayVoice, onOpenVisual }) => {
+    const [stepsOpen, setStepsOpen] = useState(false);
     const prof = m.agent_id
       ? ROLE_PROFILES[m.agent_id as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator
       : ROLE_PROFILES.orchestrator;
+    const stepItems = m.execution_steps || [];
+    const toolsCount = m.tools_executed?.length || stepItems.length;
 
     return (
       <div className="chat-message-item space-y-2">
@@ -151,7 +161,20 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                   Tú {m.is_voice ? "· Voz" : ""}
                 </span>
               ) : (
-                <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  {toolsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setStepsOpen((v) => !v)}
+                      className="pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-400 hover:text-slate-200 transition-colors"
+                    >
+                      <Activity className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>{toolsCount} pasos</span>
+                      {stepsOpen ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
+                    </button>
+                  )}
+                </div>
               )}
 
               {m.audio_b64 && m.audio_mime && (
@@ -168,6 +191,33 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                 </button>
               )}
             </div>
+
+            {m.role === "assistant" && stepsOpen && toolsCount > 0 && (
+              <div className="mb-2.5 px-3 py-2 rounded-xl bg-white/[0.025] border border-white/8 space-y-1 text-[11px]">
+                {stepItems.length > 0
+                  ? stepItems.map((st) => (
+                      <div key={st.id} className="flex items-center justify-between gap-2 text-slate-300">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                          <span className="truncate">{st.label}</span>
+                        </span>
+                        {st.background && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-200 text-[9.5px] shrink-0">
+                            paralelo
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  : m.tools_executed?.map((te, idx) => (
+                      <div key={`${te.tool}-${idx}`} className="flex items-center gap-1.5 text-slate-300 font-mono text-[10.5px]">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                        <span>
+                          {te.agent}.{te.tool}
+                        </span>
+                      </div>
+                    ))}
+              </div>
+            )}
 
             {m.role === "user" ? (
               <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
@@ -195,7 +245,9 @@ export function App() {
   const [avatarState, setAvatarState] = useState<AvatarState>("idle");
   const [activeAgents, setActiveAgents] = useState<string[]>([]);
   const [activeToolLabel, setActiveToolLabel] = useState<string | null>(null);
-  const [processSteps, setProcessSteps] = useState<ProcessStep[]>([]);
+  const [processSteps, setProcessSteps] = useState<LiveStepItem[]>([]);
+  const [thinkingElapsedSec, setThinkingElapsedSec] = useState(0);
+  const [liveJobsSnap, setLiveJobsSnap] = useState<LiveAgentsSnapshot>({ running: [], recent: [] });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastFailedText, setLastFailedText] = useState<string | null>(null);
 
@@ -376,20 +428,54 @@ export function App() {
     }
   }, []);
 
+  const fetchLiveAgents = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/agents/live?session_id=${encodeURIComponent(WEB_SESSION_ID)}`);
+      if (res.ok) {
+        const snap: LiveAgentsSnapshot = await res.json();
+        setLiveJobsSnap(snap);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
   useEffect(() => {
     fetchSettings();
     fetchChatHistory();
     fetchNotifications();
+    fetchLiveAgents();
     const timer = window.setInterval(fetchNotifications, 30000);
     return () => window.clearInterval(timer);
-  }, [fetchSettings, fetchChatHistory, fetchNotifications]);
+  }, [fetchSettings, fetchChatHistory, fetchNotifications, fetchLiveAgents]);
+
+  // Fast live polling while any agent/background worker is active
+  const hasRunningJobs = avatarState === "thinking" || liveJobsSnap.running.length > 0;
+  useEffect(() => {
+    if (!hasRunningJobs) return;
+    fetchLiveAgents();
+    const id = window.setInterval(fetchLiveAgents, 1800);
+    return () => window.clearInterval(id);
+  }, [hasRunningJobs, fetchLiveAgents]);
+
+  useEffect(() => {
+    if (avatarState !== "thinking") {
+      setThinkingElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const id = window.setInterval(() => {
+      setThinkingElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [avatarState]);
 
   // Auto-scroll central conversation stream
   useEffect(() => {
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, processSteps, avatarState]);
 
   const stopAudioPlayback = useCallback((resumeCallIfActive = true) => {
     if (audioPlayerRef.current) {
@@ -687,6 +773,8 @@ export function App() {
     ]);
 
     const seenSpecialists: string[] = [];
+    const capturedSteps: LiveStepItem[] = [{ id: "init", label: "Ian analizando petición", agent: "orchestrator", status: "active" }];
+    setProcessSteps([...capturedSteps]);
 
     try {
       const response = await fetch("/api/chat", {
@@ -729,28 +817,70 @@ export function App() {
             const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
             const label = prof ? `${prof.name} (${prof.profession}) trabajando` : ag;
             setActiveToolLabel(label);
-            setProcessSteps((prev) => {
-              const last = prev[prev.length - 1];
-              if (last && last.agent === ag && last.label === label && last.status === "active") {
-                return prev;
+            const last = capturedSteps[capturedSteps.length - 1];
+            if (!(last && last.agent === ag && last.label === label && last.status === "active")) {
+              for (const s of capturedSteps) {
+                if (s.status === "active" && !s.background) s.status = "done";
               }
-              return [
-                ...prev.map((s) => (s.status === "active" ? { ...s, status: "done" as const } : s)),
-                { id: `${ag}-${Date.now()}`, label, agent: ag, status: "active" },
-              ];
+              capturedSteps.push({
+                id: `${ag}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                label,
+                agent: ag,
+                status: "active",
+                background: Boolean(payload.background),
+              });
+              setProcessSteps([...capturedSteps]);
+            }
+          } else if (payload.type === "background_started") {
+            const ag = payload.agent as string;
+            const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
+            const label = `${prof ? prof.name : ag} en segundo plano (${payload.task || "tarea"})`;
+            capturedSteps.push({
+              id: `bg-${payload.job_id || Date.now()}`,
+              label,
+              agent: ag,
+              status: "active",
+              background: true,
             });
+            setProcessSteps([...capturedSteps]);
+            fetchLiveAgents();
+          } else if (payload.type === "background_done") {
+            for (const s of capturedSteps) {
+              if (s.background && s.agent === payload.agent) s.status = "done";
+            }
+            setProcessSteps([...capturedSteps]);
+            fetchLiveAgents();
           } else if (payload.type === "tool_call") {
             const prof = ROLE_PROFILES[payload.agent as keyof typeof ROLE_PROFILES];
             const toolText = `${prof ? prof.name : payload.agent}: ${payload.tool}`;
             setActiveToolLabel(toolText);
-            setProcessSteps((prev) => [
-              ...prev.map((s) => (s.status === "active" ? { ...s, status: "done" as const } : s)),
-              { id: `tool-${Date.now()}`, label: toolText, agent: payload.agent, status: "active" },
-            ]);
+            for (const s of capturedSteps) {
+              if (s.status === "active" && !s.background) s.status = "done";
+            }
+            capturedSteps.push({
+              id: `tool-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              label: toolText,
+              agent: payload.agent,
+              tool: payload.tool,
+              status: "active",
+              background: Boolean(payload.background),
+            });
+            setProcessSteps([...capturedSteps]);
+          } else if (payload.type === "tool_result") {
+            for (let i = capturedSteps.length - 1; i >= 0; i--) {
+              if (capturedSteps[i].tool === payload.tool && capturedSteps[i].status === "active") {
+                capturedSteps[i].status = payload.status === "error" ? "error" : "done";
+                break;
+              }
+            }
+            setProcessSteps([...capturedSteps]);
           } else if (payload.type === "tts_start") {
             setActiveToolLabel("Sintetizando audio…");
           } else if (payload.type === "reply") {
             setActiveToolLabel(null);
+            const finalSteps: LiveStepItem[] = capturedSteps.map((s) =>
+              s.status === "active" && !s.background ? { ...s, status: "done" } : { ...s },
+            );
             setProcessSteps([]);
             setPendingConfs(payload.pending_confirmations || []);
 
@@ -772,6 +902,8 @@ export function App() {
                 agent_id: primaryAgent,
                 agents_used: usedAgents,
                 visual_artifacts: artifacts,
+                execution_steps: finalSteps,
+                tools_executed: Array.isArray(payload.tools_executed) ? payload.tools_executed : [],
                 audio_b64: payload.audio_b64,
                 audio_mime: payload.audio_mime,
               },
@@ -780,6 +912,7 @@ export function App() {
             if (payload.audio_b64 || !payload.tts_pending) {
               playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
             }
+            fetchLiveAgents();
             refreshOpenDrawer();
           } else if (payload.type === "reply_audio") {
             setActiveToolLabel(null);
@@ -1256,12 +1389,95 @@ export function App() {
                     />
                   );
                 })}
+
+                {avatarState === "thinking" && (
+                  <div
+                    aria-live="polite"
+                    className="w-full bg-white/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100 animate-specialist-enter"
+                  >
+                    <div className="flex items-center justify-between gap-3 mb-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" aria-hidden="true" />
+                        <span className="text-xs font-medium text-amber-100 truncate">
+                          {activeToolLabel || "Ian coordinando al equipo…"}
+                        </span>
+                      </div>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                        {thinkingElapsedSec}s
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {processSteps.map((st) => {
+                        const prof =
+                          st.agent && st.agent in ROLE_PROFILES
+                            ? ROLE_PROFILES[st.agent as keyof typeof ROLE_PROFILES]
+                            : ROLE_PROFILES.orchestrator;
+                        return (
+                          <div key={st.id} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="flex items-center gap-2 min-w-0">
+                              {st.status === "active" ? (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full animate-ping shrink-0"
+                                  style={{ backgroundColor: prof.color }}
+                                />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                              )}
+                              <span
+                                className={`truncate ${
+                                  st.status === "active" ? "text-slate-100 font-medium" : "text-slate-400"
+                                }`}
+                              >
+                                {st.label}
+                              </span>
+                            </span>
+                            {st.background && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 border border-amber-400/30 text-amber-200 shrink-0">
+                                en paralelo
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           {/* Sticky Centered Composer */}
           <div className="w-full max-w-3xl mx-auto px-4 sm:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 shrink-0 space-y-2.5">
+            {liveJobsSnap.running.filter((j) => j.mode === "background").length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {liveJobsSnap.running
+                  .filter((j) => j.mode === "background")
+                  .map((job: LiveAgentJob) => {
+                    const prof =
+                      job.agent_name in ROLE_PROFILES
+                        ? ROLE_PROFILES[job.agent_name as keyof typeof ROLE_PROFILES]
+                        : ROLE_PROFILES.orchestrator;
+                    return (
+                      <button
+                        key={job.job_id}
+                        type="button"
+                        onClick={() => openAgentInspector(job.agent_name)}
+                        className="pressable glass-pill px-3 py-1 rounded-full text-[11px] flex items-center gap-2 border-amber-400/30 hover:border-amber-400/60"
+                      >
+                        <Loader2 className="w-3 h-3 animate-spin" style={{ color: prof.color }} />
+                        <span className="text-slate-200">
+                          {prof.name} en segundo plano
+                          {job.current_tool ? ` · ${job.current_tool}` : ""}
+                        </span>
+                        <span className="font-mono-tabular text-[10px] text-slate-400">
+                          {(job.elapsed_ms / 1000).toFixed(1)}s
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
             {pendingConfs.length > 0 && (
               <div className="glass-pill rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-amber-400/35">
                 <span className="text-xs text-amber-200">{pendingConfs[pendingConfs.length - 1].summary_text}</span>
