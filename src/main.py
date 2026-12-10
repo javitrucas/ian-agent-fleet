@@ -60,10 +60,15 @@ async def _run_services(settings: Settings) -> None:
                         text=msg_text,
                     )
 
+            async def _on_monitor_tick() -> None:
+                if container.autonomy_engine is not None:
+                    await container.autonomy_engine.run_tick(telegram_send_fn=_send_proactive_tg)
+
             monitor_task = asyncio.create_task(
                 container.reminder_service.run_loop(
                     telegram_send_fn=_send_proactive_tg,
                     interval_seconds=45.0,
+                    on_tick=_on_monitor_tick,
                 )
             )
 

@@ -248,6 +248,83 @@ class MapsService:
         self._cache.set(cache_key, payload, ttl_sec=self.geocode_ttl_sec)
         return payload
 
+    def reverse_geocode(self, latitude: float, longitude: float) -> dict[str, Any]:
+        """Convert GPS coordinates (`lat`, `lon`) into a readable human place name via Nominatim."""
+        lat = float(latitude)
+        lon = float(longitude)
+        cache_key = f"rev:{round(lat, 4)}:{round(lon, 4)}"
+        hit, cached = self._cache.get(cache_key)
+        if hit and cached is not None:
+            return {**cached, "cached": True}
+
+        osm_url = f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=16/{lat:.6f}/{lon:.6f}"
+        if self.use_mock:
+            short = (
+                "Parque del Retiro, Madrid"
+                if abs(lat - 40.4153) < 0.05 and abs(lon + 3.6844) < 0.05
+                else f"Zona {lat:.3f}, {lon:.3f}"
+            )
+            payload = {
+                "status": "ok",
+                "source": "mock",
+                "cached": False,
+                "latitude": lat,
+                "longitude": lon,
+                "short_location": short,
+                "display_name": short,
+                "osm_url": osm_url,
+            }
+            self._cache.set(cache_key, payload, ttl_sec=self.geocode_ttl_sec)
+            return payload
+
+        try:
+            self._rate_limiter.wait()
+            qs = urllib.parse.urlencode(
+                {
+                    "format": "jsonv2",
+                    "lat": f"{lat:.6f}",
+                    "lon": f"{lon:.6f}",
+                    "zoom": 16,
+                    "addressdetails": 1,
+                }
+            )
+            raw = fetch_json(f"https://nominatim.openstreetmap.org/reverse?{qs}", timeout_sec=self.timeout_sec)
+            addr = raw.get("address") if isinstance(raw.get("address"), dict) else {}
+            locality = (
+                addr.get("leisure")
+                or addr.get("park")
+                or addr.get("suburb")
+                or addr.get("neighbourhood")
+                or addr.get("quarter")
+                or addr.get("road")
+                or raw.get("name")
+                or ""
+            )
+            city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or ""
+            short_parts = [p for p in (str(locality).strip(), str(city).strip()) if p]
+            short_location = ", ".join(dict.fromkeys(short_parts)) or str(raw.get("display_name") or f"{lat:.4f}, {lon:.4f}")
+            payload = {
+                "status": "ok",
+                "source": "nominatim",
+                "cached": False,
+                "latitude": lat,
+                "longitude": lon,
+                "short_location": short_location,
+                "display_name": str(raw.get("display_name") or short_location),
+                "osm_url": osm_url,
+            }
+            self._cache.set(cache_key, payload, ttl_sec=self.geocode_ttl_sec)
+            return payload
+        except Exception as exc:
+            return {
+                "status": "error",
+                "latitude": lat,
+                "longitude": lon,
+                "short_location": f"{lat:.4f}, {lon:.4f}",
+                "osm_url": osm_url,
+                "message": str(exc),
+            }
+
     def search_places(
         self,
         query: str,
@@ -480,5 +557,18 @@ class MapsService:
                     "required": ["origin", "destination"],
                 },
                 func=self.calculate_route,
+            ),
+            ToolSpec(
+                name="reverse_geocode",
+                description="Convierte coordenadas GPS (`latitude`, `longitude`) en un nombre de lugar o barrio legible.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "latitude": {"type": "number", "description": "Latitud GPS."},
+                        "longitude": {"type": "number", "description": "Longitud GPS."},
+                    },
+                    "required": ["latitude", "longitude"],
+                },
+                func=self.reverse_geocode,
             ),
         ]

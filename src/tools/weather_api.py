@@ -179,28 +179,33 @@ class WeatherService:
         daily_wind: list[float] = []
         hourly_times: list[str] = []
         hourly_temp: list[float] = []
+        hourly_apparent: list[float] = []
+        hourly_humidity: list[int] = []
         hourly_pprob: list[int] = []
         hourly_precip: list[float] = []
         hourly_codes: list[int] = []
         hourly_wind: list[float] = []
 
-        for idx in range(days):
+        for idx in range(-3, days):
             d_str = (today + timedelta(days=idx)).isoformat()
-            daily_times.append(d_str)
-            code = 61 if (is_rain_city or idx == 2) else (1 if idx == 0 else 2)
-            daily_codes.append(code)
-            tmax = 16.5 if is_rain_city else (19.0 + idx * 0.8)
-            tmin = 9.0 if is_rain_city else (10.5 + idx * 0.5)
-            daily_tmax.append(round(tmax, 1))
-            daily_tmin.append(round(tmin, 1))
-            daily_precip.append(4.2 if code >= 51 else 0.0)
-            daily_pprob.append(75 if code >= 51 else 10)
-            daily_wind.append(18.0 if code >= 51 else 12.5)
+            code = 61 if (is_rain_city or idx == 2) else (1 if idx <= 0 else 2)
+            tmax = 16.5 if is_rain_city else (19.0 + max(0, idx) * 0.8)
+            tmin = 9.0 if is_rain_city else (10.5 + max(0, idx) * 0.5)
+            if idx >= 0:
+                daily_times.append(d_str)
+                daily_codes.append(code)
+                daily_tmax.append(round(tmax, 1))
+                daily_tmin.append(round(tmin, 1))
+                daily_precip.append(4.2 if code >= 51 else 0.0)
+                daily_pprob.append(75 if code >= 51 else 10)
+                daily_wind.append(18.0 if code >= 51 else 12.5)
             for h in range(24):
                 hourly_times.append(f"{d_str}T{h:02d}:00")
-                # Simple diurnal curve peaking at 15:00
                 offset = max(0.0, 1.0 - abs(h - 15) / 10.0)
-                hourly_temp.append(round(tmin + (tmax - tmin) * offset, 1))
+                t_val = round(tmin + (tmax - tmin) * offset, 1)
+                hourly_temp.append(t_val)
+                hourly_apparent.append(round(t_val - (1.1 if code >= 51 else 0.4), 1))
+                hourly_humidity.append(80 if is_rain_city else max(42, min(88, 76 - int(offset * 24))))
                 hourly_pprob.append(70 if code >= 51 else 10)
                 hourly_precip.append(0.4 if code >= 51 and 10 <= h <= 18 else 0.0)
                 hourly_codes.append(code)
@@ -229,6 +234,8 @@ class WeatherService:
             "hourly": {
                 "time": hourly_times,
                 "temperature_2m": hourly_temp,
+                "apparent_temperature": hourly_apparent,
+                "relative_humidity_2m": hourly_humidity,
                 "precipitation_probability": hourly_pprob,
                 "precipitation": hourly_precip,
                 "weather_code": hourly_codes,
@@ -236,12 +243,13 @@ class WeatherService:
             },
         }
 
-    def _fetch_forecast_raw(self, loc: dict[str, Any], days: int) -> tuple[dict[str, Any], bool]:
+    def _fetch_forecast_raw(self, loc: dict[str, Any], days: int, *, past_days: int = 0) -> tuple[dict[str, Any], bool]:
         days_clamped = max(1, min(14, int(days)))
+        past_clamped = max(0, min(5, int(past_days)))
         lat_r = round(float(loc["latitude"]), 3)
         lon_r = round(float(loc["longitude"]), 3)
         tz = loc.get("timezone") or self.default_timezone
-        cache_key = f"fc:{lat_r}:{lon_r}:{days_clamped}:{tz}"
+        cache_key = f"fc:{lat_r}:{lon_r}:{days_clamped}:{past_clamped}:{tz}"
         hit, cached = self._cache.get(cache_key)
         if hit:
             return cached, True
@@ -251,23 +259,27 @@ class WeatherService:
             self._cache.set(cache_key, payload, ttl_sec=self.forecast_ttl_sec)
             return payload, False
 
-        qs = urllib.parse.urlencode(
-            {
-                "latitude": loc["latitude"],
-                "longitude": loc["longitude"],
-                "timezone": tz,
-                "forecast_days": days_clamped,
-                "current": (
-                    "temperature_2m,apparent_temperature,relative_humidity_2m,"
-                    "precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
-                ),
-                "hourly": "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m",
-                "daily": (
-                    "weather_code,temperature_2m_max,temperature_2m_min,"
-                    "precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"
-                ),
-            }
-        )
+        params = {
+            "latitude": loc["latitude"],
+            "longitude": loc["longitude"],
+            "timezone": tz,
+            "forecast_days": days_clamped,
+            "current": (
+                "temperature_2m,apparent_temperature,relative_humidity_2m,"
+                "precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
+            ),
+            "hourly": (
+                "temperature_2m,apparent_temperature,relative_humidity_2m,"
+                "precipitation_probability,precipitation,weather_code,wind_speed_10m"
+            ),
+            "daily": (
+                "weather_code,temperature_2m_max,temperature_2m_min,"
+                "precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"
+            ),
+        }
+        if past_clamped > 0:
+            params["past_days"] = past_clamped
+        qs = urllib.parse.urlencode(params)
         payload = fetch_json(f"{OPEN_METEO_FORECAST_URL}?{qs}", timeout_sec=self.timeout_sec)
         self._cache.set(cache_key, payload, ttl_sec=self.forecast_ttl_sec)
         return payload, False
@@ -449,6 +461,98 @@ class WeatherService:
             "recommendations": recommendations,
         }
 
+    def get_weather_at_time(
+        self,
+        location: str,
+        target_datetime_iso: str = "",
+    ) -> dict[str, Any]:
+        """Get exact hourly temperature, apparent temperature, humidity, wind and condition for a timestamp (past up to 5 days or forecast)."""
+        loc = self._geocode_city(location)
+        tz = _safe_tz(loc.get("timezone") or self.default_timezone)
+        now_local = datetime.now(tz)
+        raw_dt = (target_datetime_iso or "").strip()
+
+        target_dt = now_local
+        if raw_dt:
+            try:
+                if len(raw_dt) == 10 and _DATE_RE.match(raw_dt):
+                    target_dt = datetime.fromisoformat(f"{raw_dt}T12:00:00").replace(tzinfo=tz)
+                else:
+                    parsed = datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+                    target_dt = parsed.astimezone(tz) if parsed.tzinfo else parsed.replace(tzinfo=tz)
+            except ValueError:
+                target_dt = now_local
+
+        day_diff = (target_dt.date() - now_local.date()).days
+        past_days = min(5, max(0, -day_diff + 1)) if day_diff <= 0 else 0
+        forecast_days = min(14, max(1, day_diff + 2)) if day_diff >= 0 else 2
+
+        raw, cached = self._fetch_forecast_raw(loc, forecast_days, past_days=past_days)
+        hourly = raw.get("hourly") or {}
+        current = raw.get("current") or {}
+        times = hourly.get("time") or []
+
+        rounded_dt = target_dt.replace(minute=0, second=0, microsecond=0)
+        if target_dt.minute >= 30:
+            rounded_dt = rounded_dt + timedelta(hours=1)
+        wanted_key = rounded_dt.strftime("%Y-%m-%dT%H:00")
+
+        idx: int | None = None
+        if times:
+            try:
+                idx = times.index(wanted_key)
+            except ValueError:
+                # Fallback to nearest timestamp in the returned hourly series
+                best_diff: float | None = None
+                for i, ts_str in enumerate(times):
+                    try:
+                        cand = datetime.fromisoformat(str(ts_str)).replace(tzinfo=tz)
+                        diff = abs((cand - rounded_dt).total_seconds())
+                        if best_diff is None or diff < best_diff:
+                            best_diff = diff
+                            idx = i
+                    except ValueError:
+                        continue
+
+        if idx is not None:
+            wcode = _index_or_none(hourly.get("weather_code"), idx)
+            temp_c = _index_or_none(hourly.get("temperature_2m"), idx)
+            feels_c = _index_or_none(hourly.get("apparent_temperature"), idx)
+            humidity_pct = _index_or_none(hourly.get("relative_humidity_2m"), idx)
+            pprob = _index_or_none(hourly.get("precipitation_probability"), idx)
+            precip_mm = _index_or_none(hourly.get("precipitation"), idx)
+            wind_kmh = _index_or_none(hourly.get("wind_speed_10m"), idx)
+            matched_time = str(_index_or_none(times, idx) or wanted_key)
+            granularity = "hourly"
+        else:
+            wcode = current.get("weather_code")
+            temp_c = current.get("temperature_2m")
+            feels_c = current.get("apparent_temperature")
+            humidity_pct = current.get("relative_humidity_2m")
+            pprob = None
+            precip_mm = current.get("precipitation")
+            wind_kmh = current.get("wind_speed_10m")
+            matched_time = str(current.get("time") or now_local.isoformat())
+            granularity = "current_fallback"
+
+        return {
+            "status": "ok",
+            "source": "mock" if self.use_mock else "open-meteo",
+            "cached": cached,
+            "location": loc,
+            "requested_datetime": target_dt.isoformat(),
+            "matched_time": matched_time,
+            "granularity": granularity,
+            "weather_code": wcode,
+            "condition": describe_wmo_code(wcode),
+            "temperature_c": temp_c,
+            "apparent_temperature_c": feels_c,
+            "relative_humidity_pct": humidity_pct,
+            "precipitation_prob_pct": pprob,
+            "precipitation_mm": precip_mm,
+            "wind_kmh": wind_kmh,
+        }
+
     def build_tools(self) -> list[ToolSpec]:
         """Return ToolSpecs for weather forecasting and outdoor condition checks."""
         return [
@@ -498,6 +602,25 @@ class WeatherService:
                     "required": ["location"],
                 },
                 func=self.check_outdoor_conditions,
+            ),
+            ToolSpec(
+                name="get_weather_at_time",
+                description=(
+                    "Obtiene temperatura, sensación térmica, humedad relativa (%) y viento exactos de una hora pasada "
+                    "(hasta 5 días atrás) o futura en un lugar o coordenadas."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "location": {"type": "string", "description": "Ciudad, dirección o coordenadas 'lat,lon'."},
+                        "target_datetime_iso": {
+                            "type": "string",
+                            "description": "Fecha y hora ISO (ej. '2026-12-10T18:30:00+01:00'). Vacío = ahora.",
+                        },
+                    },
+                    "required": ["location"],
+                },
+                func=self.get_weather_at_time,
             ),
         ]
 

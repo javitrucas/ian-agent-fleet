@@ -15,6 +15,7 @@ from src.agents.orchestrator import OrchestratorService
 from src.agents.trainer_agent import build_trainer_agent
 from src.config import Settings
 from src.core.agent_catalog import resolve_model_alias
+from src.core.autonomy import FleetAutonomyEngine
 from src.core.database import Database
 from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
@@ -59,6 +60,7 @@ class AppContainer:
     maps_service: MapsService | None = None
     gmail_service: GmailService | None = None
     garmin_service: GarminService | None = None
+    autonomy_engine: FleetAutonomyEngine | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -261,6 +263,18 @@ def build_app_container(settings: Settings) -> AppContainer:
         if hasattr(tts_provider, "max_chars"):
             setattr(tts_provider, "max_chars", int(saved["tts_max_chars"]))
 
+    autonomy_engine = FleetAutonomyEngine(
+        db=db,
+        garmin_service=garmin_service,
+        spotify_service=spotify_service,
+        weather_service=weather_service,
+        maps_service=maps_service,
+        calendar_service=calendar_service,
+        vault_service=vault_service,
+        gmail_service=gmail_service,
+        timezone_name=settings.timezone,
+    )
+
     return AppContainer(
         settings=settings,
         db=db,
@@ -280,4 +294,5 @@ def build_app_container(settings: Settings) -> AppContainer:
         maps_service=maps_service,
         gmail_service=gmail_service,
         garmin_service=garmin_service,
+        autonomy_engine=autonomy_engine,
     )

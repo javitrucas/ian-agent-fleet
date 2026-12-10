@@ -330,6 +330,7 @@ class ReminderNotificationService:
         self,
         telegram_send_fn: Callable[[str], Awaitable[Any] | Any] | None = None,
         interval_seconds: float = 45.0,
+        on_tick: Callable[[], Awaitable[Any] | Any] | None = None,
     ) -> None:
         """Background monitor running inside the asyncio loop alongside Telegram + Web."""
         logger.info("Proactive Reminder & Notification monitor started (every %ss).", interval_seconds)
@@ -338,6 +339,10 @@ class ReminderNotificationService:
                 result = await self.check_and_dispatch_due_items(telegram_send_fn=telegram_send_fn)
                 if result["dispatched_count"]:
                     logger.info("Dispatched %s proactive notifications.", result["dispatched_count"])
+                if on_tick is not None:
+                    tick_res = on_tick()
+                    if inspect.isawaitable(tick_res):
+                        await tick_res
             except asyncio.CancelledError:
                 logger.info("Proactive Reminder monitor stopping.")
                 raise

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hmac
 import json
 import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -116,6 +117,22 @@ class ConversationCreateRequest(BaseModel):
 
 class ConversationRenameRequest(BaseModel):
     title: str
+
+
+class AutonomyUpdateRequest(BaseModel):
+    enabled: bool | None = None
+    garmin_to_calendar: bool | None = None
+    garmin_to_obsidian: bool | None = None
+    garmin_notify: bool | None = None
+    garmin_calendar_name: str | None = None
+    garmin_poll_minutes: int | None = None
+    morning_briefing: bool | None = None
+    morning_briefing_hour: int | None = None
+    morning_briefing_minute: int | None = None
+    outdoor_weather_alerts: bool | None = None
+    gmail_triage_alerts: bool | None = None
+    default_city: str | None = None
+    webhook_secret: str | None = None
 
 
 def _sse_line(payload: dict[str, Any]) -> str:
@@ -997,6 +1014,72 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "<h2>Strava conectado correctamente</h2>"
             "<p>Token OAuth2 guardado para Matías. Ya puedes cerrar esta pestaña.</p></body></html>"
         )
+
+    def _autonomy_snapshot() -> dict[str, Any]:
+        raw_cfg = container.db.get_autonomy_config()
+        secret = str(raw_cfg.pop("webhook_secret", "") or "")
+        calendars = [
+            {"id": c.get("id", ""), "name": c.get("name", ""), "primary": bool(c.get("primary"))}
+            for c in getattr(container.calendar_service, "calendars", [])
+        ]
+        recent = container.db.list_recent_external_events(limit=25)
+        return {
+            "config": {**raw_cfg, "has_webhook_secret": bool(secret)},
+            "available_calendars": calendars,
+            "recent_events": recent,
+        }
+
+    @app.get("/api/autonomy")
+    async def get_autonomy_status() -> dict[str, Any]:
+        return await asyncio.to_thread(_autonomy_snapshot)
+
+    @app.patch("/api/autonomy")
+    async def update_autonomy_config(payload: AutonomyUpdateRequest) -> dict[str, Any]:
+        updates = payload.model_dump(exclude_none=True)
+        if updates:
+            await asyncio.to_thread(container.db.set_autonomy_config, updates)
+        return await asyncio.to_thread(_autonomy_snapshot)
+
+    @app.post("/api/autonomy/trigger/{trigger_name}")
+    async def trigger_autonomy_workflow(
+        trigger_name: str,
+        force: bool = Query(True),
+    ) -> dict[str, Any]:
+        if container.autonomy_engine is None:
+            raise HTTPException(status_code=503, detail="Autonomy engine no inicializado.")
+        res = await container.autonomy_engine.trigger(trigger_name, force=force)
+        snapshot = await asyncio.to_thread(_autonomy_snapshot)
+        return {"result": res, **snapshot}
+
+    @app.post("/api/webhooks/{source}")
+    async def receive_external_webhook(
+        source: str,
+        force: bool = Query(False),
+        token: str = Query(""),
+        x_webhook_token: str = Header(default=""),
+    ) -> dict[str, Any]:
+        cfg = await asyncio.to_thread(container.db.get_autonomy_config)
+        expected_secret = str(cfg.get("webhook_secret") or "").strip()
+        if expected_secret:
+            provided = (x_webhook_token or token or "").strip()
+            if not provided or not hmac.compare_digest(provided, expected_secret):
+                raise HTTPException(status_code=401, detail="Webhook token inválido.")
+        if container.autonomy_engine is None:
+            raise HTTPException(status_code=503, detail="Autonomy engine no inicializado.")
+
+        src_clean = (source or "").strip().lower()
+        mapping = {
+            "garmin": "garmin_sync",
+            "workout": "garmin_sync",
+            "briefing": "morning_briefing",
+            "weather": "weather_check",
+            "calendar": "weather_check",
+            "gmail": "gmail_triage",
+            "all": "all",
+        }
+        target_trigger = mapping.get(src_clean, "all")
+        res = await container.autonomy_engine.trigger(target_trigger, force=force)
+        return {"source": src_clean, "mapped_trigger": target_trigger, "result": res}
 
     # Serve built Vite SPA if present
     assets_dir = dist_dir / "assets"

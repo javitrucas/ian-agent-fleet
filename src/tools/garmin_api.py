@@ -52,6 +52,17 @@ def _today_str(tz_name: str) -> str:
     return datetime.now(tz).date().isoformat()
 
 
+def _compute_end_time_local(start_str: str, dur_sec: float) -> str:
+    clean = (start_str or "").strip()
+    if not clean or dur_sec <= 0:
+        return ""
+    try:
+        dt = datetime.fromisoformat(clean.replace(" ", "T"))
+        return (dt + timedelta(seconds=dur_sec)).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return ""
+
+
 def _format_activity(act: dict[str, Any]) -> dict[str, Any]:
     act_type_raw = act.get("activityType")
     if isinstance(act_type_raw, dict):
@@ -61,11 +72,16 @@ def _format_activity(act: dict[str, Any]) -> dict[str, Any]:
 
     dur_sec = float(act.get("duration") or act.get("elapsedDuration") or 0.0)
     dist_m = float(act.get("distance") or 0.0)
+    start_str = str(act.get("startTimeLocal") or act.get("startTimeGMT") or "")
+    lat_raw = act.get("startLatitude")
+    lon_raw = act.get("startLongitude")
     return {
         "id": act.get("activityId"),
         "name": str(act.get("activityName") or "Entrenamiento Garmin"),
         "sport_type": act_type,
-        "start_time_local": str(act.get("startTimeLocal") or act.get("startTimeGMT") or ""),
+        "start_time_local": start_str,
+        "end_time_local": str(act.get("endTimeLocal") or _compute_end_time_local(start_str, dur_sec)),
+        "duration_sec": int(round(dur_sec)),
         "duration_min": round(dur_sec / 60.0, 1),
         "distance_km": round(dist_m / 1000.0, 2),
         "calories": int(round(float(act.get("calories") or 0))),
@@ -73,6 +89,9 @@ def _format_activity(act: dict[str, Any]) -> dict[str, Any]:
         "max_hr": act.get("maxHR"),
         "aerobic_te": act.get("aerobicTrainingEffect"),
         "elevation_gain_m": round(float(act.get("elevationGain") or 0.0), 1),
+        "start_latitude": float(lat_raw) if lat_raw is not None else None,
+        "start_longitude": float(lon_raw) if lon_raw is not None else None,
+        "location_name": str(act.get("locationName") or "").strip(),
     }
 
 
@@ -109,6 +128,7 @@ class GarminService:
                 "maxHR": 171,
                 "aerobicTrainingEffect": 3.4,
                 "elevationGain": 0.0,
+                "locationName": "Madrid",
                 "description": "Sentadilla 4x6, Sled Push 4x50m y Wall Balls.",
             },
             {
@@ -123,6 +143,9 @@ class GarminService:
                 "maxHR": 179,
                 "aerobicTrainingEffect": 4.1,
                 "elevationGain": 48.0,
+                "startLatitude": 40.4153,
+                "startLongitude": -3.6844,
+                "locationName": "Parque del Retiro, Madrid",
                 "description": "Buenas sensaciones en los últimos 3 km a 4:32/km.",
             },
             {
@@ -268,6 +291,9 @@ class GarminService:
                 "maxHR": summary.get("maxHR") or raw.get("maxHR"),
                 "aerobicTrainingEffect": summary.get("trainingEffect") or raw.get("aerobicTrainingEffect"),
                 "elevationGain": summary.get("elevationGain") or raw.get("elevationGain"),
+                "startLatitude": summary.get("startLatitude") or raw.get("startLatitude"),
+                "startLongitude": summary.get("startLongitude") or raw.get("startLongitude"),
+                "locationName": raw.get("locationName") or summary.get("locationName") or "",
             }
             detail = _format_activity(merged)
             detail["avg_speed_kmh"] = (

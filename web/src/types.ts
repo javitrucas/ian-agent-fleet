@@ -258,6 +258,37 @@ export interface ApiQuotaSummary {
   }>;
 }
 
+export interface AutonomyConfig {
+  enabled: boolean;
+  garmin_to_calendar: boolean;
+  garmin_to_obsidian: boolean;
+  garmin_notify: boolean;
+  garmin_calendar_name: string;
+  garmin_poll_minutes: number;
+  morning_briefing: boolean;
+  morning_briefing_hour: number;
+  morning_briefing_minute: number;
+  outdoor_weather_alerts: boolean;
+  gmail_triage_alerts: boolean;
+  default_city: string;
+  has_webhook_secret?: boolean;
+}
+
+export interface AutonomyEventRecord {
+  id: number;
+  event_key: string;
+  source: string;
+  summary: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AutonomyStatusResponse {
+  config: AutonomyConfig;
+  available_calendars: Array<{ id: string; name: string; primary?: boolean }>;
+  recent_events: AutonomyEventRecord[];
+}
+
 export interface ModelCatalogOption {
   id: string;
   label: string;

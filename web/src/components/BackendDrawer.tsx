@@ -1,6 +1,6 @@
-import React, { useState } from "react";
-import { Activity, Brain, Database, History, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import type { BackendOverviewResponse } from "../types";
+import React, { useCallback, useEffect, useState } from "react";
+import { Activity, Brain, Database, History, Play, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
+import type { AutonomyConfig, AutonomyStatusResponse, BackendOverviewResponse } from "../types";
 import { AgentTitle } from "./AgentTitle";
 import { ConfirmClearButton, DrawerShell } from "./uiMotion";
 
@@ -38,6 +38,78 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
   const [formKey, setFormKey] = useState("");
   const [formText, setFormText] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [autonomy, setAutonomy] = useState<AutonomyStatusResponse | null>(null);
+  const [autonomySaving, setAutonomySaving] = useState(false);
+  const [triggerBusy, setTriggerBusy] = useState<string | null>(null);
+  const [triggerNote, setTriggerNote] = useState<string | null>(null);
+
+  const loadAutonomy = useCallback(async () => {
+    try {
+      const resp = await fetch("/api/autonomy");
+      if (resp.ok) {
+        setAutonomy((await resp.json()) as AutonomyStatusResponse);
+      }
+    } catch {
+      // ignore background status error
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      void loadAutonomy();
+    }
+  }, [open, data, loadAutonomy]);
+
+  const patchAutonomy = async (patch: Partial<AutonomyConfig>) => {
+    setAutonomySaving(true);
+    setTriggerNote(null);
+    try {
+      const resp = await fetch("/api/autonomy", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (resp.ok) {
+        setAutonomy((await resp.json()) as AutonomyStatusResponse);
+      }
+    } finally {
+      setAutonomySaving(false);
+    }
+  };
+
+  const runAutonomyTrigger = async (triggerName: string, force: boolean) => {
+    setTriggerBusy(triggerName);
+    setTriggerNote(null);
+    try {
+      const resp = await fetch(`/api/autonomy/trigger/${encodeURIComponent(triggerName)}?force=${force ? "true" : "false"}`, {
+        method: "POST",
+      });
+      if (resp.ok) {
+        const json = (await resp.json()) as AutonomyStatusResponse & { result?: Record<string, unknown> };
+        setAutonomy({
+          config: json.config,
+          available_calendars: json.available_calendars,
+          recent_events: json.recent_events,
+        });
+        const results = (json.result?.results || {}) as Record<string, Record<string, unknown>>;
+        if (triggerName === "garmin_sync" && results.garmin_sync) {
+          const syncedCount = Number(results.garmin_sync.synced_count || 0);
+          const status = String(results.garmin_sync.status || "ok");
+          setTriggerNote(
+            status === "ok"
+              ? `Garmin: ${syncedCount} entreno(s) sincronizado(s) con clima + Spotify.`
+              : `Garmin (${status}): ${String(results.garmin_sync.reason || "sin cambios")}`
+          );
+        } else if (triggerName === "morning_briefing") {
+          setTriggerNote("Briefing generado y enviado a tu Buzón / Telegram.");
+        } else {
+          setTriggerNote("Revisión proactiva completada.");
+        }
+      }
+    } finally {
+      setTriggerBusy(null);
+    }
+  };
 
   const facts = data?.facts || [];
   const historyPrefs = data?.history_preferences || [];
@@ -414,6 +486,175 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                 )
               )}
             </div>
+
+            {/* Proactive Autonomy & Event Triggers */}
+            {autonomy && (
+              <div className="glass-pill rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <h3 className="text-xs uppercase tracking-wider text-slate-300 font-semibold">
+                      Autonomía y Vigías Proactivos (0 tokens en espera)
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={autonomySaving}
+                    onClick={() => void patchAutonomy({ enabled: !autonomy.config.enabled })}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                      autonomy.config.enabled
+                        ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/30"
+                        : "bg-white/5 text-slate-400 border-white/10"
+                    }`}
+                  >
+                    {autonomy.config.enabled ? "Motor activo" : "Motor pausado"}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {(
+                    [
+                      ["garmin_to_calendar", "Garmin → Calendario (clima + Spotify)"],
+                      ["garmin_to_obsidian", "Garmin → Obsidian (Gimnasio/)"],
+                      ["morning_briefing", `Briefing matinal (${String(autonomy.config.morning_briefing_hour).padStart(2, "0")}:${String(autonomy.config.morning_briefing_minute).padStart(2, "0")})`],
+                      ["outdoor_weather_alerts", "Alertas lluvia en entrenos outdoor"],
+                      ["gmail_triage_alerts", "Alertas correos Gmail prioritarios"],
+                      ["garmin_notify", "Avisar en Telegram tras cada entreno"],
+                    ] as const
+                  ).map(([key, label]) => {
+                    const active = Boolean(autonomy.config[key]);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={autonomySaving}
+                        onClick={() => void patchAutonomy({ [key]: !active })}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors ${
+                          active
+                            ? "bg-cyan-500/10 border-cyan-400/25 text-slate-100"
+                            : "bg-white/[0.02] border-white/10 text-slate-400"
+                        }`}
+                      >
+                        <span className="truncate">{label}</span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${
+                            active ? "bg-emerald-500/25 text-emerald-200" : "bg-white/10 text-slate-400"
+                          }`}
+                        >
+                          {active ? "ON" : "OFF"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                    Calendario entrenos
+                    <select
+                      value={autonomy.config.garmin_calendar_name}
+                      disabled={autonomySaving}
+                      onChange={(e) => void patchAutonomy({ garmin_calendar_name: e.target.value })}
+                      className="rounded-xl bg-[#0C1220] border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400/50"
+                    >
+                      <option value="">Por defecto (.env)</option>
+                      {autonomy.available_calendars.map((c) => (
+                        <option key={c.id || c.name} value={c.name}>
+                          {c.name || c.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                    Ciudad clima por defecto
+                    <input
+                      type="text"
+                      defaultValue={autonomy.config.default_city}
+                      onBlur={(e) => {
+                        const val = e.target.value.trim();
+                        if (val && val !== autonomy.config.default_city) {
+                          void patchAutonomy({ default_city: val });
+                        }
+                      }}
+                      className="rounded-xl bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400/50"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                    Polling Garmin (min)
+                    <input
+                      type="number"
+                      min={5}
+                      max={180}
+                      defaultValue={autonomy.config.garmin_poll_minutes}
+                      onBlur={(e) => {
+                        const num = Math.max(5, Math.min(180, Number(e.target.value) || 20));
+                        if (num !== autonomy.config.garmin_poll_minutes) {
+                          void patchAutonomy({ garmin_poll_minutes: num });
+                        }
+                      }}
+                      className="rounded-xl bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white font-mono-tabular focus:outline-none focus:border-cyan-400/50"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={triggerBusy !== null}
+                    onClick={() => void runAutonomyTrigger("garmin_sync", true)}
+                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/30 disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    {triggerBusy === "garmin_sync" ? "Sincronizando..." : "Sincronizar Garmin ahora"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={triggerBusy !== null}
+                    onClick={() => void runAutonomyTrigger("morning_briefing", true)}
+                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/30 disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    {triggerBusy === "morning_briefing" ? "Generando..." : "Probar Briefing"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={triggerBusy !== null}
+                    onClick={() => void runAutonomyTrigger("all", false)}
+                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/15 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${triggerBusy === "all" ? "animate-spin" : ""}`} />
+                    Revisar Clima & Gmail
+                  </button>
+                </div>
+
+                {triggerNote && (
+                  <p className="text-[11px] text-emerald-200 bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-1.5">
+                    {triggerNote}
+                  </p>
+                )}
+
+                {autonomy.recent_events.length > 0 && (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pt-1 border-t border-white/10">
+                    {autonomy.recent_events.slice(0, 8).map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="flex items-center justify-between gap-2 text-xs px-3 py-1.5 rounded-xl bg-white/[0.02] border border-white/5"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono-tabular text-amber-300 mr-2">[{ev.source}]</span>
+                          <span className="text-slate-100">{ev.summary || ev.event_key}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-500 shrink-0">
+                          {String(ev.created_at || "").slice(0, 16).replace("T", " ")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Recent Tool Calls */}
             <div className="glass-pill rounded-2xl p-4">

@@ -190,6 +190,16 @@ class Database:
                     updated_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_threads_updated ON chat_threads(updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS processed_external_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_key TEXT UNIQUE NOT NULL,
+                    source TEXT NOT NULL,
+                    summary TEXT NOT NULL DEFAULT '',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_processed_events_source ON processed_external_events(source, id DESC);
                 """
             )
             # Lossless schema migrations for existing SQLite databases
@@ -1195,6 +1205,149 @@ class Database:
         with self._lock, self._conn:
             cur = self._conn.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
             return cur.rowcount
+
+    # --- Proactive Autonomy Config & Deduplication Log ---
+
+    DEFAULT_AUTONOMY_CONFIG: dict[str, Any] = {
+        "enabled": True,
+        "garmin_to_calendar": True,
+        "garmin_to_obsidian": True,
+        "garmin_notify": True,
+        "garmin_calendar_name": "",
+        "garmin_poll_minutes": 20,
+        "morning_briefing": True,
+        "morning_briefing_hour": 8,
+        "morning_briefing_minute": 30,
+        "outdoor_weather_alerts": True,
+        "gmail_triage_alerts": True,
+        "default_city": "Madrid",
+        "webhook_secret": "",
+    }
+
+    def get_autonomy_config(self) -> dict[str, Any]:
+        """Return merged autonomy watcher configuration from SQLite runtime_settings."""
+        cfg = dict(self.DEFAULT_AUTONOMY_CONFIG)
+        saved = self.get_runtime_settings().get("autonomy_config")
+        if isinstance(saved, dict):
+            for key, default_val in self.DEFAULT_AUTONOMY_CONFIG.items():
+                if key not in saved:
+                    continue
+                val = saved[key]
+                if isinstance(default_val, bool):
+                    cfg[key] = bool(val)
+                elif isinstance(default_val, int):
+                    try:
+                        cfg[key] = int(val)
+                    except (TypeError, ValueError):
+                        pass
+                else:
+                    cfg[key] = str(val or "").strip()
+        cfg["garmin_poll_minutes"] = max(5, min(180, int(cfg["garmin_poll_minutes"])))
+        cfg["morning_briefing_hour"] = max(0, min(23, int(cfg["morning_briefing_hour"])))
+        cfg["morning_briefing_minute"] = max(0, min(59, int(cfg["morning_briefing_minute"])))
+        if not cfg["default_city"]:
+            cfg["default_city"] = "Madrid"
+        return cfg
+
+    def set_autonomy_config(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Validate and persist autonomy watcher settings cleanly."""
+        current = self.get_autonomy_config()
+        merged = dict(current)
+        for key, default_val in self.DEFAULT_AUTONOMY_CONFIG.items():
+            if key not in updates or updates[key] is None:
+                continue
+            val = updates[key]
+            if isinstance(default_val, bool):
+                merged[key] = bool(val)
+            elif isinstance(default_val, int):
+                try:
+                    merged[key] = int(val)
+                except (TypeError, ValueError):
+                    continue
+            else:
+                merged[key] = str(val).strip()
+        self.set_runtime_settings({"autonomy_config": merged})
+        return self.get_autonomy_config()
+
+    def is_external_event_processed(self, event_key: str) -> bool:
+        """Check whether an external event key has already been processed."""
+        clean = (event_key or "").strip()
+        if not clean:
+            return False
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM processed_external_events WHERE event_key = ?",
+                (clean,),
+            ).fetchone()
+        return row is not None
+
+    def mark_external_event_processed(
+        self,
+        event_key: str,
+        source: str,
+        summary: str = "",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Record an external event key idempotently and return the stored entry."""
+        clean_key = (event_key or "").strip()
+        if not clean_key:
+            raise ValueError("event_key is required")
+        now = _utc_now_iso()
+        meta_json = json.dumps(metadata or {}, ensure_ascii=False)
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO processed_external_events (event_key, source, summary, metadata_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(event_key) DO UPDATE SET
+                    summary = CASE WHEN excluded.summary != '' THEN excluded.summary ELSE processed_external_events.summary END,
+                    metadata_json = excluded.metadata_json
+                """,
+                (clean_key, (source or "system").strip(), (summary or "").strip(), meta_json, now),
+            )
+            row = self._conn.execute(
+                "SELECT id, event_key, source, summary, metadata_json, created_at FROM processed_external_events WHERE event_key = ?",
+                (clean_key,),
+            ).fetchone()
+        return self._hydrate_external_event(row)
+
+    @staticmethod
+    def _hydrate_external_event(row: sqlite3.Row | None) -> dict[str, Any]:
+        if not row:
+            return {}
+        d = dict(row)
+        try:
+            d["metadata"] = json.loads(d.pop("metadata_json", "{}") or "{}")
+        except json.JSONDecodeError:
+            d["metadata"] = {}
+        return d
+
+    def list_recent_external_events(self, source: str = "", limit: int = 30) -> list[dict[str, Any]]:
+        """List recent processed autonomous external events (newest first)."""
+        lim = max(1, min(100, int(limit or 30)))
+        with self._lock:
+            if source.strip():
+                rows = self._conn.execute(
+                    """
+                    SELECT id, event_key, source, summary, metadata_json, created_at
+                    FROM processed_external_events
+                    WHERE source = ?
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (source.strip(), lim),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT id, event_key, source, summary, metadata_json, created_at
+                    FROM processed_external_events
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (lim,),
+                ).fetchall()
+        return [self._hydrate_external_event(r) for r in rows]
 
     def upsert_feature_plan(
         self,

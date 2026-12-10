@@ -8,6 +8,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ SPOTIFY_AUTH_URL = "https://accounts.spotify.com/authorize"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_SCOPES = (
     "user-read-playback-state",
+    "user-read-recently-played",
     "user-modify-playback-state",
     "playlist-read-private",
     "playlist-modify-private",
@@ -522,6 +524,142 @@ class SpotifyService:
         ]
         return {"status": "ok", "source": "spotify", "time_range": tr, "tracks": tracks}
 
+    def get_recently_played(
+        self,
+        *,
+        limit: int = 20,
+        after_iso: str = "",
+        before_iso: str = "",
+    ) -> dict[str, Any]:
+        """Return recently played Spotify tracks and playlist/context URIs within an optional time window."""
+        safe_limit = max(1, min(50, int(limit or 20)))
+
+        def _iso_to_ms(raw_iso: str) -> int | None:
+            clean = (raw_iso or "").strip().replace(" ", "T")
+            if not clean:
+                return None
+            if clean.endswith("Z"):
+                clean = clean[:-1] + "+00:00"
+            dt = datetime.fromisoformat(clean)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return int(dt.timestamp() * 1000)
+
+        after_ms = _iso_to_ms(after_iso)
+        before_ms = _iso_to_ms(before_iso)
+
+        if self.use_mock:
+            items = [
+                {
+                    "played_at": after_iso or "2026-12-10T08:25:00Z",
+                    "track_name": "Midnight City",
+                    "artists": ["M83"],
+                    "uri": "spotify:track:trk_001",
+                    "context_type": "playlist",
+                    "context_uri": "spotify:playlist:pl_hyrox_demo",
+                    "context_name": "Hyrox Fuego 🔥",
+                },
+                {
+                    "played_at": after_iso or "2026-12-10T08:30:00Z",
+                    "track_name": "Instant Crush",
+                    "artists": ["Daft Punk", "Julian Casablancas"],
+                    "uri": "spotify:track:trk_002",
+                    "context_type": "playlist",
+                    "context_uri": "spotify:playlist:pl_hyrox_demo",
+                    "context_name": "Hyrox Fuego 🔥",
+                },
+            ][:safe_limit]
+            return {
+                "status": "ok",
+                "source": "mock",
+                "count": len(items),
+                "playlists": ["Hyrox Fuego 🔥"],
+                "tracks": items,
+            }
+
+        params: dict[str, Any] = {"limit": safe_limit}
+        # Spotify API only permits one of `after` or `before` per request; pass `after` and filter `before` locally
+        if after_ms is not None:
+            params["after"] = after_ms - 180_000
+        elif before_ms is not None:
+            params["before"] = before_ms
+
+        try:
+            raw = self._api_request("GET", "/me/player/recently-played", params=params)
+        except RuntimeError as exc:
+            msg = str(exc)
+            if "403" in msg or "401" in msg or "insufficient" in msg.lower():
+                return {
+                    "status": "scope_upgrade_required",
+                    "source": "spotify",
+                    "message": (
+                        "Falta re-autorizar Spotify para activar el permiso `user-read-recently-played` "
+                        "(abre Configuración o /api/integrations/oauth)."
+                    ),
+                    "playlists": [],
+                    "tracks": [],
+                }
+            raise
+
+        playlist_names: dict[str, str] = {}
+        try:
+            pl_res = self.list_playlists(limit=25)
+            for pl in pl_res.get("playlists") or []:
+                if pl.get("uri") and pl.get("name"):
+                    playlist_names[str(pl["uri"])] = str(pl["name"])
+        except Exception:
+            pass
+
+        tracks_out: list[dict[str, Any]] = []
+        seen_playlists: list[str] = []
+        for entry in raw.get("items") or []:
+            if not isinstance(entry, dict):
+                continue
+            played_at = str(entry.get("played_at") or "")
+            played_ms = _iso_to_ms(played_at)
+            if before_ms is not None and played_ms is not None and played_ms > before_ms + 300_000:
+                continue
+            if after_ms is not None and played_ms is not None and played_ms < after_ms - 300_000:
+                continue
+
+            tr = entry.get("track") or {}
+            ctx = entry.get("context") if isinstance(entry.get("context"), dict) else {}
+            ctx_uri = str(ctx.get("uri") or "")
+            ctx_type = str(ctx.get("type") or "")
+            ctx_name = playlist_names.get(ctx_uri, "")
+            if not ctx_name and ctx_type == "playlist" and ":" in ctx_uri:
+                pid = ctx_uri.split(":")[-1]
+                try:
+                    pl_meta = self._api_request("GET", f"/playlists/{pid}", params={"fields": "name"})
+                    ctx_name = str(pl_meta.get("name") or "")
+                    if ctx_name:
+                        playlist_names[ctx_uri] = ctx_name
+                except Exception:
+                    ctx_name = ""
+
+            if ctx_name and ctx_name not in seen_playlists:
+                seen_playlists.append(ctx_name)
+
+            tracks_out.append(
+                {
+                    "played_at": played_at,
+                    "track_name": str(tr.get("name") or ""),
+                    "artists": [a.get("name", "") for a in tr.get("artists", []) if isinstance(a, dict)],
+                    "uri": str(tr.get("uri") or ""),
+                    "context_type": ctx_type,
+                    "context_uri": ctx_uri,
+                    "context_name": ctx_name,
+                }
+            )
+
+        return {
+            "status": "ok",
+            "source": "spotify",
+            "count": len(tracks_out),
+            "playlists": seen_playlists,
+            "tracks": tracks_out,
+        }
+
     def build_tools(self) -> list[ToolSpec]:
         """Return ToolSpec definitions exposed to Sofía (music specialist)."""
         return [
@@ -604,5 +742,18 @@ class SpotifyService:
                     },
                 },
                 func=self.get_top_tracks,
+            ),
+            ToolSpec(
+                name="get_recently_played",
+                description="Consulta las últimas canciones reproducidas en Spotify y qué playlist sonaba (opcionalmente filtradas por ventana ISO).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "description": "Máximo de canciones recientes (1-50, defecto 20)."},
+                        "after_iso": {"type": "string", "description": "Inicio opcional ISO para filtrar reproducción (ej. inicio entreno)."},
+                        "before_iso": {"type": "string", "description": "Fin opcional ISO para filtrar reproducción (ej. fin entreno)."},
+                    },
+                },
+                func=self.get_recently_played,
             ),
         ]
