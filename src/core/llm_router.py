@@ -307,7 +307,7 @@ class ResilientLLMRouter:
         err_str = str(exc)
         err_low = err_str.lower()
         retry_hint = getattr(exc, "retry_after_sec", None)
-        status_code = getattr(exc, "status_code", None)
+        status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
 
         if status_code == 404 or "404" in err_str or "not_found" in err_low or "no longer available" in err_low:
             new_status = "retired_404"
@@ -325,10 +325,11 @@ class ResilientLLMRouter:
                 cooldown = float(retry_hint) if retry_hint and 1.0 <= float(retry_hint) <= 90.0 else 60.0
         elif (
             status_code in {500, 502, 503, 504}
-            or "503" in err_str
-            or "unavailable" in err_low
-            or "timeout" in err_low
-            or "timed out" in err_low
+            or any(code in err_str for code in ("500", "502", "503", "504"))
+            or any(
+                kw in err_low
+                for kw in ("unavailable", "deadline_exceeded", "timeout", "timed out", "overloaded", "bad gateway")
+            )
         ):
             new_status = "overloaded_503"
             cooldown = 20.0

@@ -62,7 +62,7 @@ def test_router_preselects_healthy_model_and_skips_cooldown() -> None:
             if model == "gemini-flash-lite-latest":
                 raise RuntimeError("429 RESOURCE_EXHAUSTED: limit: 20 perDay on Free Tier")
             if model == "gemini-3.5-flash-lite":
-                raise RuntimeError("503 UNAVAILABLE")
+                raise RuntimeError("504 DEADLINE_EXCEEDED: Deadline expired before operation could complete.")
             return LLMTurnResult(text=f"OK desde {model}", input_tokens=10, output_tokens=5)
 
     router = ResilientLLMRouter(gemini_client=_FakeGemini())
