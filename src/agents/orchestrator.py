@@ -913,7 +913,18 @@ class OrchestratorService:
             used_antigravity_ok = False
             active_orch_model = self.orchestrator_model
             chooser = getattr(self.llm_client, "choose_best_model", None)
-            if active_orch_model.strip().lower() in {"auto", "auto-free", "auto-cheap", "gratis", "barato", "free"} and callable(chooser):
+            if active_orch_model.strip().lower() in {
+                "auto",
+                "auto-free",
+                "auto-cheap",
+                "auto-smart",
+                "smart",
+                "inteligente",
+                "best-free",
+                "gratis",
+                "barato",
+                "free",
+            } and callable(chooser):
                 active_orch_model = chooser(active_orch_model)
             cached_orch_prompt = self._build_orchestrator_prompt(query_text=cleaned_text)
             if not self.settings.use_mock_llm and (

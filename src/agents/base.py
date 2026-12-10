@@ -188,7 +188,18 @@ class SpecialistAgent:
 
         active_model = self.model_name
         chooser = getattr(self.llm_client, "choose_best_model", None)
-        if active_model.strip().lower() in {"auto", "auto-free", "auto-cheap", "gratis", "barato", "free"} and callable(chooser):
+        if active_model.strip().lower() in {
+            "auto",
+            "auto-free",
+            "auto-cheap",
+            "auto-smart",
+            "smart",
+            "inteligente",
+            "best-free",
+            "gratis",
+            "barato",
+            "free",
+        } and callable(chooser):
             active_model = chooser(active_model)
         configured_thinking = resolve_agent_thinking_level(self.db, self.name)
         max_steps = resolve_max_tool_iterations(self.db, self.settings)

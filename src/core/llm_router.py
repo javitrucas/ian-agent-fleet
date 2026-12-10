@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -28,15 +29,42 @@ class ModelPoolSpec:
     tier: str  # "free" | "cheap" | "pro"
     quota_note: str
     supports_tools: bool = True
+    cost_rank: int = 0  # 0 = $0 free, 1 = ultra-cheap
+    intelligence_rank: int = 6  # higher = smarter reasoning/tool-use (1-10)
+    latency_tier: str = "fast"  # "fast" | "medium" | "slow"
 
 
 MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
+    # Tier 1: Fast Google AI Studio Free models with separate high/medium RPD buckets (<1.5s)
+    ModelPoolSpec(
+        "gemini-3.1-flash-lite",
+        "google",
+        "Gemini 3.1 Flash-Lite",
+        "free",
+        "AI Studio Free (~500 RPD · ~1.3s)",
+        cost_rank=0,
+        intelligence_rank=7,
+        latency_tier="fast",
+    ),
+    ModelPoolSpec(
+        "gemini-3.1-flash-lite-preview",
+        "google",
+        "Gemini 3.1 Flash-Lite Preview",
+        "free",
+        "AI Studio Free (~500 RPD · ~0.9s)",
+        cost_rank=0,
+        intelligence_rank=7,
+        latency_tier="fast",
+    ),
     ModelPoolSpec(
         "gemini-flash-lite-latest",
         "google",
         "Gemini Flash-Lite Latest",
         "free",
-        "AI Studio Free (~15 RPM · rápido ~400ms)",
+        "AI Studio Free (~15 RPM · ~400ms)",
+        cost_rank=0,
+        intelligence_rank=7,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
         "gemini-3.5-flash-lite",
@@ -44,27 +72,20 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "Gemini 3.5 Flash-Lite",
         "free",
         "AI Studio Free (cuota separada · estable)",
+        cost_rank=0,
+        intelligence_rank=7,
+        latency_tier="fast",
     ),
-    ModelPoolSpec(
-        "gemma-4-31b-it",
-        "google",
-        "Gemma 4 31B IT",
-        "free",
-        "AI Studio Free Gemma (cuota alta ~14.4k RPD)",
-    ),
-    ModelPoolSpec(
-        "gemma-4-26b-a4b-it",
-        "google",
-        "Gemma 4 26B A4B",
-        "free",
-        "AI Studio Free Gemma MoE",
-    ),
+    # Tier 2: External Free Tier Providers (1,000 - 14,400 RPD, <350ms) when keys are configured
     ModelPoolSpec(
         "groq/llama-3.3-70b-versatile",
         "groq",
         "Groq · Llama 3.3 70B",
         "free",
         "Groq Free Tier (~1.000 RPD · <300ms)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
         "groq/qwen/qwen3-32b",
@@ -72,6 +93,9 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "Groq · Qwen3 32B",
         "free",
         "Groq Free Tier (~1.000 RPD · tool calling)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
         "openrouter/meta-llama/llama-3.3-70b-instruct:free",
@@ -79,6 +103,9 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "OpenRouter · Llama 3.3 70B (:free)",
         "free",
         "OpenRouter Free ($0)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="medium",
     ),
     ModelPoolSpec(
         "openrouter/google/gemma-3-27b-it:free",
@@ -86,34 +113,50 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "OpenRouter · Gemma 3 27B (:free)",
         "free",
         "OpenRouter Free ($0)",
+        cost_rank=0,
+        intelligence_rank=6,
+        latency_tier="medium",
     ),
+    # Tier 3: Higher-intelligence Gemini Flash / 4.x models (20 RPD free each = +180 smart calls/day)
     ModelPoolSpec(
-        "gemini-3.7-flash",
+        "gemini-flash-latest",
         "google",
-        "Gemini 3.7 Flash",
+        "Gemini Flash Latest",
         "free",
-        "AI Studio Free (fallback)",
+        "AI Studio Free (inteligente · 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=9,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
         "gemini-3.8-flash",
         "google",
         "Gemini 3.8 Flash",
         "free",
-        "AI Studio Free (fallback)",
+        "AI Studio Free (inteligente · 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=9,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
-        "gemini-3.1-flash-lite",
+        "gemini-3.7-flash",
         "google",
-        "Gemini 3.1 Flash-Lite",
+        "Gemini 3.7 Flash",
         "free",
-        "AI Studio Free (alta demanda frecuente)",
+        "AI Studio Free (inteligente · 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
-        "openrouter/google/gemini-2.5-flash-lite",
-        "openrouter",
-        "OpenRouter · Gemini 2.5 Flash-Lite",
-        "cheap",
-        "OpenRouter Ultra-Barato (~$0.075/1M)",
+        "gemini-3.6-flash",
+        "google",
+        "Gemini 3.6 Flash",
+        "free",
+        "AI Studio Free (inteligente · 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
         "gemini-3.5-flash",
@@ -121,6 +164,9 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "Gemini 3.5 Flash",
         "free",
         "AI Studio Free (límite ~20 RPD)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="fast",
     ),
     ModelPoolSpec(
         "gemini-3-flash-preview",
@@ -128,11 +174,78 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "Gemini 3 Flash Preview",
         "free",
         "AI Studio Free (límite 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=8,
+        latency_tier="fast",
+    ),
+    ModelPoolSpec(
+        "gemini-4-carbon",
+        "google",
+        "Gemini 4 Carbon",
+        "free",
+        "AI Studio Free (Gemini 4 · 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=9,
+        latency_tier="fast",
+    ),
+    ModelPoolSpec(
+        "gemini-4-neon",
+        "google",
+        "Gemini 4 Neon",
+        "free",
+        "AI Studio Free (Gemini 4 · 20 RPD)",
+        cost_rank=0,
+        intelligence_rank=9,
+        latency_tier="medium",
+    ),
+    ModelPoolSpec(
+        "gemini-4-hydrogen",
+        "google",
+        "Gemini 4 Hydrogen",
+        "free",
+        "AI Studio Free (razonamiento · cuota corta)",
+        cost_rank=0,
+        intelligence_rank=10,
+        latency_tier="medium",
+    ),
+    # Tier 4: High-quota free Gemma 4 fallback (slower 8-14s due to built-in reasoning thoughts)
+    ModelPoolSpec(
+        "gemma-4-31b-it",
+        "google",
+        "Gemma 4 31B IT",
+        "free",
+        "AI Studio Free Gemma (~14.4k RPD · ~11s)",
+        cost_rank=0,
+        intelligence_rank=7,
+        latency_tier="slow",
+    ),
+    ModelPoolSpec(
+        "gemma-4-26b-a4b-it",
+        "google",
+        "Gemma 4 26B A4B",
+        "free",
+        "AI Studio Free Gemma MoE (~14.4k RPD)",
+        cost_rank=0,
+        intelligence_rank=6,
+        latency_tier="slow",
+    ),
+    # Tier 5: Ultra-cheap paid OpenRouter fallback only if all $0 pools fail
+    ModelPoolSpec(
+        "openrouter/google/gemini-2.5-flash-lite",
+        "openrouter",
+        "OpenRouter · Gemini 2.5 Flash-Lite",
+        "cheap",
+        "OpenRouter Ultra-Barato (~$0.075/1M)",
+        cost_rank=1,
+        intelligence_rank=8,
+        latency_tier="fast",
     ),
 )
 
 _POOL_BY_ID: dict[str, ModelPoolSpec] = {s.id: s for s in MODEL_POOL_SPECS}
 AUTO_MODES = {"", "auto", "auto-free", "auto-cheap", "gratis", "barato", "free"}
+AUTO_SMART_MODES = {"auto-smart", "smart", "inteligente", "best-free"}
+_RETRY_DELAY_RE = re.compile(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+)")
 
 
 @dataclass
@@ -315,16 +428,21 @@ class ResilientLLMRouter:
             new_status = "retired_404"
             cooldown = 86400.0
         elif status_code == 429 or "429" in err_str or "resource_exhausted" in err_low or "rate limit" in err_low:
-            is_daily = any(
-                marker in err_low
-                for marker in ("perday", "per day", "daily", "limit: 20", "free_tier_requests")
-            ) and "per minute" not in err_low and "tpm" not in err_low and "rpm" not in err_low
+            m_delay = _RETRY_DELAY_RE.search(err_str)
+            parsed_delay = float(m_delay.group(1)) if m_delay else None
+            is_daily = (
+                any(marker in err_low for marker in ("perday", "per day", "daily", "limit: 20", "free_tier_requests"))
+                and "per minute" not in err_low
+                and "tpm" not in err_low
+                and "rpm" not in err_low
+            ) or (parsed_delay is not None and parsed_delay >= 300.0)
             if is_daily:
                 new_status = "daily_exhausted"
-                cooldown = 3600.0
+                cooldown = min(21600.0, max(3600.0, parsed_delay or 3600.0))
             else:
                 new_status = "rpm_cooldown"
-                cooldown = float(retry_hint) if retry_hint and 1.0 <= float(retry_hint) <= 90.0 else 60.0
+                raw_wait = retry_hint if retry_hint is not None else parsed_delay
+                cooldown = float(raw_wait) if raw_wait and 1.0 <= float(raw_wait) <= 120.0 else 60.0
         elif (
             status_code in {500, 502, 503, 504}
             or any(code in err_str for code in ("500", "502", "503", "504"))
@@ -359,9 +477,15 @@ class ResilientLLMRouter:
 
     def _ordered_candidates(self, requested_model: str, *, include_paid: bool = True) -> list[str]:
         req_clean = (requested_model or "auto").strip()
-        is_auto = req_clean.lower() in AUTO_MODES
+        req_low = req_clean.lower()
+        is_smart = req_low in AUTO_SMART_MODES
+        is_auto = req_low in AUTO_MODES or is_smart
 
-        base_order = [spec.id for spec in MODEL_POOL_SPECS if include_paid or spec.tier == "free"]
+        specs = [spec for spec in MODEL_POOL_SPECS if include_paid or spec.tier == "free"]
+        if is_smart:
+            specs.sort(key=lambda s: (s.cost_rank, -s.intelligence_rank, 1 if s.latency_tier == "slow" else 0))
+
+        base_order = [spec.id for spec in specs]
         if not is_auto and req_clean:
             if req_clean in base_order:
                 base_order.remove(req_clean)
@@ -409,14 +533,20 @@ class ResilientLLMRouter:
         cands = self._ordered_candidates(requested_model)
         if cands:
             return cands[0]
-        return "gemini-flash-lite-latest" if (requested_model or "").lower() in AUTO_MODES else requested_model
+        low = (requested_model or "").lower()
+        return "gemini-3.1-flash-lite" if (low in AUTO_MODES or low in AUTO_SMART_MODES) else requested_model
 
     def is_under_quota_pressure(self) -> bool:
         """Return True when primary fast/free models are actively throttled or exhausted."""
         now = time.monotonic()
         throttled = 0
         with self._lock:
-            for mid in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemma-4-31b-it"):
+            for mid in (
+                "gemini-3.1-flash-lite",
+                "gemini-3.1-flash-lite-preview",
+                "gemini-flash-lite-latest",
+                "gemini-3.5-flash-lite",
+            ):
                 if not self._is_provider_configured(self._provider_for_model(mid)):
                     continue
                 st = self._get_state(mid, now)
@@ -562,8 +692,11 @@ class ResilientLLMRouter:
             time.sleep(wait_s)
 
         last_exc: Exception | None = None
+        attempted_errors: list[str] = []
         for target_model in candidates:
             provider = self._provider_for_model(target_model)
+            # Gemma 4 models emit built-in hidden reasoning tokens; bump budget so visible reply isn't empty.
+            eff_max_tokens = max(max_output_tokens, 2048) if target_model.startswith("gemma-4") else max_output_tokens
             t0 = time.perf_counter()
             try:
                 if provider == "google":
@@ -574,7 +707,7 @@ class ResilientLLMRouter:
                         system_instruction=system_instruction,
                         messages=gem_msgs,
                         tools=tools,
-                        max_output_tokens=max_output_tokens,
+                        max_output_tokens=eff_max_tokens,
                         thinking_budget=thinking_budget,
                         single_model_attempt=True,
                     )
@@ -585,7 +718,7 @@ class ResilientLLMRouter:
                         system_instruction=system_instruction,
                         messages=self._expand_messages_for_openai(messages),
                         tools=tools,
-                        max_output_tokens=max_output_tokens,
+                        max_output_tokens=eff_max_tokens,
                         thinking_budget=thinking_budget,
                     )
                 elif provider == "openrouter":
@@ -595,7 +728,7 @@ class ResilientLLMRouter:
                         system_instruction=system_instruction,
                         messages=self._expand_messages_for_openai(messages),
                         tools=tools,
-                        max_output_tokens=max_output_tokens,
+                        max_output_tokens=eff_max_tokens,
                         thinking_budget=thinking_budget,
                     )
                 else:
@@ -609,14 +742,22 @@ class ResilientLLMRouter:
                 kind, _ = self._record_failure(target_model, exc)
                 if kind == "fatal":
                     raise
+                attempted_errors.append(f"{target_model}={kind}")
                 continue
             except Exception as exc:
                 last_exc = exc
                 kind, _ = self._record_failure(target_model, exc)
                 if kind == "fatal":
                     raise
+                attempted_errors.append(f"{target_model}={kind}")
                 continue
 
+        if attempted_errors:
+            summary = ", ".join(attempted_errors[:8])
+            raise RuntimeError(
+                f"429 RESOURCE_EXHAUSTED: Sin modelos disponibles tras probar {len(attempted_errors)} candidatos "
+                f"({summary}). Revisa /cuota o añade una API gratuita de Groq/OpenRouter en Configuración."
+            ) from last_exc
         if last_exc is not None:
             raise last_exc
         raise RuntimeError("429 RESOURCE_EXHAUSTED: Todos los modelos del pool están agotados o en enfriamiento.")

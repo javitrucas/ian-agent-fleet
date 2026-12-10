@@ -59,33 +59,73 @@ def test_router_preselects_healthy_model_and_skips_cooldown() -> None:
 
         def generate(self, *, model: str, **kwargs: Any) -> LLMTurnResult:
             calls.append(model)
-            if model == "gemini-flash-lite-latest":
+            if model in {"gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview"}:
                 raise RuntimeError("429 RESOURCE_EXHAUSTED: limit: 20 perDay on Free Tier")
-            if model == "gemini-3.5-flash-lite":
+            if model == "gemini-flash-lite-latest":
                 raise RuntimeError("504 DEADLINE_EXCEEDED: Deadline expired before operation could complete.")
             return LLMTurnResult(text=f"OK desde {model}", input_tokens=10, output_tokens=5)
 
     router = ResilientLLMRouter(gemini_client=_FakeGemini())
 
     r1 = router.generate(model="auto", system_instruction="test", messages=[router.make_user_message("hola")])
-    assert r1.text == "OK desde gemma-4-31b-it"
-    assert calls == ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+    assert r1.text == "OK desde gemini-3.5-flash-lite"
+    assert calls == [
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash-lite",
+    ]
 
     # Second call with "auto" skips both throttled/exhausted models BEFORE making wasted HTTP calls!
     calls.clear()
-    assert router.choose_best_model("auto") == "gemma-4-31b-it"
+    assert router.choose_best_model("auto") == "gemini-3.5-flash-lite"
     r2 = router.generate(model="auto", system_instruction="test", messages=[router.make_user_message("hola2")])
-    assert r2.text == "OK desde gemma-4-31b-it"
-    assert calls == ["gemma-4-31b-it"]
+    assert r2.text == "OK desde gemini-3.5-flash-lite"
+    assert calls == ["gemini-3.5-flash-lite"]
     assert router.is_under_quota_pressure() is True
 
     snap = router.get_quota_snapshot()
-    assert snap["recommended_model"] == "gemma-4-31b-it"
+    assert snap["recommended_model"] == "gemini-3.5-flash-lite"
     assert snap["under_pressure"] is True
     by_id = {m["id"]: m for m in snap["models"]}
-    assert by_id["gemini-flash-lite-latest"]["status"] == "daily_exhausted"
-    assert by_id["gemini-3.5-flash-lite"]["status"] == "overloaded_503"
-    assert by_id["gemma-4-31b-it"]["status"] == "healthy"
+    assert by_id["gemini-3.1-flash-lite"]["status"] == "daily_exhausted"
+    assert by_id["gemini-flash-lite-latest"]["status"] == "overloaded_503"
+    assert by_id["gemini-3.5-flash-lite"]["status"] == "healthy"
+
+
+def test_router_auto_smart_intelligence_order_and_gemma_token_bump() -> None:
+    seen_tokens: dict[str, int] = {}
+
+    class _FakeGemini(GoogleGenAIClient):
+        def __init__(self) -> None:
+            self._preferred_embed_model = None
+            self._cooldown_until = {}
+            self._last_cooldown_error = {}
+
+        def generate(self, *, model: str, max_output_tokens: int = 1024, **kwargs: Any) -> LLMTurnResult:
+            seen_tokens[model] = max_output_tokens
+            if model == "gemma-4-31b-it":
+                return LLMTurnResult(text="Gemma ok", input_tokens=10, output_tokens=5)
+            # Simulate all faster / smart Gemini models hitting 429 retryDelay > 300s
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: 'retryDelay': '49380s'")
+
+    router = ResilientLLMRouter(gemini_client=_FakeGemini())
+    smart_first = router.choose_best_model("auto-smart")
+    assert smart_first == "gemini-4-hydrogen"
+
+    res = router.generate(
+        model="auto-smart",
+        system_instruction="test",
+        messages=[router.make_user_message("hola")],
+        max_output_tokens=512,
+    )
+    assert res.text == "Gemma ok"
+    # Gemma 4 receives bumped output budget >= 2048 so hidden thoughts don't starve reply
+    assert seen_tokens["gemma-4-31b-it"] >= 2048
+    # Models that returned retryDelay=49380s are automatically marked daily_exhausted
+    snap = {m["id"]: m for m in router.get_quota_snapshot()["models"]}
+    assert snap["gemini-3.8-flash"]["status"] == "daily_exhausted"
+    assert snap["gemini-3.8-flash"]["cooldown_remaining_sec"] > 3600
 
 
 def test_router_falls_back_to_groq_with_tool_calling(monkeypatch: Any) -> None:
