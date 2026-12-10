@@ -74,6 +74,15 @@ class RuntimeSettingsPatch(BaseModel):
     engineer_sdk_model: str | None = None
     engineer_sdk_effort: str | None = None
     engineer_use_vertex: bool | None = None
+    groq_api_key: str | None = None
+    openrouter_api_key: str | None = None
+
+
+def _mask_secret(raw: str) -> str:
+    clean = (raw or "").strip()
+    if len(clean) <= 8:
+        return "••••" if clean else ""
+    return f"{clean[:4]}…{clean[-4:]}"
 
 
 class AgentPromptPatch(BaseModel):
@@ -150,6 +159,11 @@ def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool 
         else container.settings.engineer_use_vertex
     )
 
+    groq_eff = str(saved.get("groq_api_key") or container.settings.groq_api_key or "").strip()
+    or_eff = str(saved.get("openrouter_api_key") or container.settings.openrouter_api_key or "").strip()
+    quota_fn = getattr(container.orchestrator.llm_client, "get_quota_snapshot", None)
+    live_quota = quota_fn() if callable(quota_fn) else None
+
     return {
         "theme": theme,
         "voice_reply_policy": policy,
@@ -163,6 +177,11 @@ def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool 
         "engineer_sdk_model": engineer_sdk_model,
         "engineer_sdk_effort": engineer_sdk_effort,
         "engineer_use_vertex": engineer_use_vertex,
+        "groq_configured": bool(groq_eff),
+        "openrouter_configured": bool(or_eff),
+        "groq_key_hint": _mask_secret(groq_eff),
+        "openrouter_key_hint": _mask_secret(or_eff),
+        "live_quota": live_quota,
         "available_models": AVAILABLE_GEMINI_MODELS,
         "available_sdk_models": AVAILABLE_ENGINEER_SDK_MODELS,
         "available_thinking_levels": THINKING_LEVEL_OPTIONS,
@@ -229,6 +248,22 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "mock_google": container.settings.use_mock_google,
             "mock_llm": container.settings.use_mock_llm,
             "timezone": container.settings.timezone,
+        }
+
+    @app.get("/api/quota")
+    async def get_live_quota() -> dict[str, Any]:
+        quota_fn = getattr(container.orchestrator.llm_client, "get_quota_snapshot", None)
+        snap = quota_fn() if callable(quota_fn) else {
+            "recommended_model": container.orchestrator.orchestrator_model,
+            "recommended_label": container.orchestrator.orchestrator_model,
+            "under_pressure": False,
+            "healthy_free_count": 1,
+            "providers": {"google": {"configured": not container.settings.use_mock_llm, "free_tier": True}},
+            "models": [],
+        }
+        return {
+            **snap,
+            "api_quota_summary": await asyncio.to_thread(container.db.get_today_model_usage_summary),
         }
 
     @app.post("/api/chat")
@@ -850,6 +885,20 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
 
         if patch.engineer_use_vertex is not None:
             updates["engineer_use_vertex"] = bool(patch.engineer_use_vertex)
+
+        if patch.groq_api_key is not None:
+            clean_groq = patch.groq_api_key.strip()
+            updates["groq_api_key"] = clean_groq
+            updater = getattr(container.orchestrator.llm_client, "update_provider_keys", None)
+            if callable(updater):
+                updater(groq_api_key=clean_groq or container.settings.groq_api_key)
+
+        if patch.openrouter_api_key is not None:
+            clean_or = patch.openrouter_api_key.strip()
+            updates["openrouter_api_key"] = clean_or
+            updater = getattr(container.orchestrator.llm_client, "update_provider_keys", None)
+            if callable(updater):
+                updater(openrouter_api_key=clean_or or container.settings.openrouter_api_key)
 
         if updates:
             await asyncio.to_thread(container.db.set_runtime_settings, updates)

@@ -95,6 +95,8 @@ class Settings:
     strava_client_secret: str = ""
     strava_redirect_uri: str = "http://localhost:8000/callback/strava"
     strava_token_path: Path = Path("data/strava_token.json")
+    groq_api_key: str = ""
+    openrouter_api_key: str = ""
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -181,6 +183,8 @@ class Settings:
                 os.getenv("STRAVA_TOKEN_PATH", "/app/data/strava_token.json"),
                 "data/strava_token.json",
             ),
+            groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
+            openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
         )
 
     def validate_for_runtime(self) -> None:
@@ -189,7 +193,7 @@ class Settings:
             raise ValueError("TELEGRAM_BOT_TOKEN es obligatorio en .env.")
         if self.telegram_allowed_user_id <= 0:
             raise ValueError("TELEGRAM_ALLOWED_USER_ID debe ser un ID numérico válido de Telegram.")
-        if not self.use_mock_llm and not self.gemini_api_key:
+        if not self.use_mock_llm and not any((self.gemini_api_key, self.groq_api_key, self.openrouter_api_key)):
             raise ValueError(
                 "GEMINI_API_KEY es obligatorio cuando USE_MOCK_LLM=false. "
                 "Para probar sin gastar tokens ni API key, activa USE_MOCK_LLM=true."

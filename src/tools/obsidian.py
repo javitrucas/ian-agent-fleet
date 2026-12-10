@@ -940,9 +940,86 @@ class ObsidianVaultService:
             force_new=True,
         )
 
+    def upsert_note(
+        self,
+        folder: str,
+        title: str,
+        content: str,
+        tags: list[str] | None = None,
+        summary: str = "",
+        mode: str = "append_dated_section",
+    ) -> dict[str, Any]:
+        """Create or update a note atomically in a single tool call (saves 3+ LLM roundtrips)."""
+        folder_clean = _sanitize_folder_path(folder) or "00_Inbox"
+        clean_title = _slugify(title.removesuffix(".md"))
+        clean_tags = _normalize_tags(tags)
+        candidate_rel = f"{folder_clean}/{clean_title}.md"
+        candidate_path = self._resolve_safe_path(candidate_rel)
+
+        if candidate_path.exists() and candidate_path.is_file():
+            return self.append_or_edit_note(
+                relative_path=candidate_rel,
+                section_content=content,
+                section_title="",
+                mode=mode if mode in {"append_dated_section", "replace_body"} else "append_dated_section",
+                tags=clean_tags,
+                summary=summary,
+            )
+
+        res = self.create_note(
+            folder=folder_clean,
+            title=clean_title,
+            content=content,
+            tags=clean_tags,
+            summary=summary,
+            force_new=False,
+        )
+        if res.get("status") == "existing_note_found" and res.get("matches"):
+            existing_rel = str(res["matches"][0]["path"])
+            return self.append_or_edit_note(
+                relative_path=existing_rel,
+                section_content=content,
+                section_title="",
+                mode=mode if mode in {"append_dated_section", "replace_body"} else "append_dated_section",
+                tags=clean_tags,
+                summary=summary,
+            )
+        return res
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose Librarian + Semantic Linking tools as provider-agnostic ToolSpecs."""
         return [
+            ToolSpec(
+                name="upsert_note",
+                description=(
+                    "Crea o actualiza automáticamente una nota en 1 solo paso: si ya existe en la carpeta o por tema "
+                    "la actualiza (modo 'append_dated_section' o 'replace_body'), evitando llamadas previas extra."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "folder": {
+                            "type": "string",
+                            "description": "Carpeta destino (ej: 'Ideas', 'Recetas', 'Gimnasio', '01_Proyectos', '02_Areas', '00_Inbox').",
+                        },
+                        "title": {"type": "string", "description": "Título de la nota (sin .md)."},
+                        "content": {"type": "string", "description": "Contenido Markdown a guardar o actualizar."},
+                        "tags": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Etiquetas YAML en minúsculas para el grafo.",
+                        },
+                        "summary": {"type": "string", "description": "Resumen corto opcional para frontmatter."},
+                        "mode": {
+                            "type": "string",
+                            "enum": ["append_dated_section", "replace_body"],
+                            "description": "Cómo actualizar si la nota ya existe (por defecto append_dated_section; usa replace_body si pides reescribirla limpia).",
+                        },
+                    },
+                    "required": ["folder", "title", "content"],
+                },
+                func=self.upsert_note,
+            ),
             ToolSpec(
                 name="vault_overview",
                 description=(

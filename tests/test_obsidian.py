@@ -284,3 +284,34 @@ def test_canonical_folders_daily_note_and_vault_overview(tmp_path: Path) -> None
     assert overview["folders"]["Recetas"] == 1
     assert overview["folders"]["Gimnasio"] == 1
 
+
+def test_upsert_note_creates_and_updates_atomically(tmp_path: Path) -> None:
+    vault = tmp_path / "vault_demo"
+    svc = ObsidianVaultService(vault_path=vault)
+    svc.initialize_vault()
+
+    first = svc.upsert_note(
+        folder="ideas",
+        title="MCPs.md",
+        content="Roadmap inicial: Web Search MCP.",
+        tags=["#MCP", "Arquitectura"],
+        summary="Hoja de ruta de conectores.",
+    )
+    assert first["status"] == "created"
+    assert first["path"] == "Ideas/MCPs.md"
+
+    second = svc.upsert_note(
+        folder="Ideas",
+        title="MCPs",
+        content="Añadido Paquetería Vinted y Strava.",
+        tags=["vinted"],
+    )
+    assert second["status"] == "updated"
+    assert second["path"] == "Ideas/MCPs.md"
+
+    note = svc.read_note("Ideas/MCPs.md")
+    assert "Web Search MCP." in note["content"]
+    assert "Paquetería Vinted y Strava." in note["content"]
+    assert set(note["frontmatter"]["tags"]) == {"mcp", "arquitectura", "vinted"}
+
+

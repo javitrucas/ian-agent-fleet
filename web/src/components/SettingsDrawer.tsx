@@ -97,6 +97,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [engineerSdkModel, setEngineerSdkModel] = useState("gemini-4-hydrogen");
   const [engineerSdkEffort, setEngineerSdkEffort] = useState("auto");
   const [engineerUseVertex, setEngineerUseVertex] = useState(false);
+  const [groqApiKeyInput, setGroqApiKeyInput] = useState("");
+  const [openrouterApiKeyInput, setOpenrouterApiKeyInput] = useState("");
   const [customSdkInput, setCustomSdkInput] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
@@ -143,6 +145,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       engineerSdkModel !== (settings.engineer_sdk_model || "gemini-4-hydrogen") ||
       engineerSdkEffort !== (settings.engineer_sdk_effort || "auto") ||
       engineerUseVertex !== Boolean(settings.engineer_use_vertex) ||
+      Boolean(groqApiKeyInput.trim()) ||
+      Boolean(openrouterApiKeyInput.trim()) ||
       !sameModelsMap(agentModels, settings.agent_models || {}) ||
       !sameModelsMap(agentThinkingLevels, settings.agent_thinking_levels || {}, "auto")
     );
@@ -156,6 +160,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     engineerSdkModel,
     engineerSdkEffort,
     engineerUseVertex,
+    groqApiKeyInput,
+    openrouterApiKeyInput,
     agentModels,
     agentThinkingLevels,
   ]);
@@ -302,7 +308,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     if (e) e.preventDefault();
     setSaving(true);
     try {
-      await onSave({
+      const patchPayload: Partial<RuntimeSettingsResponse> = {
         theme,
         voice_reply_policy: voicePolicy,
         writing_tone: writingTone,
@@ -313,7 +319,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         engineer_sdk_model: engineerSdkModel,
         engineer_sdk_effort: engineerSdkEffort,
         engineer_use_vertex: engineerUseVertex,
-      });
+      };
+      if (groqApiKeyInput.trim()) patchPayload.groq_api_key = groqApiKeyInput.trim();
+      if (openrouterApiKeyInput.trim()) patchPayload.openrouter_api_key = openrouterApiKeyInput.trim();
+      await onSave(patchPayload);
+      setGroqApiKeyInput("");
+      setOpenrouterApiKeyInput("");
       setSavedFeedback(true);
       if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = window.setTimeout(() => setSavedFeedback(false), 1800);
@@ -622,6 +633,104 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   )
                 )}
 
+                {settings?.live_quota && (
+                  <div className="p-3 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.05] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex items-center gap-1.5 font-semibold text-emerald-200">
+                        <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          Salud &amp; Cuota en vivo · Óptimo ahora:{" "}
+                          <code className="font-mono text-white">{settings.live_quota.recommended_model}</code>
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                          settings.live_quota.under_pressure
+                            ? "bg-amber-500/20 text-amber-200 border border-amber-400/35"
+                            : "bg-emerald-500/20 text-emerald-200 border border-emerald-400/35"
+                        }`}
+                      >
+                        {settings.live_quota.under_pressure
+                          ? "Presión API (fallback activo)"
+                          : `${settings.live_quota.healthy_free_count} gratuitos sanos`}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-0.5">
+                      {settings.live_quota.models
+                        .filter((m) => m.status !== "unconfigured")
+                        .map((m) => {
+                          const dotCls =
+                            m.status === "healthy"
+                              ? "bg-emerald-400"
+                              : m.status === "rpm_cooldown" || m.status === "overloaded_503"
+                                ? "bg-amber-400"
+                                : "bg-rose-400";
+                          const stLabel =
+                            m.status === "healthy"
+                              ? "OK"
+                              : m.status === "rpm_cooldown"
+                                ? `RPM ${m.cooldown_remaining_sec}s`
+                                : m.status === "overloaded_503"
+                                  ? `503 ${m.cooldown_remaining_sec}s`
+                                  : m.status === "daily_exhausted"
+                                    ? "Cuota día 0"
+                                    : "404";
+                          return (
+                            <div
+                              key={m.id}
+                              className="px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/8 flex items-center justify-between gap-2 text-[10.5px]"
+                              title={m.last_error || m.quota_note}
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />
+                                <span className="truncate text-slate-200 font-medium">{m.label}</span>
+                              </div>
+                              <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                                {stLabel} · {m.calls_today}
+                              </span>
+                            </div>
+                          );
+                        })}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
+                      <div className="space-y-1">
+                        <label className="text-[10.5px] text-slate-300 flex items-center justify-between">
+                          <span>Groq API Key (Gratis ~1k-14k/día)</span>
+                          <span className="text-[10px] text-slate-400">
+                            {settings.groq_configured ? `✓ ${settings.groq_key_hint}` : "No configurada"}
+                          </span>
+                        </label>
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={groqApiKeyInput}
+                          onChange={(e) => setGroqApiKeyInput(e.target.value)}
+                          placeholder={settings.groq_configured ? "Cambiar gsk_…" : "Pega tu gsk_… gratis"}
+                          className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10.5px] text-slate-300 flex items-center justify-between">
+                          <span>OpenRouter Key (:free $0 / barato)</span>
+                          <span className="text-[10px] text-slate-400">
+                            {settings.openrouter_configured ? `✓ ${settings.openrouter_key_hint}` : "No configurada"}
+                          </span>
+                        </label>
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={openrouterApiKeyInput}
+                          onChange={(e) => setOpenrouterApiKeyInput(e.target.value)}
+                          placeholder={settings.openrouter_configured ? "Cambiar sk-or-…" : "Pega tu sk-or-…"}
+                          className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {settings?.api_quota_summary && (
                   <div className="p-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.04] space-y-1.5">
                     <div className="flex items-center justify-between text-[11px]">
@@ -697,16 +806,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onClick={() => {
                     const fastMap: Record<string, string> = {};
                     for (const id of Object.keys(ROLE_PROFILES)) {
-                      fastMap[id] = "gemini-3.1-flash-lite";
+                      fastMap[id] = "auto";
                     }
                     setAgentModels(fastMap);
                   }}
                   className="pressable p-2.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
                 >
                   <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-200">
-                    <Zap className="w-3.5 h-3.5" aria-hidden="true" /> Flash-Lite
+                    <Zap className="w-3.5 h-3.5" aria-hidden="true" /> Auto Gratis/Barato
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Todo vía API · 1–3s</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">Elige cuota viva solo</div>
                 </button>
 
                 <button

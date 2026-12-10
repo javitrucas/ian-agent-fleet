@@ -164,10 +164,20 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
 
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
+    "auto": (0.0, 0.0),
     "gemini-flash-lite-latest": (0.075, 0.30),
     "gemini-3.5-flash-lite": (0.075, 0.30),
+    "gemma-4-31b-it": (0.0, 0.0),
+    "gemma-4-26b-a4b-it": (0.0, 0.0),
+    "gemini-3.7-flash": (0.15, 0.60),
+    "gemini-3.8-flash": (0.15, 0.60),
     "gemini-3.5-flash": (0.20, 1.20),
     "gemini-3.1-flash-lite": (0.075, 0.30),
+    "groq/llama-3.3-70b-versatile": (0.0, 0.0),
+    "groq/qwen/qwen3-32b": (0.0, 0.0),
+    "openrouter/meta-llama/llama-3.3-70b-instruct:free": (0.0, 0.0),
+    "openrouter/google/gemma-3-27b-it:free": (0.0, 0.0),
+    "openrouter/google/gemini-2.5-flash-lite": (0.075, 0.30),
     "gemini-3-flash-preview": (0.20, 1.20),
     "gemini-3.1-pro-preview": (1.25, 10.00),
     "gemini-3.1-pro-preview-customtools": (1.25, 10.00),
@@ -212,9 +222,17 @@ _ALL_AGY_GEMINI_MODELS: list[dict[str, str]] = [
 ]
 
 _ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
+    {"id": "auto", "label": "Auto Inteligente (Cuota viva gratis/barata · Recomendado)", "provider": "auto"},
     {"id": "gemini-flash-lite-latest", "label": "Gemini Flash-Lite Latest (Ultra rápido · ~400ms · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Rápido y estable · AI Studio)", "provider": "api_studio"},
-    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado · AI Studio)", "provider": "api_studio"},
+    {"id": "gemma-4-31b-it", "label": "Gemma 4 31B IT (Gratis cuota alta · AI Studio)", "provider": "api_studio"},
+    {"id": "gemma-4-26b-a4b-it", "label": "Gemma 4 26B A4B (Gratis MoE · AI Studio)", "provider": "api_studio"},
+    {"id": "groq/llama-3.3-70b-versatile", "label": "Groq · Llama 3.3 70B (~1.000/día Gratis · <300ms)", "provider": "groq"},
+    {"id": "groq/qwen/qwen3-32b", "label": "Groq · Qwen3 32B (Gratis con Tool Calling)", "provider": "groq"},
+    {"id": "openrouter/meta-llama/llama-3.3-70b-instruct:free", "label": "OpenRouter · Llama 3.3 70B (:free · $0)", "provider": "openrouter"},
+    {"id": "openrouter/google/gemma-3-27b-it:free", "label": "OpenRouter · Gemma 3 27B (:free · $0)", "provider": "openrouter"},
+    {"id": "openrouter/google/gemini-2.5-flash-lite", "label": "OpenRouter · Gemini 2.5 Flash-Lite (~$0.075/1M)", "provider": "openrouter"},
+    {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado · 20/día Free Tier)", "provider": "api_studio"},
     {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Fallback · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Código · AI Studio)", "provider": "api_studio"},
@@ -226,14 +244,35 @@ _DIRECT_BY_ID: dict[str, dict[str, str]] = {m["id"]: m for m in _ALL_API_DIRECT_
 _AGY_BY_ID: dict[str, dict[str, str]] = {m["id"]: m for m in _ALL_AGY_GEMINI_MODELS}
 
 AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
+    _DIRECT_BY_ID["auto"],
     _DIRECT_BY_ID["gemini-flash-lite-latest"],
     _DIRECT_BY_ID["gemini-3.5-flash-lite"],
+    _DIRECT_BY_ID["gemma-4-31b-it"],
+    _DIRECT_BY_ID["gemma-4-26b-a4b-it"],
+    _DIRECT_BY_ID["groq/llama-3.3-70b-versatile"],
+    _DIRECT_BY_ID["groq/qwen/qwen3-32b"],
+    _DIRECT_BY_ID["openrouter/meta-llama/llama-3.3-70b-instruct:free"],
+    _DIRECT_BY_ID["openrouter/google/gemma-3-27b-it:free"],
+    _DIRECT_BY_ID["openrouter/google/gemini-2.5-flash-lite"],
     _DIRECT_BY_ID["gemini-3-flash-preview"],
     *_ALL_AGY_GEMINI_MODELS,
     *[
         m
         for m in _ALL_API_DIRECT_MODELS
-        if m["id"] not in {"gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3-flash-preview"}
+        if m["id"]
+        not in {
+            "auto",
+            "gemini-flash-lite-latest",
+            "gemini-3.5-flash-lite",
+            "gemma-4-31b-it",
+            "gemma-4-26b-a4b-it",
+            "groq/llama-3.3-70b-versatile",
+            "groq/qwen/qwen3-32b",
+            "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+            "openrouter/google/gemma-3-27b-it:free",
+            "openrouter/google/gemini-2.5-flash-lite",
+            "gemini-3-flash-preview",
+        }
     ],
 ]
 
@@ -362,6 +401,16 @@ def resolve_engineer_sdk_thinking_level(db: Any) -> str:
 
 
 _MODEL_SHORTHAND_ALIASES: dict[str, str] = {
+    "auto": "auto",
+    "auto-free": "auto",
+    "auto-cheap": "auto",
+    "gratis": "auto",
+    "barato": "auto",
+    "free": "auto",
+    "gemma": "gemma-4-31b-it",
+    "gemma-4": "gemma-4-31b-it",
+    "groq": "groq/llama-3.3-70b-versatile",
+    "openrouter": "openrouter/meta-llama/llama-3.3-70b-instruct:free",
     "carbon": "agy-cli/gemini-4-carbon-low",
     "neon": "agy-cli/gemini-4-neon-medium",
     "hydrogen-low": "agy-cli/gemini-4-hydrogen-low",

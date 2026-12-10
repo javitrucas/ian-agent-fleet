@@ -268,6 +268,33 @@ export interface ThinkingLevelOption {
   short_label?: string;
 }
 
+export interface LiveQuotaModelState {
+  id: string;
+  provider: string;
+  label: string;
+  tier: "free" | "cheap" | "pro" | string;
+  quota_note: string;
+  status: "healthy" | "rpm_cooldown" | "overloaded_503" | "daily_exhausted" | "retired_404" | "unconfigured" | string;
+  cooldown_remaining_sec: number;
+  calls_today: number;
+  successes_today: number;
+  errors_429: number;
+  errors_503: number;
+  last_latency_ms: number;
+  last_error: string;
+}
+
+export interface LiveQuotaSnapshot {
+  recommended_model: string;
+  recommended_label: string;
+  under_pressure: boolean;
+  healthy_free_count: number;
+  last_model_used?: string;
+  last_provider_used?: string;
+  providers: Record<string, { configured: boolean; free_tier: boolean }>;
+  models: LiveQuotaModelState[];
+}
+
 export interface RuntimeSettingsResponse {
   theme: ThemeMode;
   voice_reply_policy: VoiceReplyPolicy;
@@ -281,6 +308,13 @@ export interface RuntimeSettingsResponse {
   engineer_sdk_model?: string;
   engineer_sdk_effort?: string;
   engineer_use_vertex?: boolean;
+  groq_configured?: boolean;
+  openrouter_configured?: boolean;
+  groq_key_hint?: string;
+  openrouter_key_hint?: string;
+  groq_api_key?: string;
+  openrouter_api_key?: string;
+  live_quota?: LiveQuotaSnapshot | null;
   available_models: ModelCatalogOption[];
   available_sdk_models?: ModelCatalogOption[];
   available_thinking_levels?: ThinkingLevelOption[];

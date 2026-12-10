@@ -109,6 +109,7 @@ class GoogleGenAIClient:
         tools: list[ToolSpec] | None = None,
         max_output_tokens: int = 1024,
         thinking_budget: int | None = 0,
+        single_model_attempt: bool = False,
     ) -> LLMTurnResult:
         genai_tools = _to_genai_tools(tools)
 
@@ -123,12 +124,21 @@ class GoogleGenAIClient:
             config_kwargs["tool_config"] = types.ToolConfig(
                 function_calling_config=types.FunctionCallingConfig(mode="AUTO")
             )
-        # Flash-Lite rejects explicit thinking_budget=0 with generic 400 INVALID_ARGUMENT; omit when <= 0.
-        if thinking_budget is not None and not (thinking_budget <= 0 and "flash-lite" in (model or "").lower()):
+        # Flash-Lite and Gemma models reject explicit thinking_budget=0 with 400 INVALID_ARGUMENT; omit when <= 0.
+        low_m = (model or "").lower()
+        if thinking_budget is not None and not (
+            thinking_budget <= 0 and ("flash-lite" in low_m or "gemma-" in low_m)
+        ):
             config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
 
         fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3.5-flash-lite"
-        response = self._call_with_resilience(model=model, fallback_model=fallback_model, messages=messages, config_kwargs=config_kwargs)
+        response = self._call_with_resilience(
+            model=model,
+            fallback_model=fallback_model,
+            messages=messages,
+            config_kwargs=config_kwargs,
+            single_model_attempt=single_model_attempt,
+        )
 
         candidate = response.candidates[0] if getattr(response, "candidates", None) else None
         raw_content = candidate.content if candidate else None
@@ -147,6 +157,9 @@ class GoogleGenAIClient:
                             args=dict(fc.args or {}),
                         )
                     )
+                elif getattr(part, "thought", False):
+                    # Filter internal model reasoning (e.g., Gemma 4 thoughts) out of user replies.
+                    continue
                 elif getattr(part, "text", None):
                     text_chunks.append(part.text)
 
@@ -220,32 +233,39 @@ class GoogleGenAIClient:
         fallback_model: str,
         messages: list[Any],
         config_kwargs: dict[str, Any],
+        single_model_attempt: bool = False,
     ) -> Any:
         """Execute generate_content with circuit-breaker cooldowns, thinking_config fallback, and 503/429 resilience."""
-        ordered_models: list[str] = []
-        for candidate_m in (
-            model,
-            fallback_model,
-            "gemini-flash-lite-latest",
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.5-flash",
-            "gemini-3-flash-preview",
-        ):
-            if candidate_m and candidate_m not in ordered_models:
-                ordered_models.append(candidate_m)
+        if single_model_attempt:
+            ordered_models = [model]
+        else:
+            ordered_models = []
+            for candidate_m in (
+                model,
+                fallback_model,
+                "gemini-flash-lite-latest",
+                "gemini-3.5-flash-lite",
+                "gemma-4-31b-it",
+                "gemma-4-26b-a4b-it",
+                "gemini-3.1-flash-lite",
+                "gemini-3.5-flash",
+                "gemini-3-flash-preview",
+            ):
+                if candidate_m and candidate_m not in ordered_models:
+                    ordered_models.append(candidate_m)
 
         now = time.monotonic()
         last_exc: Exception | None = None
         tried_any = False
         for target_model in ordered_models:
-            cooldown_exp = self._cooldown_until.get(target_model, 0.0)
-            if cooldown_exp > now:
-                last_exc = self._last_cooldown_error.get(target_model) or last_exc
-                continue
+            if not single_model_attempt:
+                cooldown_exp = self._cooldown_until.get(target_model, 0.0)
+                if cooldown_exp > now:
+                    last_exc = self._last_cooldown_error.get(target_model) or last_exc
+                    continue
             tried_any = True
             local_cfg = dict(config_kwargs)
-            if "flash-lite" in target_model.lower():
+            if "flash-lite" in target_model.lower() or "gemma-" in target_model.lower():
                 tc = local_cfg.get("thinking_config")
                 if tc is not None and getattr(tc, "thinking_budget", None) == 0:
                     local_cfg.pop("thinking_config", None)
@@ -257,6 +277,8 @@ class GoogleGenAIClient:
                 )
             except genai_errors.ServerError as exc:
                 last_exc = exc
+                if single_model_attempt:
+                    raise
                 self._mark_cooldown(target_model, exc, 15.0)
                 logger.warning("Modelo %s en 503/ServerError (%s); en enfriamiento 15s.", target_model, exc)
                 continue
@@ -272,16 +294,21 @@ class GoogleGenAIClient:
                             config=types.GenerateContentConfig(**local_cfg),
                         )
                     except Exception as inner_exc:
+                        if single_model_attempt:
+                            raise
                         inner_s = str(inner_exc)
                         if "429" in inner_s or "RESOURCE_EXHAUSTED" in inner_s:
                             last_exc = inner_exc
-                            self._mark_cooldown(target_model, inner_exc, 180.0)
+                            is_daily = "perday" in inner_s.lower() or "per day" in inner_s.lower()
+                            self._mark_cooldown(target_model, inner_exc, 600.0 if is_daily else 60.0)
                             continue
                         if "503" in inner_s or "UNAVAILABLE" in inner_s or "timeout" in inner_s.lower():
                             last_exc = inner_exc
                             self._mark_cooldown(target_model, inner_exc, 15.0)
                             continue
                         raise
+                if single_model_attempt:
+                    raise
                 if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
                     last_exc = exc
                     is_daily = "perday" in str(exc).lower() or "per day" in str(exc).lower()

@@ -19,6 +19,7 @@ from src.core.database import Database
 from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_mock import MockLLMClient
+from src.core.llm_router import ResilientLLMRouter
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
@@ -50,11 +51,19 @@ class AppContainer:
     strava_service: StravaService | None = None
 
 
-def build_llm_client(settings: Settings) -> LLMClient:
-    """Instantiate the configured LLM client (Google GenAI or zero-cost Mock)."""
+def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
+    """Instantiate the configured LLM router (Gemini + Groq/OpenRouter fallback, or Mock)."""
     if settings.use_mock_llm:
         return MockLLMClient()
-    return GoogleGenAIClient(api_key=settings.gemini_api_key)
+    saved = db.get_runtime_settings() if db is not None else {}
+    groq_key = str(saved.get("groq_api_key") or settings.groq_api_key or "").strip()
+    or_key = str(saved.get("openrouter_api_key") or settings.openrouter_api_key or "").strip()
+    gem_client = GoogleGenAIClient(api_key=settings.gemini_api_key) if settings.gemini_api_key else None
+    return ResilientLLMRouter(
+        gemini_client=gem_client,
+        groq_api_key=groq_key,
+        openrouter_api_key=or_key,
+    )
 
 
 def build_tts_provider(settings: Settings) -> TTSProvider:
@@ -68,7 +77,7 @@ def build_app_container(settings: Settings) -> AppContainer:
     """Initialize DB, Obsidian vault (with Git init), tools, specialists, and orchestrator."""
     db = Database(settings.db_path)
 
-    llm_client = build_llm_client(settings)
+    llm_client = build_llm_client(settings, db=db)
 
     vault_service = ObsidianVaultService(
         vault_path=settings.vault_path,

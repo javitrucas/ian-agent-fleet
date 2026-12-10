@@ -27,6 +27,54 @@ from src.core.interfaces import (
 
 logger = logging.getLogger(__name__)
 
+_MUTATING_OR_USEFUL_TOOLS = {
+    "create_note",
+    "append_or_edit_note",
+    "upsert_note",
+    "organize_or_move_note",
+    "link_notes",
+    "append_daily_note",
+    "create_reminder",
+    "complete_reminder",
+    "create_event",
+    "update_event",
+    "delete_event",
+    "create_visual_artifact",
+    "create_activity",
+    "create_playlist",
+    "add_tracks_to_playlist",
+}
+
+
+def format_graceful_tool_recovery(tools: list[ToolExecutionRecord], exc: Exception) -> str:
+    """Summarize already-executed tools when a post-tool LLM synthesis step hits 429/503."""
+    lines: list[str] = []
+    for rec in tools:
+        if rec.tool_name.startswith("delegate_to_"):
+            continue
+        marker = "✅" if rec.status in {"ok", "created", "updated", "moved", "linked"} else "⚠️"
+        detail = ""
+        try:
+            parsed = json.loads(rec.result_preview)
+            if isinstance(parsed, dict):
+                path = parsed.get("path") or parsed.get("new_path") or parsed.get("obsidian_path")
+                st = parsed.get("status")
+                msg = parsed.get("message")
+                pieces = [str(p) for p in (st, path, msg) if p]
+                detail = " — ".join(pieces)
+        except Exception:
+            detail = rec.result_preview[:120]
+        if not detail:
+            detail = rec.status
+        lines.append(f"- {marker} `{rec.tool_name}`: {detail}")
+
+    summary_block = "\n".join(lines[:6])
+    err_short = str(exc).splitlines()[0][:180]
+    return (
+        "Las acciones principales **sí llegaron a ejecutarse**, aunque el modelo se quedó sin cuota "
+        f"al redactar el cierre (`{err_short}`):\n\n{summary_block}"
+    )
+
 
 class SpecialistAgent:
     """Executes a bounded tool-calling loop for a single specialized agent."""
@@ -72,6 +120,9 @@ class SpecialistAgent:
         system_prompt = apply_runtime_personality(self.db, self.name, self.system_prompt_builder())
 
         active_model = self.model_name
+        chooser = getattr(self.llm_client, "choose_best_model", None)
+        if active_model.strip().lower() in {"auto", "auto-free", "auto-cheap", "gratis", "barato", "free"} and callable(chooser):
+            active_model = chooser(active_model)
         configured_thinking = resolve_agent_thinking_level(self.db, self.name)
         if not self.settings.use_mock_llm and (is_agy_cli_model(active_model) or is_antigravity_model(active_model)):
             effective_key = (
@@ -218,6 +269,18 @@ class SpecialistAgent:
                         pending_confirmations.extend(sdk_res["pending_confirmations"])
                         final_text = sdk_res["reply"]
                         break
+                if tools_executed and any(
+                    t.tool_name in _MUTATING_OR_USEFUL_TOOLS or t.status in {"ok", "created", "updated", "moved", "linked"}
+                    for t in tools_executed
+                ):
+                    logger.warning(
+                        "Especialista %s falló tras ejecutar %d tools (%s); devolviendo confirmación parcial.",
+                        self.name,
+                        len(tools_executed),
+                        exc,
+                    )
+                    final_text = format_graceful_tool_recovery(tools_executed, exc)
+                    break
                 raise
             total_in += turn_res.input_tokens
             total_out += turn_res.output_tokens

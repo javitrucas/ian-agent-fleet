@@ -11,7 +11,12 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from src.agents.base import SpecialistAgent, apply_runtime_personality, current_datetime_context
+from src.agents.base import (
+    SpecialistAgent,
+    apply_runtime_personality,
+    current_datetime_context,
+    format_graceful_tool_recovery,
+)
 from src.agents.memory_agent import should_observe_turn
 from src.agents.subagents import current_subagent_hooks_var, run_temporary_subagent
 from src.config import Settings
@@ -176,8 +181,9 @@ class OrchestratorService:
             "(especialmente cuando acompañan a otra consulta), pasa `run_in_background=true` en la delegación para que trabajen en paralelo sin añadir latencia.\n"
             "- **Visuales:** Solo afirma que una gráfica o tabla interactiva está disponible si **Natalia** confirma `artifacts_created >= 1`. Nunca inventes URLs externas ni JSON.\n"
             "- **Control de modelos, cuotas y subagentes temporales:**\n"
-            "  * Tienes `get_fleet_models_and_quotas` para ver modelos activos, thinking levels, estado del puente `agy` y cuotas reales.\n"
-            "  * Tienes `set_agent_model(agent_id, model_id, thinking_level)` para cambiar en caliente el modelo Gemini y/o thinking level (`auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`) de Ian, de cualquier especialista, `all` o `engineer_sdk`.\n"
+            "  * Tienes `get_fleet_models_and_quotas` para ver la salud/cuota en vivo (`live_quota`) de Gemini AI Studio, Gemma 4, Groq Free y OpenRouter `:free`, además de los modelos activos.\n"
+            "  * Tienes `set_agent_model(agent_id, model_id, thinking_level)` para cambiar en caliente el modelo (`auto` elige gratis/barato con cuota viva; también `gemini-flash-lite-latest`, `gemma-4-31b-it`, `groq/...`, `openrouter/...` o `agy-cli/...` solo si el puente está conectado) de Ian, de cualquier especialista, `all` o `engineer_sdk`.\n"
+            "  * Si el usuario pide 'usar un modelo gratuito' o 'ahorrar cuota', consulta primero `get_fleet_models_and_quotas()` y pasa a `auto` (o al modelo `healthy` gratuito recomendado).\n"
             "  * Tienes `spawn_temporary_subagent` para crear un subagente temporal a medida si una tarea se beneficia de un perfil ad-hoc o segunda opinión.\n"
             "- **Confirmaciones y transparencia:** Si **Claudia** o **Valencia** requieren confirmación para modificar, borrar o tocar código/ramas, trasládalo con claridad. "
             "No inventes datos, importes, rutas ni acciones no confirmadas.\n"
@@ -450,6 +456,8 @@ class OrchestratorService:
                 if bridge.get("reachable") and bridge.get("agy_installed")
                 else {"status": "offline", "groups": [], "message": bridge.get("message", "")}
             )
+            quota_fn = getattr(self.llm_client, "get_quota_snapshot", None)
+            live_quota = quota_fn() if callable(quota_fn) else None
             return {
                 "active_agent_models": active,
                 "agent_thinking_levels": thinking_levels,
@@ -458,6 +466,7 @@ class OrchestratorService:
                 "engineer_use_vertex": bool(saved.get("engineer_use_vertex", self.settings.engineer_use_vertex)),
                 "agy_bridge_status": bridge,
                 "agy_pro_quotas": usage,
+                "live_quota": live_quota,
                 "api_quota_summary": self.db.get_today_model_usage_summary(),
                 "available_chat_models": AVAILABLE_GEMINI_MODELS,
                 "available_sdk_models": AVAILABLE_ENGINEER_SDK_MODELS,
@@ -880,6 +889,9 @@ class OrchestratorService:
         try:
             used_antigravity_ok = False
             active_orch_model = self.orchestrator_model
+            chooser = getattr(self.llm_client, "choose_best_model", None)
+            if active_orch_model.strip().lower() in {"auto", "auto-free", "auto-cheap", "gratis", "barato", "free"} and callable(chooser):
+                active_orch_model = chooser(active_orch_model)
             cached_orch_prompt = self._build_orchestrator_prompt(query_text=cleaned_text)
             if not self.settings.use_mock_llm and (
                 is_agy_cli_model(active_orch_model) or is_antigravity_model(active_orch_model)
@@ -1019,6 +1031,14 @@ class OrchestratorService:
                                 orch_out += sdk_res["output_tokens"]
                                 final_reply = sdk_res["reply"]
                                 break
+                        if collected_tools:
+                            logger.warning(
+                                "Orquestador falló tras ejecutar %d tools (%s); devolviendo resumen de acciones.",
+                                len(collected_tools),
+                                exc,
+                            )
+                            final_reply = format_graceful_tool_recovery(collected_tools, exc)
+                            break
                         raise
                     orch_in += turn_res.input_tokens
                     orch_out += turn_res.output_tokens
@@ -1120,10 +1140,13 @@ class OrchestratorService:
             visual_artifacts=persisted_artifacts or None,
         )
 
+        pressure_fn = getattr(self.llm_client, "is_under_quota_pressure", None)
+        under_quota_pressure = bool(pressure_fn()) if callable(pressure_fn) else False
         if (
             self.memory_agent is not None
             and "memory" not in collected_agents
             and not self.settings.use_mock_llm
+            and not under_quota_pressure
             and should_observe_turn(cleaned_text)
         ):
             self._spawn_memory_observer(session_id=session_id, user_text=cleaned_text, assistant_reply=final_reply)

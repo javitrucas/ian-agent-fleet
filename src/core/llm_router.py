@@ -1,0 +1,639 @@
+"""Quota-aware multi-provider LLM router (Google AI Studio + Groq + OpenRouter) with live telemetry."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from google.genai import types
+
+from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
+from src.core.llm_gemini import GoogleGenAIClient
+from src.core.llm_openai_compat import OpenAICompatClient, ProviderHTTPError
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ModelPoolSpec:
+    """Declarative metadata for a model candidate in the resilience pool."""
+
+    id: str
+    provider: str  # "google" | "groq" | "openrouter"
+    label: str
+    tier: str  # "free" | "cheap" | "pro"
+    quota_note: str
+    supports_tools: bool = True
+
+
+MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
+    ModelPoolSpec(
+        "gemini-flash-lite-latest",
+        "google",
+        "Gemini Flash-Lite Latest",
+        "free",
+        "AI Studio Free (~15 RPM · rápido ~400ms)",
+    ),
+    ModelPoolSpec(
+        "gemini-3.5-flash-lite",
+        "google",
+        "Gemini 3.5 Flash-Lite",
+        "free",
+        "AI Studio Free (cuota separada · estable)",
+    ),
+    ModelPoolSpec(
+        "gemma-4-31b-it",
+        "google",
+        "Gemma 4 31B IT",
+        "free",
+        "AI Studio Free Gemma (cuota alta ~14.4k RPD)",
+    ),
+    ModelPoolSpec(
+        "gemma-4-26b-a4b-it",
+        "google",
+        "Gemma 4 26B A4B",
+        "free",
+        "AI Studio Free Gemma MoE",
+    ),
+    ModelPoolSpec(
+        "groq/llama-3.3-70b-versatile",
+        "groq",
+        "Groq · Llama 3.3 70B",
+        "free",
+        "Groq Free Tier (~1.000 RPD · <300ms)",
+    ),
+    ModelPoolSpec(
+        "groq/qwen/qwen3-32b",
+        "groq",
+        "Groq · Qwen3 32B",
+        "free",
+        "Groq Free Tier (~1.000 RPD · tool calling)",
+    ),
+    ModelPoolSpec(
+        "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+        "openrouter",
+        "OpenRouter · Llama 3.3 70B (:free)",
+        "free",
+        "OpenRouter Free ($0)",
+    ),
+    ModelPoolSpec(
+        "openrouter/google/gemma-3-27b-it:free",
+        "openrouter",
+        "OpenRouter · Gemma 3 27B (:free)",
+        "free",
+        "OpenRouter Free ($0)",
+    ),
+    ModelPoolSpec(
+        "gemini-3.7-flash",
+        "google",
+        "Gemini 3.7 Flash",
+        "free",
+        "AI Studio Free (fallback)",
+    ),
+    ModelPoolSpec(
+        "gemini-3.8-flash",
+        "google",
+        "Gemini 3.8 Flash",
+        "free",
+        "AI Studio Free (fallback)",
+    ),
+    ModelPoolSpec(
+        "gemini-3.1-flash-lite",
+        "google",
+        "Gemini 3.1 Flash-Lite",
+        "free",
+        "AI Studio Free (alta demanda frecuente)",
+    ),
+    ModelPoolSpec(
+        "openrouter/google/gemini-2.5-flash-lite",
+        "openrouter",
+        "OpenRouter · Gemini 2.5 Flash-Lite",
+        "cheap",
+        "OpenRouter Ultra-Barato (~$0.075/1M)",
+    ),
+    ModelPoolSpec(
+        "gemini-3.5-flash",
+        "google",
+        "Gemini 3.5 Flash",
+        "free",
+        "AI Studio Free (límite ~20 RPD)",
+    ),
+    ModelPoolSpec(
+        "gemini-3-flash-preview",
+        "google",
+        "Gemini 3 Flash Preview",
+        "free",
+        "AI Studio Free (límite 20 RPD)",
+    ),
+)
+
+_POOL_BY_ID: dict[str, ModelPoolSpec] = {s.id: s for s in MODEL_POOL_SPECS}
+AUTO_MODES = {"", "auto", "auto-free", "auto-cheap", "gratis", "barato", "free"}
+
+
+@dataclass
+class _ModelRuntimeState:
+    status: str = "healthy"  # healthy | rpm_cooldown | overloaded_503 | daily_exhausted | retired_404
+    cooldown_until: float = 0.0
+    last_error: str = ""
+    last_success_ts: float = 0.0
+    last_latency_ms: int = 0
+    day_key: str = field(default_factory=lambda: date.today().isoformat())
+    calls_today: int = 0
+    successes_today: int = 0
+    errors_429_today: int = 0
+    errors_503_today: int = 0
+
+
+def _ensure_portable_to_gemini_messages(messages: list[Any]) -> list[Any]:
+    """Convert any dict/portable message history back to `types.Content` for Google GenAI."""
+    converted: list[Any] = []
+    for msg in messages:
+        if isinstance(msg, types.Content):
+            converted.append(msg)
+            continue
+        if isinstance(msg, dict) and "_gemini_calls" in msg:
+            calls = msg["_gemini_calls"]
+            parts: list[types.Part] = []
+            for call, res in zip(calls["calls"], calls["results"], strict=True):
+                parts.append(types.Part.from_function_response(name=call.name, response=res))
+            converted.append(types.Content(role="user", parts=parts))
+            continue
+        if isinstance(msg, dict) and "_tool_result" in msg:
+            tr = msg["_tool_result"]
+            converted.append(
+                types.Content(
+                    role="user",
+                    parts=[types.Part.from_function_response(name=tr["name"], response=tr["result"])],
+                )
+            )
+            continue
+        if isinstance(msg, dict):
+            role = "model" if msg.get("role") in {"model", "assistant"} else "user"
+            parts = []
+            text_val = str(msg.get("content") or msg.get("text") or "").strip()
+            if text_val:
+                parts.append(types.Part.from_text(text=text_val))
+            for tc in msg.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                raw_args = fn.get("arguments") or "{}"
+                try:
+                    import json
+
+                    args_obj = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except Exception:
+                    args_obj = {}
+                parts.append(types.Part.from_function_call(name=str(fn.get("name") or ""), args=args_obj))
+            if not parts:
+                parts.append(types.Part.from_text(text="."))
+            converted.append(types.Content(role=role, parts=parts))
+            continue
+        converted.append(msg)
+    return converted
+
+
+class ResilientLLMRouter:
+    """Multi-provider resilient router with live quota health tracking and zero-waste pre-selection."""
+
+    def __init__(
+        self,
+        *,
+        gemini_client: GoogleGenAIClient | None = None,
+        groq_api_key: str = "",
+        openrouter_api_key: str = "",
+    ) -> None:
+        self.gemini_client = gemini_client
+        self._lock = threading.Lock()
+        self._states: dict[str, _ModelRuntimeState] = {}
+        self.last_model_used: str = ""
+        self.last_provider_used: str = ""
+        self.groq_client: OpenAICompatClient | None = None
+        self.openrouter_client: OpenAICompatClient | None = None
+        self.update_provider_keys(groq_api_key=groq_api_key, openrouter_api_key=openrouter_api_key)
+
+    def update_provider_keys(
+        self,
+        *,
+        groq_api_key: str | None = None,
+        openrouter_api_key: str | None = None,
+    ) -> None:
+        with self._lock:
+            if groq_api_key is not None:
+                clean_groq = groq_api_key.strip()
+                self.groq_client = (
+                    OpenAICompatClient(
+                        provider_name="groq",
+                        api_key=clean_groq,
+                        base_url="https://api.groq.com/openai/v1",
+                    )
+                    if clean_groq
+                    else None
+                )
+            if openrouter_api_key is not None:
+                clean_or = openrouter_api_key.strip()
+                self.openrouter_client = (
+                    OpenAICompatClient(
+                        provider_name="openrouter",
+                        api_key=clean_or,
+                        base_url="https://openrouter.ai/api/v1",
+                        extra_headers={
+                            "HTTP-Referer": "https://github.com/javitrucas/ian-agent-fleet",
+                            "X-Title": "Ian Agent Fleet",
+                        },
+                    )
+                    if clean_or
+                    else None
+                )
+
+    def _provider_for_model(self, model_id: str) -> str:
+        if model_id.startswith("groq/"):
+            return "groq"
+        if model_id.startswith("openrouter/"):
+            return "openrouter"
+        spec = _POOL_BY_ID.get(model_id)
+        return spec.provider if spec else "google"
+
+    def _is_provider_configured(self, provider: str) -> bool:
+        if provider == "google":
+            return self.gemini_client is not None
+        if provider == "groq":
+            return self.groq_client is not None
+        if provider == "openrouter":
+            return self.openrouter_client is not None
+        return False
+
+    def _get_state(self, model_id: str, now: float | None = None) -> _ModelRuntimeState:
+        today = date.today().isoformat()
+        st = self._states.get(model_id)
+        if st is None:
+            st = _ModelRuntimeState(day_key=today)
+            self._states[model_id] = st
+        elif st.day_key != today:
+            # New day resets daily counters and daily_exhausted status automatically.
+            st.day_key = today
+            st.calls_today = 0
+            st.successes_today = 0
+            st.errors_429_today = 0
+            st.errors_503_today = 0
+            if st.status == "daily_exhausted":
+                st.status = "healthy"
+                st.cooldown_until = 0.0
+                st.last_error = ""
+        cur = now if now is not None else time.monotonic()
+        if st.cooldown_until > 0 and cur >= st.cooldown_until and st.status != "retired_404":
+            st.status = "healthy"
+            st.cooldown_until = 0.0
+        return st
+
+    def _record_success(self, model_id: str, provider: str, latency_ms: int) -> None:
+        with self._lock:
+            now = time.monotonic()
+            st = self._get_state(model_id, now)
+            st.status = "healthy"
+            st.cooldown_until = 0.0
+            st.last_error = ""
+            st.last_success_ts = time.time()
+            st.last_latency_ms = latency_ms
+            st.calls_today += 1
+            st.successes_today += 1
+            self.last_model_used = model_id
+            self.last_provider_used = provider
+
+    def _record_failure(self, model_id: str, exc: Exception) -> tuple[str, float]:
+        err_str = str(exc)
+        err_low = err_str.lower()
+        retry_hint = getattr(exc, "retry_after_sec", None)
+        status_code = getattr(exc, "status_code", None)
+
+        if status_code == 404 or "404" in err_str or "not_found" in err_low or "no longer available" in err_low:
+            new_status = "retired_404"
+            cooldown = 86400.0
+        elif status_code == 429 or "429" in err_str or "resource_exhausted" in err_low or "rate limit" in err_low:
+            is_daily = any(
+                marker in err_low
+                for marker in ("perday", "per day", "daily", "limit: 20", "free_tier_requests")
+            ) and "per minute" not in err_low and "tpm" not in err_low and "rpm" not in err_low
+            if is_daily:
+                new_status = "daily_exhausted"
+                cooldown = 3600.0
+            else:
+                new_status = "rpm_cooldown"
+                cooldown = float(retry_hint) if retry_hint and 1.0 <= float(retry_hint) <= 90.0 else 60.0
+        elif (
+            status_code in {500, 502, 503, 504}
+            or "503" in err_str
+            or "unavailable" in err_low
+            or "timeout" in err_low
+            or "timed out" in err_low
+        ):
+            new_status = "overloaded_503"
+            cooldown = 20.0
+        else:
+            return "fatal", 0.0
+
+        with self._lock:
+            now = time.monotonic()
+            st = self._get_state(model_id, now)
+            st.status = new_status
+            st.cooldown_until = now + cooldown
+            st.last_error = err_str[:220]
+            st.calls_today += 1
+            if new_status in {"rpm_cooldown", "daily_exhausted"}:
+                st.errors_429_today += 1
+            elif new_status == "overloaded_503":
+                st.errors_503_today += 1
+        logger.warning("Router marcó %s como %s (cooldown %.0fs).", model_id, new_status, cooldown)
+        return new_status, cooldown
+
+    def _ordered_candidates(self, requested_model: str, *, include_paid: bool = True) -> list[str]:
+        req_clean = (requested_model or "auto").strip()
+        is_auto = req_clean.lower() in AUTO_MODES
+
+        base_order = [spec.id for spec in MODEL_POOL_SPECS if include_paid or spec.tier == "free"]
+        if not is_auto and req_clean:
+            if req_clean in base_order:
+                base_order.remove(req_clean)
+            base_order.insert(0, req_clean)
+
+        now = time.monotonic()
+        healthy: list[str] = []
+        overloaded: list[tuple[float, str]] = []
+        rpm_cooling: list[tuple[float, str]] = []
+        with self._lock:
+            for mid in base_order:
+                provider = self._provider_for_model(mid)
+                if not self._is_provider_configured(provider):
+                    continue
+                st = self._get_state(mid, now)
+                if st.status == "retired_404":
+                    continue
+                if st.status == "daily_exhausted":
+                    continue
+                if st.status == "healthy":
+                    healthy.append(mid)
+                elif st.status == "overloaded_503":
+                    overloaded.append((max(0.0, st.cooldown_until - now), mid))
+                elif st.status == "rpm_cooldown":
+                    rpm_cooling.append((max(0.0, st.cooldown_until - now), mid))
+
+        # Keep explicit non-auto model first ONLY if it wasn't retired/daily_exhausted/in cooldown.
+        overloaded.sort(key=lambda x: x[0])
+        rpm_cooling.sort(key=lambda x: x[0])
+        result = list(healthy)
+        # Include short-cooldown models at the end as last-resort recovery candidates
+        for wait_s, mid in rpm_cooling:
+            if wait_s <= 8.0:
+                result.append(mid)
+        if not result:
+            for _, mid in overloaded:
+                result.append(mid)
+            for _, mid in rpm_cooling:
+                if mid not in result:
+                    result.append(mid)
+        return result
+
+    def choose_best_model(self, requested_model: str = "auto") -> str:
+        """Select the healthiest free/cheap model available right now before starting."""
+        cands = self._ordered_candidates(requested_model)
+        if cands:
+            return cands[0]
+        return "gemini-flash-lite-latest" if (requested_model or "").lower() in AUTO_MODES else requested_model
+
+    def is_under_quota_pressure(self) -> bool:
+        """Return True when primary fast/free models are actively throttled or exhausted."""
+        now = time.monotonic()
+        throttled = 0
+        with self._lock:
+            for mid in ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemma-4-31b-it"):
+                if not self._is_provider_configured(self._provider_for_model(mid)):
+                    continue
+                st = self._get_state(mid, now)
+                if st.status in {"rpm_cooldown", "daily_exhausted", "overloaded_503"}:
+                    throttled += 1
+        return throttled >= 2
+
+    def get_quota_snapshot(self) -> dict[str, Any]:
+        """Return live per-model health, retry countdowns, and provider configuration for UI/API/Chat."""
+        now = time.monotonic()
+        models_out: list[dict[str, Any]] = []
+        healthy_free = 0
+        under_pressure = self.is_under_quota_pressure()
+
+        with self._lock:
+            for spec in MODEL_POOL_SPECS:
+                configured = self._is_provider_configured(spec.provider)
+                if not configured:
+                    models_out.append(
+                        {
+                            "id": spec.id,
+                            "provider": spec.provider,
+                            "label": spec.label,
+                            "tier": spec.tier,
+                            "quota_note": spec.quota_note,
+                            "status": "unconfigured",
+                            "cooldown_remaining_sec": 0,
+                            "calls_today": 0,
+                            "successes_today": 0,
+                            "errors_429": 0,
+                            "errors_503": 0,
+                            "last_latency_ms": 0,
+                            "last_error": "",
+                        }
+                    )
+                    continue
+
+                st = self._get_state(spec.id, now)
+                rem = max(0, int(round(st.cooldown_until - now))) if st.cooldown_until > now else 0
+                if st.status == "healthy" and spec.tier == "free":
+                    healthy_free += 1
+                models_out.append(
+                    {
+                        "id": spec.id,
+                        "provider": spec.provider,
+                        "label": spec.label,
+                        "tier": spec.tier,
+                        "quota_note": spec.quota_note,
+                        "status": st.status,
+                        "cooldown_remaining_sec": rem,
+                        "calls_today": st.calls_today,
+                        "successes_today": st.successes_today,
+                        "errors_429": st.errors_429_today,
+                        "errors_503": st.errors_503_today,
+                        "last_latency_ms": st.last_latency_ms,
+                        "last_error": st.last_error,
+                    }
+                )
+
+        rec_id = self.choose_best_model("auto")
+        rec_spec = _POOL_BY_ID.get(rec_id)
+        return {
+            "recommended_model": rec_id,
+            "recommended_label": rec_spec.label if rec_spec else rec_id,
+            "under_pressure": under_pressure,
+            "healthy_free_count": healthy_free,
+            "last_model_used": self.last_model_used,
+            "last_provider_used": self.last_provider_used,
+            "providers": {
+                "google": {"configured": self.gemini_client is not None, "free_tier": True},
+                "groq": {"configured": self.groq_client is not None, "free_tier": True},
+                "openrouter": {"configured": self.openrouter_client is not None, "free_tier": True},
+            },
+            "models": models_out,
+        }
+
+    def make_user_message(self, text: str) -> Any:
+        if self.gemini_client is not None:
+            return self.gemini_client.make_user_message(text)
+        return {"role": "user", "content": text}
+
+    def make_model_message(self, text: str, raw_content: Any = None) -> Any:
+        if self.gemini_client is not None and isinstance(raw_content, types.Content):
+            return raw_content
+        if isinstance(raw_content, dict):
+            return raw_content
+        if self.gemini_client is not None:
+            return self.gemini_client.make_model_message(text, raw_content)
+        return {"role": "assistant", "content": text}
+
+    def make_tool_results_message(self, calls: list[ToolCallRequest], results: list[dict[str, Any]]) -> Any:
+        # Keep dual-compatible wrapper if we also want OpenAI fallback seamlessly inside a tool loop.
+        if self.gemini_client is not None:
+            return {
+                "_gemini_calls": {"calls": list(calls), "results": list(results)},
+                "role": "user",
+                "_tool_result_batch": [
+                    {"call_id": c.id, "name": c.name, "result": r}
+                    for c, r in zip(calls, results, strict=True)
+                ],
+            }
+        return [
+            {"_tool_result": {"name": c.name, "result": r, "call_id": c.id}}
+            for c, r in zip(calls, results, strict=True)
+        ]
+
+    def _expand_messages_for_openai(self, messages: list[Any]) -> list[Any]:
+        expanded: list[Any] = []
+        for m in messages:
+            if isinstance(m, dict) and "_tool_result_batch" in m:
+                for item in m["_tool_result_batch"]:
+                    expanded.append({"_tool_result": item})
+            elif isinstance(m, list):
+                expanded.extend(m)
+            else:
+                expanded.append(m)
+        return expanded
+
+    def generate(
+        self,
+        *,
+        model: str,
+        system_instruction: str,
+        messages: list[Any],
+        tools: list[ToolSpec] | None = None,
+        max_output_tokens: int = 1024,
+        thinking_budget: int | None = 0,
+    ) -> LLMTurnResult:
+        candidates = self._ordered_candidates(model)
+        if not candidates:
+            raise RuntimeError("No hay ningún proveedor LLM configurado (revisa GEMINI_API_KEY, GROQ_API_KEY u OPENROUTER_API_KEY).")
+
+        # If every candidate is currently in short RPM cooldown, sleep up to 6s once instead of failing immediately.
+        now = time.monotonic()
+        with self._lock:
+            first_st = self._get_state(candidates[0], now)
+            if first_st.status == "rpm_cooldown" and 0 < (first_st.cooldown_until - now) <= 7.0:
+                wait_s = min(6.0, max(0.5, first_st.cooldown_until - now + 0.2))
+            else:
+                wait_s = 0.0
+        if wait_s > 0:
+            logger.info("Esperando %.1fs por cooldown RPM antes de llamar a %s.", wait_s, candidates[0])
+            time.sleep(wait_s)
+
+        last_exc: Exception | None = None
+        for target_model in candidates:
+            provider = self._provider_for_model(target_model)
+            t0 = time.perf_counter()
+            try:
+                if provider == "google":
+                    assert self.gemini_client is not None
+                    gem_msgs = _ensure_portable_to_gemini_messages(messages)
+                    res = self.gemini_client.generate(
+                        model=target_model,
+                        system_instruction=system_instruction,
+                        messages=gem_msgs,
+                        tools=tools,
+                        max_output_tokens=max_output_tokens,
+                        thinking_budget=thinking_budget,
+                        single_model_attempt=True,
+                    )
+                elif provider == "groq":
+                    assert self.groq_client is not None
+                    res = self.groq_client.generate(
+                        model=target_model,
+                        system_instruction=system_instruction,
+                        messages=self._expand_messages_for_openai(messages),
+                        tools=tools,
+                        max_output_tokens=max_output_tokens,
+                        thinking_budget=thinking_budget,
+                    )
+                elif provider == "openrouter":
+                    assert self.openrouter_client is not None
+                    res = self.openrouter_client.generate(
+                        model=target_model,
+                        system_instruction=system_instruction,
+                        messages=self._expand_messages_for_openai(messages),
+                        tools=tools,
+                        max_output_tokens=max_output_tokens,
+                        thinking_budget=thinking_budget,
+                    )
+                else:
+                    continue
+
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                self._record_success(target_model, provider, latency_ms)
+                return res
+            except ProviderHTTPError as exc:
+                last_exc = exc
+                kind, _ = self._record_failure(target_model, exc)
+                if kind == "fatal":
+                    raise
+                continue
+            except Exception as exc:
+                last_exc = exc
+                kind, _ = self._record_failure(target_model, exc)
+                if kind == "fatal":
+                    raise
+                continue
+
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("429 RESOURCE_EXHAUSTED: Todos los modelos del pool están agotados o en enfriamiento.")
+
+    def transcribe_audio(
+        self,
+        *,
+        audio_bytes: bytes,
+        mime_type: str = "audio/ogg",
+        model: str = "gemini-flash-lite-latest",
+    ) -> str:
+        if self.gemini_client is None:
+            raise RuntimeError("Se necesita GEMINI_API_KEY para transcribir audio nativamente.")
+        chosen = self.choose_best_model("auto") if self._provider_for_model(model) != "google" else model
+        if self._provider_for_model(chosen) != "google":
+            chosen = "gemini-flash-lite-latest"
+        return self.gemini_client.transcribe_audio(
+            audio_bytes=audio_bytes,
+            mime_type=mime_type,
+            model=chosen,
+        )
+
+    def embed_text(self, text: str) -> list[float]:
+        if self.gemini_client is not None:
+            return self.gemini_client.embed_text(text)
+        from src.core.embeddings import local_semantic_vector
+
+        return local_semantic_vector(text)

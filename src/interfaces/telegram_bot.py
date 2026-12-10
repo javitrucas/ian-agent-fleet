@@ -285,6 +285,44 @@ class TelegramBotAdapter:
         await asyncio.to_thread(self.db.set_session_tts_mode, session_id, requested)
         await self._send_reply(update, f"🔊 Modo de voz (TTS) actualizado a: **{requested}**.")
 
+    async def cmd_cuota(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_authorized(update):
+            return
+        args = getattr(context, "args", None) or []
+        if args and args[0].strip().lower() in {"auto", "gratis", "free", "barato"}:
+            target_keys = ["orchestrator", *self.orchestrator.specialists.keys()]
+            agent_map = {k: "auto" for k in target_keys}
+            self.orchestrator.orchestrator_model = "auto"
+            for sp in self.orchestrator.specialists.values():
+                sp.model_name = "auto"
+            await asyncio.to_thread(
+                self.db.set_runtime_settings,
+                {"orchestrator_model": "auto", "specialist_model": "auto", "agent_models": agent_map},
+            )
+            await self._send_reply(
+                update,
+                "⚡ Toda la flota pasó a modo **auto** (el router elegirá antes de cada turno el mejor modelo gratuito/barato con cuota viva).",
+            )
+            return
+
+        quota_fn = getattr(self.orchestrator.llm_client, "get_quota_snapshot", None)
+        snap = quota_fn() if callable(quota_fn) else None
+        if not snap:
+            await self._send_reply(update, f"Modelo activo: `{self.orchestrator.orchestrator_model}` (sin router de cuota).")
+            return
+
+        lines = [
+            f"📊 **Salud y Cuota en vivo** (Recomendado ahora: `{snap['recommended_model']}`)",
+            f"• Modo presión: {'⚠️ Sí' if snap.get('under_pressure') else '✅ Normal'}",
+        ]
+        for m in snap.get("models", [])[:10]:
+            st = m["status"]
+            icon = "✅" if st == "healthy" else ("⏳" if st in {"rpm_cooldown", "overloaded_503"} else ("🚫" if st in {"daily_exhausted", "retired_404"} else "⚪"))
+            extra = f" ({m['cooldown_remaining_sec']}s)" if m.get("cooldown_remaining_sec") else ""
+            lines.append(f"{icon} `{m['id']}` — {st}{extra} [{m['tier']}] · {m.get('calls_today', 0)} hoy")
+        lines.append("\nUsa `/cuota auto` para poner toda la flota en modo **Auto Inteligente**.")
+        await self._send_reply(update, "\n".join(lines))
+
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
@@ -420,6 +458,7 @@ class TelegramBotAdapter:
         application.add_handler(CommandHandler("memoria", self.cmd_memoria))
         application.add_handler(CommandHandler("aprender", self.cmd_aprender))
         application.add_handler(CommandHandler("voz", self.cmd_voz))
+        application.add_handler(CommandHandler("cuota", self.cmd_cuota))
         application.add_handler(CommandHandler("clear", self.cmd_clear))
         application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))
         application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.handle_voice_or_audio))
