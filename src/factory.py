@@ -26,6 +26,7 @@ from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
 from src.tools.calendar_api import CalendarService
 from src.tools.engineer import RepoEngineerService
 from src.tools.finance_api import FinanceService
+from src.tools.garmin_api import GarminService
 from src.tools.gmail_api import GmailService
 from src.tools.graphics import GraphicsService
 from src.tools.maps_api import MapsService
@@ -57,6 +58,7 @@ class AppContainer:
     web_search_service: WebSearchService | None = None
     maps_service: MapsService | None = None
     gmail_service: GmailService | None = None
+    garmin_service: GarminService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -157,6 +159,11 @@ def build_app_container(settings: Settings) -> AppContainer:
         oauth_client_path=settings.google_oauth_client_path,
         token_path=settings.google_token_path,
     )
+    garmin_service = GarminService(
+        use_mock=bool(settings.use_mock_llm or settings.use_mock_garmin),
+        token_path=settings.garmin_token_path,
+        timezone_name=settings.timezone,
+    )
     reminder_service = ReminderNotificationService(
         db=db,
         vault_service=vault_service,
@@ -212,6 +219,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         memory_store=memory_store,
         weather_service=weather_service,
         vault_service=vault_service,
+        garmin_service=garmin_service,
     )
 
     orchestrator = OrchestratorService(
@@ -271,4 +279,5 @@ def build_app_container(settings: Settings) -> AppContainer:
         web_search_service=web_search_service,
         maps_service=maps_service,
         gmail_service=gmail_service,
+        garmin_service=garmin_service,
     )

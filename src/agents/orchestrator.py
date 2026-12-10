@@ -153,8 +153,8 @@ class OrchestratorService:
             else ""
         )
         trainer_desc = (
-            "8. `delegate_to_trainer` (Matías - Entrenador y Gimnasio, Strava + Obsidian Gimnasio/ + Meteo): Para consultar entrenamientos en Strava, "
-            "gestionar rutinas de gimnasio, pesos o marcas PR en Obsidian (`Gimnasio/`), consultar meteorología exterior y registrar entrenos con confirmación.\n"
+            "8. `delegate_to_trainer` (Matías - Entrenador y Gimnasio, Garmin Connect + Obsidian Gimnasio/ + Meteo): Para consultar entrenamientos de Garmin, "
+            "pasos/sueño/HRV/Body Battery, gestionar rutinas de gimnasio, pesos o marcas PR en Obsidian (`Gimnasio/`) y revisar el clima exterior.\n"
             if self.trainer_agent
             else ""
         )

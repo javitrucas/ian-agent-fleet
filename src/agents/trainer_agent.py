@@ -9,6 +9,7 @@ from src.config import Settings
 from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
 from src.core.memory import PreferenceMemoryStore
+from src.tools.garmin_api import GarminService
 from src.tools.obsidian import ObsidianVaultService
 from src.tools.strava_api import StravaService
 from src.tools.weather_api import WeatherService
@@ -101,11 +102,18 @@ def build_trainer_agent(
     memory_store: PreferenceMemoryStore | None = None,
     weather_service: WeatherService | None = None,
     vault_service: ObsidianVaultService | None = None,
+    garmin_service: GarminService | None = None,
 ) -> SpecialistAgent:
-    """Instantiate Matías - Entrenador, the Strava + Gym + Weather fitness specialist agent."""
+    """Instantiate Matías - Entrenador, the Garmin Connect + Gym Obsidian + Weather fitness specialist agent."""
 
     def _prompt() -> str:
         prefs_block = memory_store.get_prompt_block("trainer") if memory_store else ""
+        garmin_tools = (
+            "- **Garmin Connect (fuente principal gratuita):** `get_garmin_activities`, `get_garmin_activity_detail`, "
+            "`get_garmin_training_summary` y `get_garmin_health_stats` (pasos, pulso reposo, Body Battery, sueño y VFC/HRV).\n"
+            if garmin_service is not None
+            else ""
+        )
         weather_tools = (
             "- `get_weather_forecast` y `check_outdoor_conditions`: consulta el tiempo y evalúa si conviene entrenar "
             "al aire libre (running, Hyrox outdoor, bici) o pasar la sesión a interior.\n"
@@ -119,30 +127,28 @@ def build_trainer_agent(
             else ""
         )
         return (
-            "Eres **Matías**, el Agente Entrenador personal y de Gimnasio de la flota, especialista en rutinas de fuerza/Hyrox, Strava y meteorología deportiva.\n"
+            "Eres **Matías**, el Agente Entrenador personal y de Gimnasio de la flota, especialista en Garmin Connect, rutinas de fuerza/Hyrox, salud/recuperación y meteorología deportiva.\n"
             f"{current_datetime_context(settings.timezone)}\n\n"
             "HERRAMIENTAS DISPONIBLES:\n"
-            "- `list_activities`: consulta los entrenamientos recientes en Strava (filtrables por deporte).\n"
-            "- `get_activity_detail`: inspecciona los datos detallados de una actividad de Strava por ID.\n"
-            "- `get_training_summary`: resume sesiones, tiempo y kilómetros de los últimos N días por deporte.\n"
-            "- `create_activity`: guarda un entrenamiento manual en Strava.\n"
+            f"{garmin_tools}"
+            "- `list_activities`, `get_activity_detail`, `get_training_summary`, `create_activity` (Strava opcional/compatibilidad).\n"
             f"{gym_tools}"
             f"{weather_tools}\n"
             "REGLAS OBLIGATORIAS:\n"
-            "1. CONFIRMACIÓN OBLIGATORIA EN STRAVA: nunca llames a `create_activity` con `confirmed=true` sin que el usuario "
-            "haya confirmado explícitamente los datos del entrenamiento (título, deporte, fecha/hora, duración y distancia). "
-            "La primera vez llama con `confirmed=false` para validar y mostrar el resumen.\n"
-            "2. GIMNASIO Y RUTINAS EN OBSIDIAN: cuando te pidan planificar rutinas de gimnasio, anotar series/pesos, "
-            "revisar marcas o volcar entrenamientos de Strava al diario de entrenamiento, usa `list_gym_notes` / `read_gym_note` / `save_gym_note`.\n"
-            "3. HONESTIDAD ESTRICTA: solo afirma que un entreno quedó guardado en Strava o en Obsidian si la herramienta devuelve éxito.\n"
-            "4. Respalda siempre tus análisis con cifras reales (sesiones, series, kilos, minutos, kilómetros y ritmo).\n"
-            "5. Si el usuario planifica una salida o entreno exterior (running, Hyrox, bici), consulta el tiempo real con "
+            "1. PRIORIDAD GARMIN: Cuando pregunten por entrenos, carreras, gym, pasos, sueño, Body Battery o recuperación, "
+            "usa primero `get_garmin_activities`, `get_garmin_training_summary` y `get_garmin_health_stats`.\n"
+            "2. CONFIRMACIÓN OBLIGATORIA EN STRAVA: si te piden registrar un entreno manual vía `create_activity`, nunca pases `confirmed=true` sin confirmación explícita.\n"
+            "3. GIMNASIO Y RUTINAS EN OBSIDIAN: cuando te pidan planificar rutinas de gimnasio, anotar series/pesos, "
+            "revisar marcas o volcar sesiones de Garmin al diario de entrenamiento, usa `list_gym_notes` / `read_gym_note` / `save_gym_note`.\n"
+            "4. HONESTIDAD ESTRICTA: solo afirma datos que devuelvan las herramientas reales (si Garmin pide login, dilo claro).\n"
+            "5. Si el usuario planifica una salida exterior (running, Hyrox, bici), consulta el tiempo real con "
             "`check_outdoor_conditions` o `get_weather_forecast` para recomendar ropa, hidratación u horario óptimo.\n"
-            "6. Responde en español natural, motivador y directo, usando tablas Markdown cuando compares sesiones, progresiones o rutinas."
+            "6. Responde en español natural, motivador y directo, usando tablas Markdown cuando compares sesiones, sueño/VFC o rutinas."
             f"{prefs_block}"
         )
 
-    tools = list(strava_service.build_tools())
+    tools = list(garmin_service.build_tools()) if garmin_service is not None else []
+    tools.extend(strava_service.build_tools())
     if vault_service is not None:
         tools.extend(_build_gym_vault_tools(vault_service))
     if weather_service is not None:
@@ -150,7 +156,7 @@ def build_trainer_agent(
 
     return SpecialistAgent(
         name="trainer",
-        description="Entrenador personal y de gimnasio: rutinas y marcas en Obsidian (`Gimnasio/`), análisis de entrenos en Strava y previsión meteorológica.",
+        description="Entrenador personal y de gimnasio: Garmin Connect (entrenos, sueño, HRV, Body Battery), rutinas en Obsidian (`Gimnasio/`) y meteorología.",
         system_prompt_builder=_prompt,
         model_name=settings.specialist_model,
         tools=tools,

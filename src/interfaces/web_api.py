@@ -942,6 +942,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         sp = container.spotify_service
         st = container.strava_service
         gm = container.gmail_service
+        ga = container.garmin_service
         return {
             "spotify": {
                 "mode": "mock" if (sp is None or sp.use_mock) else "real",
@@ -958,6 +959,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 "redirect_uri": st.redirect_uri if st else "",
             },
             "gmail": gm.get_oauth_status() if gm is not None else {"mode": "mock", "connected": False},
+            "garmin": ga.get_oauth_status() if ga is not None else {"mode": "mock", "connected": False},
         }
 
     @app.get("/callback/spotify")

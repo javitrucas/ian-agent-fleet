@@ -154,8 +154,8 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="+4%",
         pitch="-2Hz",
         skills=(
+            "Garmin Connect: entrenos, fuerza, sueño, HRV y Body Battery",
             "Rutinas de gimnasio, pesos y marcas PR en Obsidian",
-            "Consulta y análisis de entrenamientos en Strava",
             "Resúmenes de volumen semanal/mensual por deporte",
             "Apto exterior e hidratación según clima (Open-Meteo)",
         ),

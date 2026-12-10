@@ -95,6 +95,8 @@ class Settings:
     strava_client_secret: str = ""
     strava_redirect_uri: str = "http://localhost:8000/callback/strava"
     strava_token_path: Path = Path("data/strava_token.json")
+    use_mock_garmin: bool = True
+    garmin_token_path: Path = Path("data/garmin_tokens")
     groq_api_key: str = ""
     openrouter_api_key: str = ""
     use_mock_weather: bool = False
@@ -185,6 +187,11 @@ class Settings:
             strava_token_path=_resolve_container_or_local_path(
                 os.getenv("STRAVA_TOKEN_PATH", "/app/data/strava_token.json"),
                 "data/strava_token.json",
+            ),
+            use_mock_garmin=_as_bool(os.getenv("USE_MOCK_GARMIN"), True),
+            garmin_token_path=_resolve_container_or_local_path(
+                os.getenv("GARMIN_TOKEN_PATH", "/app/data/garmin_tokens"),
+                "data/garmin_tokens",
             ),
             groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
             openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
