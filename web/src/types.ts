@@ -467,3 +467,40 @@ export interface NotificationsResponse {
   notifications: NotificationItem[];
   reminders: ReminderItem[];
 }
+
+export interface RepoGitChangedFile {
+  status: string;
+  path: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface RepoGitCommitItem {
+  hash: string;
+  date: string;
+  message: string;
+}
+
+export interface RepoGitPanelResponse {
+  git_initialized: boolean;
+  current_branch?: string;
+  is_protected_branch?: boolean;
+  branches?: string[];
+  remote_url?: string;
+  github_repo?: string;
+  github_url?: string;
+  compare_url?: string;
+  gh_cli_available?: boolean;
+  changed_files?: RepoGitChangedFile[];
+  recent_commits?: RepoGitCommitItem[];
+  unified_diff?: string;
+  diff_target?: string;
+  feature_plans?: Array<{
+    slug: string;
+    title: string;
+    status: string;
+    branch_name?: string;
+    updated_at?: string;
+  }>;
+  message?: string;
+}

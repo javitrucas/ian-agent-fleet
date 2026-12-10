@@ -492,5 +492,10 @@ def test_conversations_crud_and_auto_titling(tmp_path: Path) -> None:
         r_del_def = client.delete("/api/conversations/web:local")
         assert r_del_def.status_code == 200
         assert r_del_def.json()["status"] == "deleted"
+
+        # Repo Git panel endpoint responds cleanly
+        r_git = client.get("/api/repo/git")
+        assert r_git.status_code == 200
+        assert "git_initialized" in r_git.json()
     finally:
         container.db.close()

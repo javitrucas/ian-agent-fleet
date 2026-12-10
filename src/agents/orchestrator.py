@@ -717,7 +717,7 @@ class OrchestratorService:
                             "agent_id": {"type": "string", "description": "Nombre o ID del agente (o `all`, `engineer_sdk`)."},
                             "model_id": {
                                 "type": "string",
-                                "description": "ID del modelo opcional (ej. `gemini-3.1-flash-lite`, `agy-cli/claude-opus-5-5-high`, `agy-cli/gemini-4-hydrogen-high`).",
+                                "description": "ID del modelo Gemini opcional (ej. `gemini-flash-lite-latest`, `agy-cli/gemini-4-hydrogen-low`, `agy-cli/gemini-4-hydrogen-high`).",
                             },
                             "thinking_level": {
                                 "type": "string",

@@ -5,8 +5,13 @@ import {
   Check,
   CheckCircle2,
   Cpu,
+  ExternalLink,
+  GitBranch,
+  GitCommit,
+  GitPullRequest,
   Loader2,
   Mic,
+  RefreshCw,
   Send,
   ShieldAlert,
   Sparkles,
@@ -14,7 +19,13 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import type { AgentDetailResponse, AgentId, LiveAgentJob, RuntimeSettingsResponse } from "../types";
+import type {
+  AgentDetailResponse,
+  AgentId,
+  LiveAgentJob,
+  RepoGitPanelResponse,
+  RuntimeSettingsResponse,
+} from "../types";
 import { OrganicFaceSvg, ROLE_PROFILES } from "./IanFace";
 import { ModalShell, useReducedMotion } from "./uiMotion";
 
@@ -202,12 +213,14 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
   onCancelJob,
   onResolveConfirmation,
 }) => {
-  const [tab, setTab] = useState<"live" | "ask" | "tech">("live");
+  const [tab, setTab] = useState<"live" | "ask" | "tech" | "git">("live");
   const [customDraft, setCustomDraft] = useState("");
   const [directOrder, setDirectOrder] = useState("");
   const [savingPrompt, setSavingPrompt] = useState(false);
   const [savingControl, setSavingControl] = useState(false);
   const [savedPromptOk, setSavedPromptOk] = useState(false);
+  const [repoGit, setRepoGit] = useState<RepoGitPanelResponse | null>(null);
+  const [loadingGit, setLoadingGit] = useState(false);
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
@@ -218,6 +231,30 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
     }
     setCustomDraft(agent?.custom_instructions || "");
   }, [open, agent?.id, agent?.custom_instructions]);
+
+  const loadRepoGit = async (path?: string, commit?: string) => {
+    setLoadingGit(true);
+    try {
+      const params = new URLSearchParams();
+      if (path) params.set("path", path);
+      if (commit) params.set("commit", commit);
+      const q = params.toString();
+      const res = await fetch(`/api/repo/git${q ? `?${q}` : ""}`);
+      if (res.ok) {
+        setRepoGit((await res.json()) as RepoGitPanelResponse);
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setLoadingGit(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open && agent?.id === "engineer" && tab === "git") {
+      void loadRepoGit();
+    }
+  }, [open, agent?.id, tab]);
 
   const handleSaveCustomPrompt = async () => {
     if (!agent || !onSavePrompt || savingPrompt) return;
@@ -359,6 +396,19 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
             >
               <Cpu className="w-3.5 h-3.5" /> Prompt &amp; Tools
             </button>
+            {roleKey === "engineer" && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "git"}
+                onClick={() => setTab("git")}
+                className={`pressable px-3 py-1 rounded-lg flex items-center gap-1.5 ${
+                  tab === "git" ? "bg-white/12 text-white font-medium" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                <GitBranch className="w-3.5 h-3.5" /> Código &amp; Git
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -597,6 +647,144 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
               </div>
             )}
           </>
+        ) : tab === "git" && roleKey === "engineer" ? (
+          <div className="space-y-4 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 font-mono text-[11px]">
+                  <GitBranch className="w-3 h-3" />
+                  {repoGit?.current_branch || "main"}
+                </span>
+                {repoGit?.github_url && (
+                  <a
+                    href={repoGit.github_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 hover:border-white/25 text-slate-200 text-[11px]"
+                  >
+                    <ExternalLink className="w-3 h-3" /> {repoGit.github_repo || "GitHub"}
+                  </a>
+                )}
+                {repoGit?.compare_url && (
+                  <a
+                    href={repoGit.compare_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px]"
+                  >
+                    <GitPullRequest className="w-3 h-3" /> Abrir PR
+                  </a>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadRepoGit()}
+                className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-slate-300 hover:text-white text-[11px]"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingGit ? "animate-spin" : ""}`} />
+                Actualizar
+              </button>
+            </div>
+
+            {onQuickAsk && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePromptClick("Pide a Valencia que muestre el diff visual de los últimos cambios en el chat")}
+                  className="pressable px-3 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-[11px] hover:bg-indigo-500/25"
+                >
+                  Mostrar diff visual en chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePromptClick("Pide a Valencia que revise el estado de tests, ramas y proponga o prepare PR si procede")}
+                  className="pressable px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-slate-200 text-[11px] hover:bg-white/[0.08]"
+                >
+                  Auditar tests y GitHub
+                </button>
+              </div>
+            )}
+
+            {repoGit?.changed_files && repoGit.changed_files.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                  Cambios activos ({repoGit.changed_files.length})
+                </p>
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {repoGit.changed_files.map((f) => (
+                    <button
+                      key={f.path}
+                      type="button"
+                      onClick={() => void loadRepoGit(f.path)}
+                      className="pressable w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/8"
+                    >
+                      <span className="font-mono text-[11px] text-slate-200 truncate">
+                        <span className="text-amber-300 mr-1.5">{f.status}</span>
+                        {f.path}
+                      </span>
+                      <span className="font-mono text-[10px] shrink-0">
+                        <span className="text-emerald-300">+{f.additions}</span>{" "}
+                        <span className="text-rose-300">-{f.deletions}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {repoGit?.recent_commits && repoGit.recent_commits.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                  Últimos commits (pulsa para ver diff)
+                </p>
+                <div className="space-y-1 max-h-32 overflow-y-auto">
+                  {repoGit.recent_commits.slice(0, 6).map((c) => (
+                    <button
+                      key={c.hash}
+                      type="button"
+                      onClick={() => void loadRepoGit(undefined, c.hash)}
+                      className="pressable w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] border border-white/8"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <GitCommit className="w-3 h-3 text-indigo-300 shrink-0" />
+                        <span className="font-mono text-[10.5px] text-amber-300 shrink-0">{c.hash}</span>
+                        <span className="text-[11px] text-slate-200 truncate">{c.message}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400 shrink-0">{c.date}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {repoGit?.unified_diff && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                    Diff ({repoGit.diff_target || "HEAD"})
+                  </p>
+                </div>
+                <pre className="rounded-2xl border border-white/10 bg-black/30 p-3 max-h-56 overflow-auto font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words">
+                  {repoGit.unified_diff.split("\n").slice(0, 120).map((ln, idx) => {
+                    const cls = ln.startsWith("+") && !ln.startsWith("+++")
+                      ? "text-emerald-300"
+                      : ln.startsWith("-") && !ln.startsWith("---")
+                        ? "text-rose-300"
+                        : ln.startsWith("@@")
+                          ? "text-amber-300"
+                          : ln.startsWith("diff --git")
+                            ? "text-indigo-300 font-semibold"
+                            : "text-slate-300";
+                    return (
+                      <div key={idx} className={cls}>
+                        {ln}
+                      </div>
+                    );
+                  })}
+                </pre>
+              </div>
+            )}
+          </div>
         ) : (
           agent && (
             <div className="space-y-4 text-xs text-slate-300">
