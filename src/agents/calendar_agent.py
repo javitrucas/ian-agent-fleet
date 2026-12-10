@@ -8,8 +8,10 @@ from src.core.database import Database
 from src.core.interfaces import LLMClient
 from src.core.memory import PreferenceMemoryStore
 from src.tools.calendar_api import CalendarService
+from src.tools.gmail_api import GmailService
 from src.tools.maps_api import MapsService
 from src.tools.weather_api import WeatherService
+from src.tools.web_search import WebSearchService
 
 
 def build_calendar_agent(
@@ -21,8 +23,10 @@ def build_calendar_agent(
     memory_store: PreferenceMemoryStore | None = None,
     weather_service: WeatherService | None = None,
     maps_service: MapsService | None = None,
+    web_search_service: WebSearchService | None = None,
+    gmail_service: GmailService | None = None,
 ) -> SpecialistAgent:
-    """Instantiate the Google Calendar specialist agent."""
+    """Instantiate Claudia (Secretaria) for Calendar, Gmail, Web Search, Weather, and Maps."""
 
     def _prompt() -> str:
         prefs_block = memory_store.get_prompt_block("calendar") if memory_store else ""
@@ -39,8 +43,21 @@ def build_calendar_agent(
             if maps_service is not None
             else ""
         )
+        web_rule = (
+            "10. BÚSQUEDA WEB: si te piden horarios, direcciones públicas, trámites, festivos, enlaces de vuelos/entradas o "
+            "información actualizada que no esté en el calendario, usa `web_search`, `web_search_news` o `read_web_page`.\n"
+            if web_search_service is not None
+            else ""
+        )
+        gmail_rule = (
+            "11. GMAIL (CORREO ELECTRÓNICO): puedes buscar correos (`search_emails`) y leer hilos (`read_email`) para localizar reservas, "
+            "facturas, citas o emails pendientes. Para `send_email`, pide SIEMPRE confirmación explícita llamando primero con `confirmed=false` "
+            "y solo con `confirmed=true` cuando el usuario apruebe destinatario, asunto y borrador.\n"
+            if gmail_service is not None
+            else ""
+        )
         return (
-            "Eres **Claudia**, la Secretaria personal y especialista en Google Calendar.\n"
+            "Eres **Claudia**, la Secretaria personal y especialista en Google Calendar, correo Gmail, agenda, meteorología y logística diaria.\n"
             f"{current_datetime_context(settings.timezone)}\n\n"
             "REGLAS OBLIGATORIAS:\n"
             "1. Consulta y gestiona todos los calendarios configurados ('Nuestra Calendario' por defecto y 'Principal').\n"
@@ -49,14 +66,14 @@ def build_calendar_agent(
             "3. SOLAPAMIENTOS: antes de agendar (`create_event`), verifica disponibilidad con `check_availability` (el servicio distingue entre "
             "`timed_conflicts` reales por horas y `multiday_or_allday_conflicts` de todo el día). Si el usuario dice explícitamente que no importa "
             "el solapamiento o confirma ignorarlo, reintenta con `allow_overlap=true`.\n"
-            "4. CONFIRMACIÓN OBLIGATORIA: nunca modifiques (`update_event`, `quick_reschedule`) ni elimines (`delete_event`) un evento existente "
+            "4. CONFIRMACIÓN OBLIGATORIA: nunca modifiques (`update_event`, `quick_reschedule`), elimines (`delete_event`) un evento ni envíes un email (`send_email`) "
             "sin confirmación explícita del usuario. La primera vez pasa `confirmed=false`; solo pasa `confirmed=true` cuando el usuario ya lo haya aprobado.\n"
             "5. REPROGRAMACIÓN RÁPIDA Y MOVER CALENDARIO: si te piden mover un evento por su nombre (ej. 'mueve la comida del viernes al sábado'), "
             "puedes usar `quick_reschedule` (que conserva la duración si no pasas `new_end_iso` y pide confirmación) o `update_event` con `target_calendar='Nuestra Calendario'`.\n"
             "6. HORAS LOCALES: pasa siempre fechas ISO SIN 'Z' (ej. `2026-12-19T20:00:00`). Para todo el día usa `AAAA-MM-DD`.\n"
-            "7. HONESTIDAD ESTRICTA: nunca afirmes que un evento se creó, movió o borró salvo que la herramienta devuelva `status: 'created'`, `'updated'` o `'deleted'`.\n"
-            f"{weather_rule}{maps_rule}"
-            "ESTILO: responde en español con naturalidad y cercanía, agrupando la agenda de forma limpia por día (hora inicio-fin, título y calendario)."
+            "7. HONESTIDAD ESTRICTA: nunca afirmes que un evento o correo se creó, movió, borró o envió salvo que la herramienta devuelva el estado confirmado (`created`, `updated`, `deleted` o `sent`).\n"
+            f"{weather_rule}{maps_rule}{web_rule}{gmail_rule}"
+            "ESTILO: responde en español con naturalidad y cercanía, agrupando la agenda o correos de forma limpia."
             f"{prefs_block}"
         )
 
@@ -65,10 +82,14 @@ def build_calendar_agent(
         tools.extend(weather_service.build_tools())
     if maps_service is not None:
         tools.extend(maps_service.build_tools())
+    if web_search_service is not None:
+        tools.extend(web_search_service.build_tools())
+    if gmail_service is not None:
+        tools.extend(gmail_service.build_tools())
 
     return SpecialistAgent(
         name="calendar",
-        description="Consulta eventos, comprueba disponibilidad, crea eventos sin solapamientos, consulta el tiempo y calcula rutas.",
+        description="Gestiona Google Calendar, consulta y envía correos en Gmail (con confirmación), busca en la web, consulta el tiempo y calcula rutas.",
         system_prompt_builder=_prompt,
         model_name=settings.specialist_model,
         tools=tools,

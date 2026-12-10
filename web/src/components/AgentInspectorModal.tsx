@@ -102,6 +102,22 @@ const PERSONALITY_PROMPTS: Record<
       "Recuerda que prefiero respuestas directas",
     ],
   },
+  music: {
+    bio: "Busco canciones, reviso qué suena ahora mismo, consulto tus top tracks y monto playlists a medida en Spotify.",
+    prompts: [
+      "¿Qué está sonando en Spotify?",
+      "Créame una playlist para entrenar Hyrox",
+      "¿Cuáles son mis canciones más escuchadas?",
+    ],
+  },
+  trainer: {
+    bio: "Llevo tus rutinas y marcas de gimnasio en Obsidian junto a tus entrenamientos de Strava y la previsión exterior.",
+    prompts: [
+      "Resume mis entrenos de esta semana",
+      "Guárdame mi rutina de fuerza en Gimnasio",
+      "¿Hace buen tiempo hoy para salir a correr?",
+    ],
+  },
 };
 
 const THINKING_PILLS = [

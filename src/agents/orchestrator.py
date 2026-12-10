@@ -153,8 +153,8 @@ class OrchestratorService:
             else ""
         )
         trainer_desc = (
-            "8. `delegate_to_trainer` (Matías - Entrenador, Strava + Meteo): Para consultar entrenamientos recientes, analizar volumen semanal/mensual "
-            "por deporte, consultar previsión meteorológica para entrenos exteriores (running/Hyrox/bici) y registrar entrenos manuales en Strava (con confirmación).\n"
+            "8. `delegate_to_trainer` (Matías - Entrenador y Gimnasio, Strava + Obsidian Gimnasio/ + Meteo): Para consultar entrenamientos en Strava, "
+            "gestionar rutinas de gimnasio, pesos o marcas PR en Obsidian (`Gimnasio/`), consultar meteorología exterior y registrar entrenos con confirmación.\n"
             if self.trainer_agent
             else ""
         )
@@ -177,13 +177,11 @@ class OrchestratorService:
             "   - Gestiona **recordatorios unificados** (`create_reminder`, `list_reminders`, `complete_reminder`) que además "
             "sincronizan con el calendario personal y lanzan avisos por Telegram y el Buzón Web.\n"
             "   - Puede buscar en la web y leer URLs (`read_web_page`) para sintetizar lecturas o recetas directamente en el vault.\n"
-            "2. `delegate_to_calendar` (**Claudia · Secretaria**, Google Calendar + Tiempo + Mapas/Rutas):\n"
+            "2. `delegate_to_calendar` (**Claudia · Secretaria**, Google Calendar + Gmail + Búsqueda Web + Tiempo + Mapas/Rutas):\n"
             "   - Consulta y gestiona todos los calendarios (`Nuestra Calendario` por defecto y `Principal`), incluyendo eventos multi-día.\n"
-            "   - Detecta solapamientos distinguiendo franjas horarias vs todo el día (`check_availability`), encuentra huecos libres "
-            "(`find_free_slots`), agenda (`create_event`), reprograma rápido por título (`quick_reschedule`), mueve de calendario (`update_event`) "
-            "y elimina (`delete_event`) pidiendo confirmación explícita.\n"
-            "   - Consulta **meteorología** (Open-Meteo, `get_weather_forecast`, `check_outdoor_conditions`) para eventos y calcula "
-            "**rutas/tiempos de viaje y lugares** (`geocode_place`, `search_places`, `calculate_route` en coche, a pie o bici vía OSM/OSRM).\n"
+            "   - Lee y busca correos en **Gmail** (`search_emails`, `read_email`) y redacta/envía respuestas (`send_email` pidiendo confirmación previa).\n"
+            "   - Busca información y páginas web actualizadas (`web_search`, `read_web_page`), consulta **meteorología** (Open-Meteo) "
+            "y calcula **rutas/tiempos de viaje y lugares** (`geocode_place`, `search_places`, `calculate_route` en coche, a pie o bici vía OSM/OSRM).\n"
             "3. `delegate_to_finance` (**Jaime · Economista**, Google Sheets solo lectura):\n"
             "   - Analiza gastos, ingresos y ahorro (`summarize_expenses`, `read_expense_rows`) separando Consumo vs Inversión y Fijos vs Variables.\n"
             "   - Compara meses o vs media histórica (`compare_periods`), detecta anomalías/suscripciones (`detect_anomalies_and_recurring`) "

@@ -279,6 +279,9 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                           <option value="finance">finance</option>
                           <option value="engineer">engineer</option>
                           <option value="graphics">graphics</option>
+                          <option value="memory">memory</option>
+                          <option value="music">music</option>
+                          <option value="trainer">trainer</option>
                         </>
                       )}
                     </select>

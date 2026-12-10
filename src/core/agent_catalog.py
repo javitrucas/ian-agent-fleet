@@ -50,9 +50,9 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         pitch="+2Hz",
         skills=(
             "Google Calendar multi-calendario y solapamientos",
-            "Previsión meteorológica de eventos (Open-Meteo)",
-            "Geocoding y rutas OSRM (coche, a pie, bici)",
-            "Confirmación explícita en cambios de agenda",
+            "Correo Gmail (buscar, leer y enviar confirmado)",
+            "Búsqueda web y lectura de enlaces públicos",
+            "Meteorología (Open-Meteo) y rutas (OSM / OSRM)",
         ),
     ),
     "librarian": AgentProfile(
@@ -154,10 +154,10 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         rate="+4%",
         pitch="-2Hz",
         skills=(
+            "Rutinas de gimnasio, pesos y marcas PR en Obsidian",
             "Consulta y análisis de entrenamientos en Strava",
-            "Previsión meteorológica y aptitud exterior (Open-Meteo)",
             "Resúmenes de volumen semanal/mensual por deporte",
-            "Registro de entrenos manuales con confirmación explícita",
+            "Apto exterior e hidratación según clima (Open-Meteo)",
         ),
     ),
 }

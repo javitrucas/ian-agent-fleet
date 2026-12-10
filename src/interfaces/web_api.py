@@ -937,6 +937,65 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             raise HTTPException(status_code=404, detail="Recordatorio no encontrado.")
         return res
 
+    @app.get("/api/integrations/oauth")
+    async def get_integrations_oauth_status() -> dict[str, Any]:
+        sp = container.spotify_service
+        st = container.strava_service
+        gm = container.gmail_service
+        return {
+            "spotify": {
+                "mode": "mock" if (sp is None or sp.use_mock) else "real",
+                "configured": bool(sp and sp.client_id and sp.client_secret),
+                "connected": bool(sp and (sp.use_mock or sp.token_path.exists())),
+                "auth_url": sp.get_authorization_url("ian_spotify") if (sp and sp.client_id) else "",
+                "redirect_uri": sp.redirect_uri if sp else "",
+            },
+            "strava": {
+                "mode": "mock" if (st is None or st.use_mock) else "real",
+                "configured": bool(st and st.client_id and st.client_secret),
+                "connected": bool(st and (st.use_mock or st.token_path.exists())),
+                "auth_url": st.get_authorization_url("ian_strava") if (st and st.client_id) else "",
+                "redirect_uri": st.redirect_uri if st else "",
+            },
+            "gmail": gm.get_oauth_status() if gm is not None else {"mode": "mock", "connected": False},
+        }
+
+    @app.get("/callback/spotify")
+    async def spotify_oauth_callback(code: str = Query(""), error: str = Query("")) -> HTMLResponse:
+        if error or not code.strip():
+            return HTMLResponse(
+                f"<html><body style='background:#06080D;color:#FCA5A5;font-family:sans-serif;padding:32px'>"
+                f"<h3>Spotify OAuth cancelado o inválido</h3><p>{error or 'Falta ?code='}</p></body></html>",
+                status_code=400,
+            )
+        sp = container.spotify_service
+        if sp is None or not sp.client_id or not sp.client_secret:
+            raise HTTPException(status_code=400, detail="Falta SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET.")
+        await asyncio.to_thread(sp.exchange_code, code)
+        return HTMLResponse(
+            "<html><body style='background:#06080D;color:#A7F3D0;font-family:sans-serif;padding:32px'>"
+            "<h2>Spotify conectado correctamente</h2>"
+            "<p>Token OAuth2 guardado para Sofía. Ya puedes cerrar esta pestaña.</p></body></html>"
+        )
+
+    @app.get("/callback/strava")
+    async def strava_oauth_callback(code: str = Query(""), error: str = Query("")) -> HTMLResponse:
+        if error or not code.strip():
+            return HTMLResponse(
+                f"<html><body style='background:#06080D;color:#FCA5A5;font-family:sans-serif;padding:32px'>"
+                f"<h3>Strava OAuth cancelado o inválido</h3><p>{error or 'Falta ?code='}</p></body></html>",
+                status_code=400,
+            )
+        st = container.strava_service
+        if st is None or not st.client_id or not st.client_secret:
+            raise HTTPException(status_code=400, detail="Falta STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET.")
+        await asyncio.to_thread(st.exchange_code, code)
+        return HTMLResponse(
+            "<html><body style='background:#06080D;color:#FED7AA;font-family:sans-serif;padding:32px'>"
+            "<h2>Strava conectado correctamente</h2>"
+            "<p>Token OAuth2 guardado para Matías. Ya puedes cerrar esta pestaña.</p></body></html>"
+        )
+
     # Serve built Vite SPA if present
     assets_dir = dist_dir / "assets"
     if assets_dir.exists():

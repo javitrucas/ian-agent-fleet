@@ -8,6 +8,8 @@ export type AgentId =
   | "engineer"
   | "graphics"
   | "memory"
+  | "music"
+  | "trainer"
   | "stt";
 
 export type DrawerKind = "calendar" | "notes" | "finances" | "backend" | "settings" | "notifications" | null;
