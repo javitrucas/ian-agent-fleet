@@ -41,11 +41,12 @@ def build_graphics_agent(
             "       * `line` o `area` (evolución temporal diaria/mensual).\n"
             "       * `donut` (composición porcentual simple con <= 6 categorías).\n"
             "       * `kpi_grid` (tarjetas ejecutivas de KPIs clave con 2 a 6 métricas principales).\n"
-            "     · Pasa `labels` (ordenadas de mayor a menor en rankings), `series` (`[{name, values}]` con números reales) y `unit` (ej. `€`, `%`).\n"
+            "     · Pasa `labels` cortas y limpias (<= 20 caracteres, ordenadas de mayor a menor en rankings y agrupando cola larga en `Otros` si superan 7 categorías), `series` (`[{name, values}]` con números reales redondeados a 2 decimales) y `unit` (ej. `€`, `%`, `h`).\n"
             "     · Para tablas visuales (`kind='table'`), pasa `columns` y `rows`.\n"
             "   - MODO LIBRE (solo diagramas de flujo personalizados): pasa `interactive_html` y/o `static_svg` autocontenidos.\n"
-            "2. Nunca inventes cifras: utiliza únicamente los datos que te pase el Orquestador o el contexto.\n"
-            "3. Además de crear el artefacto visual, devuelve un resumen humano, claro y breve con el hallazgo principal (y tabla Markdown si complementa bien)."
+            "2. CRITERIO EDITORIAL (Anti-cutrez): 1 mensaje claro por gráfica, cero texto redundante en etiquetas, evita saturar ejes con demasiadas etiquetas largas.\n"
+            "3. Nunca inventes cifras: utiliza únicamente los datos reales del Orquestador o contexto.\n"
+            "4. Además de crear el artefacto visual, devuelve un resumen humano breve (máx. 3 puntos clave) con el hallazgo cuantitativo principal."
             f"{prefs_block}"
         )
 

@@ -607,9 +607,9 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                             key={iso}
                             className={`rounded py-0.5 font-mono-tabular ${
                               count >= 3
-                                ? "bg-sky-400 text-slate-950 font-bold"
+                                ? "bg-sky-500 text-white font-bold"
                                 : count > 0
-                                  ? "bg-sky-500/35 text-sky-100"
+                                  ? "bg-sky-500/25 text-sky-200 font-medium"
                                   : "text-slate-400"
                             }`}
                           >
@@ -627,68 +627,104 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
 
         {/* Right Detail Panel: Selected Day & Selected Event */}
         <div className="glass-pill rounded-2xl p-4 flex flex-col gap-4 h-fit">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs uppercase tracking-wider text-slate-400">Día seleccionado</h3>
-              <button
-                type="button"
-                onClick={() => setShowCreateForm(true)}
-                className="pressable text-[11px] text-sky-300 hover:text-sky-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 rounded px-1"
-              >
-                + Añadir evento
-              </button>
+          <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
+            <div>
+              <h3 className="text-[10.5px] uppercase tracking-wider text-slate-400">Agenda del día</h3>
+              <p className="font-display text-base font-semibold text-white mt-0.5 capitalize">
+                {SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`))}
+              </p>
             </div>
-            <p className="text-sm font-semibold text-white mt-1 capitalize">
-              {SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`))}
-            </p>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(true)}
+              className="pressable text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-200 hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            >
+              + Añadir
+            </button>
           </div>
 
-          <div className="space-y-2 max-h-60 overflow-y-auto">
+          <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
             {selectedDayEvents.length === 0 ? (
-              <p className="text-xs text-slate-400">No hay eventos en esta fecha.</p>
+              <div className="rounded-xl border border-dashed border-white/10 px-3 py-5 text-center">
+                <p className="text-xs text-slate-400">Día despejado · sin eventos programados.</p>
+              </div>
             ) : (
-              selectedDayEvents.map((occ) => (
-                <button
-                  key={`${occ.event.id}-${occ.dayIso}`}
-                  type="button"
-                  onClick={() => setSelectedEvent(occ.event)}
-                  className={`pressable w-full text-left rounded-xl p-2.5 border text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                    selectedEvent?.id === occ.event.id
-                      ? "border-sky-400/50 bg-sky-500/15"
-                      : "border-white/10 bg-white/[0.02] hover:border-white/25"
-                  }`}
-                >
-                  <div className="font-mono-tabular text-[11px] text-sky-300">
-                    {formatOccurrenceTime(occ)}
-                  </div>
-                  <div className="font-medium text-white mt-0.5">{occ.event.title}</div>
-                  {occ.event.calendar_name && <div className="text-[10px] text-slate-400 mt-0.5">{occ.event.calendar_name}</div>}
-                </button>
-              ))
+              selectedDayEvents.map((occ) => {
+                const startMs = Date.parse(occ.event.start);
+                const endMs = Date.parse(occ.event.end);
+                const mins = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.round((endMs - startMs) / 60000) : 0;
+                const durLabel =
+                  mins > 0 && mins < 1440
+                    ? mins >= 60
+                      ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}`
+                      : `${mins}m`
+                    : null;
+                return (
+                  <button
+                    key={`${occ.event.id}-${occ.dayIso}`}
+                    type="button"
+                    onClick={() => setSelectedEvent(occ.event)}
+                    className={`pressable w-full text-left rounded-xl p-2.5 border text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                      selectedEvent?.id === occ.event.id
+                        ? "border-sky-400/55 bg-sky-500/15"
+                        : "border-white/10 bg-white/[0.02] hover:border-white/25"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-tabular text-[11px] text-sky-300 flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: calendarColor(occ.event.calendar_name) }}
+                        />
+                        {formatOccurrenceTime(occ)}
+                      </span>
+                      {durLabel && (
+                        <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-white/[0.05] text-slate-400">
+                          {durLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-medium text-white mt-1 leading-snug">{occ.event.title}</div>
+                    {occ.event.calendar_name && <div className="text-[10px] text-slate-400 mt-0.5">{occ.event.calendar_name}</div>}
+                  </button>
+                );
+              })
             )}
           </div>
 
           {selectedEvent && (
-            <div className="border-t border-white/10 pt-3 space-y-2">
+            <div className="border-t border-white/10 pt-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
-                <h4 className="text-sm font-semibold text-white">{selectedEvent.title}</h4>
+                <div className="min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400">Detalle del evento</span>
+                  <h4 className="text-sm font-semibold text-white mt-0.5 leading-snug">{selectedEvent.title}</h4>
+                </div>
                 <button
                   type="button"
                   onClick={() => onAskClaudiaDelete(selectedEvent)}
-                  className="pressable inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                  className="pressable shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                   title="Solicitar eliminación con confirmación"
                 >
                   <Trash2 className="w-3 h-3" aria-hidden="true" /> Borrar
                 </button>
               </div>
-              <p className="text-xs font-mono-tabular text-sky-300">
-                {formatFullEventSpan(selectedEvent)} · {selectedEvent.calendar_name}
-              </p>
-              {selectedEvent.location && (
-                <p className="text-xs text-slate-400">Ubicación: {selectedEvent.location}</p>
-              )}
+              <div className="rounded-xl bg-white/[0.025] border border-white/8 px-3 py-2 space-y-1.5 text-xs">
+                <p className="font-mono-tabular text-sky-300 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{formatFullEventSpan(selectedEvent)} · {selectedEvent.calendar_name}</span>
+                </p>
+                {selectedEvent.location && (
+                  <p className="text-slate-300 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                    <span>{selectedEvent.location}</span>
+                  </p>
+                )}
+              </div>
               {selectedEvent.description && (
-                <p className="text-xs text-slate-300 whitespace-pre-wrap">{selectedEvent.description}</p>
+                <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed bg-white/[0.02] rounded-xl p-2.5 border border-white/8">
+                  {selectedEvent.description}
+                </p>
               )}
             </div>
           )}

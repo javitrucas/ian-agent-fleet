@@ -133,6 +133,15 @@ def _fmt_num(val: float, unit: str = "") -> str:
     return f"{formatted} {unit}".strip() if unit else formatted
 
 
+def _fmt_axis_tick(val: float) -> str:
+    av = abs(val)
+    if av >= 1_000_000:
+        return f"{val / 1_000_000:.1f}M"
+    if av >= 1_000:
+        return f"{val / 1_000:.1f}k" if abs(val % 1000) >= 50 else f"{int(round(val / 1000))}k"
+    return _fmt_num(val, "")
+
+
 def _normalize_series(
     labels: list[str],
     series: list[dict[str, Any]],
@@ -329,14 +338,16 @@ def _build_static_svg(
     for g in range(5):
         gy = pad_t + plot_h * (1 - g / 4)
         gval = max_val * (g / 4)
-        parts.append(f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{w - pad_r}" y2="{gy:.1f}" stroke="#272330" stroke-width="1"/>')
+        dash = ' stroke-dasharray="3 4"' if g > 0 else ""
+        parts.append(f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{w - pad_r}" y2="{gy:.1f}" stroke="#272330" stroke-width="1"{dash}/>')
         parts.append(
-            f'<text x="{pad_l - 8}" y="{gy + 4:.1f}" text-anchor="end" fill="#8C8378" font-size="10" font-family="monospace">{esc(_fmt_num(gval, ""))}</text>'
+            f'<text x="{pad_l - 8}" y="{gy + 4:.1f}" text-anchor="end" fill="#8C8378" font-size="10" font-family="monospace">{esc(_fmt_axis_tick(gval))}</text>'
         )
 
     n_cats = len(labels)
     if chart_type in {"line", "area"}:
         step_x = plot_w / max(1, n_cats - 1) if n_cats > 1 else plot_w
+        base_y = pad_t + plot_h
         for si, s in enumerate(series):
             pts = []
             for ci, v in enumerate(s["values"]):
@@ -344,9 +355,12 @@ def _build_static_svg(
                 py = pad_t + plot_h * (1 - max(0.0, v) / max_val)
                 pts.append((px, py, v))
             poly = " ".join(f"{px:.1f},{py:.1f}" for px, py, _ in pts)
+            if pts and (chart_type == "area" or len(series) == 1):
+                area_poly = f"{pts[0][0]:.1f},{base_y:.1f} {poly} {pts[-1][0]:.1f},{base_y:.1f}"
+                parts.append(f'<polygon fill="{s["color"]}" fill-opacity="0.16" points="{area_poly}"/>')
             parts.append(f'<polyline fill="none" stroke="{s["color"]}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" points="{poly}"/>')
             for px, py, v in pts:
-                parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4" fill="#100F14" stroke="{s["color"]}" stroke-width="2"/>')
+                parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4.2" fill="#100F14" stroke="{s["color"]}" stroke-width="2.2"/>')
         for ci, lbl in enumerate(labels):
             px = pad_l + (ci * step_x if n_cats > 1 else plot_w / 2)
             parts.append(f'<text x="{px:.1f}" y="{h - 28}" text-anchor="middle" fill="#A0978B" font-size="10.5" font-family="sans-serif">{esc(lbl[:12])}</text>')
@@ -498,6 +512,10 @@ def build_teatro_visual(
   .hero-val-sm {{ font-size: 13px; font-weight: 600; color: var(--ink); }}
   .hero-meta {{ font-size: 11px; font-family: ui-monospace, SFMono-Regular, monospace; color: var(--amber); font-variant-numeric: tabular-nums; }}
   .tabs {{ display: inline-flex; gap: 2px; background: var(--track); border: 1px solid var(--border); padding: 3px; border-radius: 999px; }}
+  .head-tools {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }}
+  .copy-btn {{ border: 1px solid var(--border); background: var(--track); color: var(--muted); font-size: 10.5px; font-weight: 500; padding: 5px 10px; border-radius: 999px; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }}
+  .copy-btn:hover {{ color: var(--ink); border-color: var(--tip-border); }}
+  .copy-btn.done {{ color: var(--tab-active-ink); background: var(--tab-active-bg); border-color: var(--tip-border); }}
   .tab {{ border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 500; padding: 5px 11px; border-radius: 999px; cursor: pointer; transition: background .16s, color .16s; }}
   .tab:hover {{ color: var(--ink); }}
   .tab.active {{ background: var(--tab-active-bg); color: var(--tab-active-ink); }}
@@ -505,9 +523,11 @@ def build_teatro_visual(
   .pill {{ display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--track); color: var(--ink); cursor: pointer; transition: opacity .15s; }}
   .pill.off {{ opacity: 0.38; }}
   .dot {{ width: 8px; height: 8px; border-radius: 999px; }}
-  .stage {{ position: relative; min-height: 240px; }}
+  .stage {{ position: relative; min-height: 240px; animation: teatroReveal .24s ease-out; }}
+  @keyframes teatroReveal {{ from {{ opacity: 0; transform: translateY(4px); }} to {{ opacity: 1; transform: translateY(0); }} }}
   svg {{ width: 100%; height: auto; display: block; overflow: visible; }}
-  .datum {{ transition: opacity .16s ease, transform .18s ease; cursor: pointer; }}
+  .datum {{ transition: opacity .16s ease, transform .18s ease; cursor: pointer; outline: none; }}
+  .datum:focus-visible {{ filter: drop-shadow(0 0 6px var(--amber)); }}
   .dim .datum:not(.hot) {{ opacity: 0.32; }}
   .tooltip {{
     position: fixed; pointer-events: none; z-index: 50; opacity: 0;
@@ -537,7 +557,10 @@ def build_teatro_visual(
       <h2>{safe_title}</h2>
       {f'<p class="sub">{safe_summary}</p>' if safe_summary else ''}
     </div>
-    <div id="tabs" class="tabs" role="tablist"></div>
+    <div class="head-tools">
+      <div id="tabs" class="tabs" role="tablist"></div>
+      <button id="copyCsvBtn" class="copy-btn" type="button" title="Copiar datos en CSV">CSV</button>
+    </div>
   </div>
   <div id="hero"></div>
   <div id="legend" class="legend"></div>
@@ -551,7 +574,28 @@ const heroEl = document.getElementById("hero");
 const tabsEl = document.getElementById("tabs");
 const legendEl = document.getElementById("legend");
 const tip = document.getElementById("tip");
+const copyCsvBtn = document.getElementById("copyCsvBtn");
 const hiddenSeries = new Set();
+
+function buildCsv() {{
+  if (DATA.columns.length && DATA.rows.length) {{
+    return [DATA.columns.join(","), ...DATA.rows.map(r => r.map(c => `"${{String(c).replace(/"/g, '""')}}"`).join(","))].join("\\n");
+  }}
+  const hdr = ["Etiqueta", ...DATA.series.map(s => s.name)].join(",");
+  const rows = DATA.labels.map((lb, i) => [ `"${{String(lb).replace(/"/g, '""')}}"`, ...DATA.series.map(s => s.values[i] ?? 0) ].join(","));
+  return [hdr, ...rows].join("\\n");
+}}
+if (copyCsvBtn) {{
+  copyCsvBtn.onclick = () => {{
+    try {{
+      navigator.clipboard?.writeText(buildCsv());
+      copyCsvBtn.textContent = "Copiado";
+      copyCsvBtn.classList.add("done");
+      setTimeout(() => {{ copyCsvBtn.textContent = "CSV"; copyCsvBtn.classList.remove("done"); }}, 1400);
+    }} catch (e) {{}}
+  }};
+}}
+
 const preferRanked = DATA.series.length === 1 && DATA.labels.length >= 3 && (DATA.chartType === "bar" || DATA.chartType === "horizontal_bar" || !DATA.chartType);
 let mode = DATA.columns.length && !DATA.series.length
   ? "table"
@@ -565,6 +609,13 @@ function fmt(v) {{
   const n = Number(v || 0);
   const str = Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n).toLocaleString("es-ES") : n.toLocaleString("es-ES", {{ minimumFractionDigits: 2, maximumFractionDigits: 2 }});
   return DATA.unit ? `${{str}} ${{DATA.unit}}` : str;
+}}
+function fmtAxis(v) {{
+  const n = Number(v || 0);
+  const an = Math.abs(n);
+  if (an >= 1000000) return `${{(n / 1000000).toFixed(1)}}M`;
+  if (an >= 1000) return Math.abs(n % 1000) >= 50 ? `${{(n / 1000).toFixed(1)}}k` : `${{Math.round(n / 1000)}}k`;
+  return Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n).toLocaleString("es-ES") : n.toFixed(1);
 }}
 function showTip(e, html) {{
   tip.innerHTML = html;
@@ -677,7 +728,10 @@ function render() {{
   const trackCol = cssVar("--track", "rgba(255,255,255,0.05)");
   const canvasCol = cssVar("--canvas", "#14121A");
 
-  const W = 640, H = mode === "hbar" ? Math.max(220, DATA.labels.length * 46 + 18) : 280;
+  const W = 640;
+  const H = mode === "hbar"
+    ? Math.max(220, DATA.labels.length * 46 + 18)
+    : (mode === "donut" ? Math.max(280, DATA.labels.length * 32 + 56) : 284);
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${{W}} ${{H}}`);
@@ -697,7 +751,12 @@ function render() {{
   if (mode === "donut" && active.length) {{
     const s = active[0];
     const total = s.values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
-    const cx = 170, cy = 140, r = 92, ir = 64;
+    const cx = 165, cy = Math.min(150, H / 2), r = 92, ir = 64;
+    const ringTrack = document.createElementNS(ns, "circle");
+    ringTrack.setAttribute("cx", cx); ringTrack.setAttribute("cy", cy);
+    ringTrack.setAttribute("r", (r + ir) / 2); ringTrack.setAttribute("fill", "none");
+    ringTrack.setAttribute("stroke", trackCol); ringTrack.setAttribute("stroke-width", r - ir);
+    svg.appendChild(ringTrack);
     const centerName = document.createElementNS(ns, "text");
     centerName.setAttribute("x", cx); centerName.setAttribute("y", cy - 8);
     centerName.setAttribute("text-anchor", "middle"); centerName.setAttribute("fill", mutedCol);
@@ -710,6 +769,7 @@ function render() {{
 
     let ang = -Math.PI / 2;
     const gap = 0.028;
+    const legTop = Math.max(28, cy - (DATA.labels.length * 30) / 2);
     s.values.forEach((v, i) => {{
       const frac = Math.max(0, v) / total;
       const sweep = Math.max(0, frac * Math.PI * 2 - gap);
@@ -717,6 +777,7 @@ function render() {{
       if (sweep > 0.008) {{
         const g = document.createElementNS(ns, "g");
         g.setAttribute("class", "datum");
+        g.setAttribute("tabindex", "0");
         const p = document.createElementNS(ns, "path");
         const a0 = ang + gap / 2, a1 = a0 + sweep;
         const x1 = cx + r * Math.cos(a0), y1 = cy + r * Math.sin(a0);
@@ -728,7 +789,7 @@ function render() {{
         p.setAttribute("fill", `url(#grad-${{i % DATA.palette.length}})`);
         g.appendChild(p);
         g.addEventListener("mousemove", (e) => {{
-          centerName.textContent = DATA.labels[i];
+          centerName.textContent = DATA.labels[i].slice(0, 18);
           centerVal.textContent = `${{(frac * 100).toFixed(1)}}%`;
           showTip(e, `<strong>${{DATA.labels[i]}}</strong><br/>${{fmt(v)}} · ${{(frac * 100).toFixed(1)}}%`);
         }});
@@ -739,9 +800,9 @@ function render() {{
         attachDim(g);
         svg.appendChild(g);
       }}
-      const ly = 42 + i * 32;
-      if (ly < H - 12) {{
-        svg.insertAdjacentHTML("beforeend", `<circle cx="318" cy="${{ly + 5}}" r="4.5" fill="${{col}}"/><text x="332" y="${{ly + 9}}" fill="${{inkCol}}" font-size="12" font-weight="500">${{DATA.labels[i]}}</text><text x="628" y="${{ly + 9}}" text-anchor="end" fill="${{mutedCol}}" font-size="11.5" font-family="ui-monospace, monospace">${{fmt(v)}} · ${{(frac*100).toFixed(1)}}%</text>`);
+      const ly = legTop + i * 30;
+      if (ly < H - 8) {{
+        svg.insertAdjacentHTML("beforeend", `<circle cx="314" cy="${{ly + 5}}" r="4.5" fill="${{col}}"/><text x="328" y="${{ly + 9}}" fill="${{inkCol}}" font-size="12" font-weight="500">${{DATA.labels[i].slice(0, 22)}}</text><text x="630" y="${{ly + 9}}" text-anchor="end" fill="${{mutedCol}}" font-size="11" font-family="ui-monospace, monospace">${{fmt(v)}} · ${{(frac*100).toFixed(1)}}%</text>`);
       }}
       ang += frac * Math.PI * 2;
     }});
@@ -754,14 +815,15 @@ function render() {{
     ? Math.max(...DATA.labels.map((_, ci) => active.reduce((acc, s) => acc + Math.max(0, s.values[ci] || 0), 0)), 1) * 1.12
     : Math.max(...active.flatMap(s => s.values), 1) * 1.12;
   if (mode === "hbar") {{
-    const pL = 136, pR = 114, pT = 10, rowH = 44;
+    const pL = 148, pR = 116, pT = 10, rowH = 44;
     const pW = W - pL - pR;
     const total0 = active.length === 1 ? (active[0].values.reduce((a, b) => a + Math.max(0, b), 0) || 1) : 1;
     DATA.labels.forEach((lb, ci) => {{
       const yBase = pT + ci * rowH;
       const gRow = document.createElementNS(ns, "g");
       gRow.setAttribute("class", "datum");
-      gRow.insertAdjacentHTML("beforeend", `<text x="${{pL - 12}}" y="${{yBase + 22}}" text-anchor="end" fill="${{inkCol}}" font-size="12" font-weight="500">${{lb.slice(0, 18)}}</text>`);
+      gRow.setAttribute("tabindex", "0");
+      gRow.insertAdjacentHTML("beforeend", `<text x="${{pL - 12}}" y="${{yBase + 22}}" text-anchor="end" fill="${{inkCol}}" font-size="12" font-weight="500"><tspan fill="${{mutedCol}}" font-size="10" font-family="ui-monospace, monospace">#${{ci + 1}} </tspan>${{lb.slice(0, 17)}}</text>`);
       const bh = Math.max(8, Math.min(18, 22 / active.length));
       active.forEach((s, si) => {{
         const v = Math.max(0, s.values[ci]);
@@ -776,7 +838,7 @@ function render() {{
         gRow.appendChild(r);
         if (active.length === 1) {{
           const pct = ((v / total0) * 100).toFixed(1);
-          gRow.insertAdjacentHTML("beforeend", `<text x="${{W - 4}}" y="${{yBase + 22}}" text-anchor="end" fill="${{inkCol}}" font-size="11.5" font-family="ui-monospace, monospace">${{fmt(v)}} <tspan fill="${{mutedCol}}">(${{pct}}%)</tspan></text>`);
+          gRow.insertAdjacentHTML("beforeend", `<text x="${{W - 4}}" y="${{yBase + 22}}" text-anchor="end" fill="${{inkCol}}" font-size="11" font-family="ui-monospace, monospace">${{fmt(v)}} <tspan fill="${{mutedCol}}">(${{pct}}%)</tspan></text>`);
         }}
       }});
       gRow.addEventListener("mousemove", (e) => {{
@@ -789,16 +851,29 @@ function render() {{
     return;
   }}
 
-  const pL = 62, pR = 22, pT = 16, pB = 38;
+  const pL = 62, pR = 22, pT = 18, pB = 38;
   const pW = W - pL - pR, pH = H - pT - pB;
   for (let g = 0; g <= 4; g++) {{
     const gy = pT + pH * (1 - g / 4);
     const gv = maxV * (g / 4);
-    svg.insertAdjacentHTML("beforeend", `<line x1="${{pL}}" y1="${{gy}}" x2="${{W - pR}}" y2="${{gy}}" stroke="${{gridCol}}" stroke-dasharray="${{g === 0 ? "none" : "3 4"}}"/><text x="${{pL - 10}}" y="${{gy + 4}}" text-anchor="end" fill="${{mutedCol}}" font-size="10" font-family="ui-monospace, monospace">${{fmt(gv)}}</text>`);
+    svg.insertAdjacentHTML("beforeend", `<line x1="${{pL}}" y1="${{gy}}" x2="${{W - pR}}" y2="${{gy}}" stroke="${{gridCol}}" stroke-dasharray="${{g === 0 ? "none" : "3 4"}}"/><text x="${{pL - 10}}" y="${{gy + 4}}" text-anchor="end" fill="${{mutedCol}}" font-size="10" font-family="ui-monospace, monospace">${{fmtAxis(gv)}}</text>`);
+  }}
+
+  if (active.length === 1 && active[0].values.length >= 3 && mode !== "stacked") {{
+    const avg = active[0].values.reduce((a, b) => a + Math.max(0, b), 0) / active[0].values.length;
+    const avgY = pT + pH * (1 - avg / maxV);
+    const amberCol = cssVar("--amber", "#E89B48");
+    svg.insertAdjacentHTML("beforeend", `<line x1="${{pL}}" y1="${{avgY}}" x2="${{W - pR}}" y2="${{avgY}}" stroke="${{amberCol}}" stroke-opacity="0.45" stroke-dasharray="5 5"/><text x="${{W - pR}}" y="${{avgY - 5}}" text-anchor="end" fill="${{amberCol}}" font-size="9.5" font-family="ui-monospace, monospace">Media ${{fmtAxis(avg)}}</text>`);
   }}
 
   if (mode === "line") {{
     const sx = DATA.labels.length > 1 ? pW / (DATA.labels.length - 1) : pW;
+    const crosshair = document.createElementNS(ns, "line");
+    crosshair.setAttribute("y1", pT); crosshair.setAttribute("y2", pT + pH);
+    crosshair.setAttribute("stroke", cssVar("--amber", "#E89B48"));
+    crosshair.setAttribute("stroke-opacity", "0"); crosshair.setAttribute("stroke-dasharray", "3 3");
+    svg.appendChild(crosshair);
+
     active.forEach((s, si) => {{
       const pts = s.values.map((v, ci) => [pL + (DATA.labels.length > 1 ? ci * sx : pW / 2), pT + pH * (1 - Math.max(0, v) / maxV), v]);
       let d = `M ${{pts[0][0]}} ${{pts[0][1]}}`;
@@ -810,14 +885,19 @@ function render() {{
       const areaD = `${{d}} L ${{pts[pts.length - 1][0]}} ${{pT + pH}} L ${{pts[0][0]}} ${{pT + pH}} Z`;
       const ag = document.createElementNS(ns, "linearGradient");
       ag.setAttribute("id", `area-${{si}}`); ag.setAttribute("x1", "0"); ag.setAttribute("y1", "0"); ag.setAttribute("x2", "0"); ag.setAttribute("y2", "1");
-      ag.innerHTML = `<stop offset="0%" stop-color="${{s.color}}" stop-opacity="0.28"/><stop offset="100%" stop-color="${{s.color}}" stop-opacity="0.0"/>`;
+      ag.innerHTML = `<stop offset="0%" stop-color="${{s.color}}" stop-opacity="0.30"/><stop offset="100%" stop-color="${{s.color}}" stop-opacity="0.0"/>`;
       defs.appendChild(ag);
       svg.insertAdjacentHTML("beforeend", `<path d="${{areaD}}" fill="url(#area-${{si}})"/><path d="${{d}}" fill="none" stroke="${{s.color}}" stroke-width="2.5" stroke-linecap="round"/>`);
       pts.forEach(([x, y, v], ci) => {{
         const c = document.createElementNS(ns, "circle");
         c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", 4.5); c.setAttribute("fill", canvasCol); c.setAttribute("stroke", s.color); c.setAttribute("stroke-width", 2.4);
         c.setAttribute("class", "datum");
-        c.addEventListener("mousemove", (e) => showTip(e, `<strong>${{DATA.labels[ci]}}</strong> · ${{s.name}}<br/>${{fmt(v)}}`));
+        c.setAttribute("tabindex", "0");
+        c.addEventListener("mousemove", (e) => {{
+          crosshair.setAttribute("x1", x); crosshair.setAttribute("x2", x); crosshair.setAttribute("stroke-opacity", "0.45");
+          showTip(e, `<strong>${{DATA.labels[ci]}}</strong> · ${{s.name}}<br/>${{fmt(v)}}`);
+        }});
+        c.addEventListener("mouseleave", () => crosshair.setAttribute("stroke-opacity", "0"));
         attachDim(c);
         svg.appendChild(c);
       }});
