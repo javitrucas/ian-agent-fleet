@@ -248,6 +248,7 @@ class OrchestratorService:
                                 "html": art.html,
                                 "svg": art.svg,
                                 "png_b64": art.png_b64,
+                                "spec": getattr(art, "spec", None),
                             },
                         }
                     )
@@ -1049,6 +1050,7 @@ class OrchestratorService:
                                 "html": art.html,
                                 "svg": art.svg,
                                 "png_b64": art.png_b64,
+                                "spec": getattr(art, "spec", None),
                             },
                         }
                     )
@@ -1558,6 +1560,7 @@ class OrchestratorService:
                 "html": art.html,
                 "svg": art.svg,
                 "png_b64": art.png_b64,
+                "spec": getattr(art, "spec", None),
             }
             for art in collected_artifacts
         ]

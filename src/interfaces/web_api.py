@@ -249,6 +249,7 @@ def _serialize_artifacts(artifacts: list[Any]) -> list[dict[str, Any]]:
             "html": a.html,
             "svg": a.svg,
             "png_b64": a.png_b64,
+            "spec": getattr(a, "spec", None),
         }
         for a in artifacts
     ]

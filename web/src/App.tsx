@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { MarkdownContent } from "./components/MarkdownContent";
 import {
   Activity,
   Bell,
@@ -233,9 +232,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
             {m.role === "user" ? (
               <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
             ) : (
-              <div className="chat-markdown leading-relaxed">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
-              </div>
+              <MarkdownContent content={m.content} />
             )}
 
             {m.visual_artifacts && m.visual_artifacts.length > 0 && (
@@ -1545,7 +1542,7 @@ export function App() {
                             compact
                           />
                         </div>
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingContent}</ReactMarkdown>
+                        <MarkdownContent content={streamingContent} />
                       </div>
                     )}
 

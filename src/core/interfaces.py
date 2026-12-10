@@ -67,6 +67,7 @@ class VisualArtifact:
     html: str
     svg: str
     png_b64: str | None = None
+    spec: dict[str, Any] | None = None
 
 
 @dataclass

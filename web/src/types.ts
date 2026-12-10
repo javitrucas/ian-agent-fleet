@@ -24,6 +24,32 @@ export interface PendingConfirmation {
   summary_text: string;
 }
 
+export type ArtifactType =
+  | "chart"
+  | "map"
+  | "mermaid"
+  | "kpi_grid"
+  | "html_widget"
+  | "code_diff";
+
+export interface ArtifactAction {
+  id: string;
+  label: string;
+  endpoint: string;
+  method?: string;
+  body?: Record<string, unknown>;
+}
+
+export interface ArtifactSpec {
+  id: string;
+  type: ArtifactType;
+  title: string;
+  subtitle?: string | null;
+  agent?: string | null;
+  payload: Record<string, unknown>;
+  actions?: ArtifactAction[];
+}
+
 export interface VisualArtifactItem {
   artifact_id: string;
   title: string;
@@ -32,6 +58,7 @@ export interface VisualArtifactItem {
   html: string;
   svg: string;
   png_b64?: string | null;
+  spec?: ArtifactSpec | null;
 }
 
 export interface LiveStepItem {

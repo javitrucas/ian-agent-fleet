@@ -11,6 +11,7 @@ import math
 import uuid
 from typing import Any
 
+from src.core.artifacts import ArtifactSpec, build_echarts_option
 from src.core.interfaces import VisualArtifact
 
 logger = logging.getLogger(__name__)
@@ -994,6 +995,34 @@ render();
     return interactive_html, static_svg
 
 
+def _normalize_kpi_items(
+    *,
+    kpi_items: list[dict[str, Any]] | None,
+    labels: list[str] | None,
+    series: list[dict[str, Any]] | None,
+    unit: str,
+) -> list[dict[str, Any]]:
+    if kpi_items:
+        return [
+            {
+                "label": str(item.get("label") or item.get("name") or "KPI"),
+                "value": item.get("value", "—"),
+                "unit": str(item.get("unit") or unit or ""),
+                **({"delta": str(item["delta"])} if item.get("delta") is not None else {}),
+            }
+            for item in kpi_items
+        ]
+    values = (series[0].get("values") if series else []) or []
+    return [
+        {
+            "label": str(lbl),
+            "value": values[idx] if idx < len(values) else "—",
+            "unit": unit,
+        }
+        for idx, lbl in enumerate(labels or [])
+    ]
+
+
 class GraphicsService:
     """Creates interactive HTML/SVG charts for the Web App and PNG snapshots for Telegram."""
 
@@ -1011,23 +1040,32 @@ class GraphicsService:
         unit: str = "",
         columns: list[str] | None = None,
         rows: list[list[Any]] | None = None,
+        mermaid_code: str = "",
+        map_payload: dict[str, Any] | None = None,
+        kpi_items: list[dict[str, Any]] | None = None,
+        html_height: int | None = None,
     ) -> dict[str, Any]:
         """Register a rich visual artifact for the current turn and render PNG fallback if SVG is supplied."""
+        artifact_id = f"vis_{uuid.uuid4().hex[:10]}"
         clean_title = (title or "Visualización").strip()
         clean_kind = (kind or "chart").strip().lower()
         clean_summary = (summary or "").strip()
+        clean_chart_type = (chart_type or "bar").strip().lower()
+        clean_unit = (unit or "").strip()
+        clean_mermaid = (mermaid_code or "").strip()
         svg_code = (static_svg or "").strip()
-        html_code = (interactive_html or "").strip()
+        raw_interactive_html = (interactive_html or "").strip()
+        html_code = raw_interactive_html
 
         if (labels and series) or (columns and rows):
             built_html, built_svg = build_teatro_visual(
                 title=clean_title,
                 kind=clean_kind,
                 summary=clean_summary,
-                chart_type=(chart_type or "bar").strip().lower(),
+                chart_type=clean_chart_type,
                 labels=labels or [],
                 series=series or [],
-                unit=(unit or "").strip(),
+                unit=clean_unit,
                 columns=columns or [],
                 rows=rows or [],
             )
@@ -1041,17 +1079,36 @@ class GraphicsService:
         if not html_code:
             html_code = _wrap_svg_as_interactive_html(clean_title, svg_code, clean_summary)
 
+        spec_obj = self._build_spec(
+            artifact_id=artifact_id,
+            title=clean_title,
+            kind=clean_kind,
+            summary=clean_summary,
+            chart_type=clean_chart_type,
+            labels=labels,
+            series=series,
+            unit=clean_unit,
+            columns=columns,
+            rows=rows,
+            mermaid_code=clean_mermaid,
+            map_payload=map_payload,
+            kpi_items=kpi_items,
+            interactive_html=raw_interactive_html or html_code,
+            html_height=html_height,
+        )
+
         png_bytes = render_svg_to_png(svg_code)
         png_b64 = base64.b64encode(png_bytes).decode("ascii") if png_bytes else None
 
         artifact = VisualArtifact(
-            artifact_id=f"vis_{uuid.uuid4().hex[:10]}",
+            artifact_id=artifact_id,
             title=clean_title,
             kind=clean_kind,
             summary=clean_summary,
             html=html_code,
             svg=svg_code,
             png_b64=png_b64,
+            spec=spec_obj.model_dump(),
         )
 
         bucket = current_artifacts_var.get()
@@ -1063,6 +1120,80 @@ class GraphicsService:
             "artifact_id": artifact.artifact_id,
             "title": artifact.title,
             "kind": artifact.kind,
+            "spec_type": spec_obj.type,
             "has_interactive_html": bool(artifact.html),
             "has_png_for_telegram": bool(artifact.png_b64),
         }
+
+    def _build_spec(
+        self,
+        *,
+        artifact_id: str,
+        title: str,
+        kind: str,
+        summary: str,
+        chart_type: str,
+        labels: list[str] | None,
+        series: list[dict[str, Any]] | None,
+        unit: str,
+        columns: list[str] | None,
+        rows: list[list[Any]] | None,
+        mermaid_code: str,
+        map_payload: dict[str, Any] | None,
+        kpi_items: list[dict[str, Any]] | None,
+        interactive_html: str,
+        html_height: int | None,
+    ) -> ArtifactSpec:
+        if map_payload:
+            return ArtifactSpec(
+                id=artifact_id,
+                type="map",
+                title=title,
+                subtitle=summary or None,
+                payload=map_payload,
+            )
+        if mermaid_code:
+            return ArtifactSpec(
+                id=artifact_id,
+                type="mermaid",
+                title=title,
+                subtitle=summary or None,
+                payload={"code": mermaid_code},
+            )
+        if chart_type == "kpi_grid" or kpi_items:
+            items = _normalize_kpi_items(kpi_items=kpi_items, labels=labels, series=series, unit=unit)
+            return ArtifactSpec(
+                id=artifact_id,
+                type="kpi_grid",
+                title=title,
+                subtitle=summary or None,
+                payload={"items": items, "unit": unit},
+            )
+        if labels and series:
+            option = build_echarts_option(
+                title=title,
+                chart_type=chart_type,
+                labels=labels,
+                series=series,
+                unit=unit,
+            )
+            return ArtifactSpec(
+                id=artifact_id,
+                type="chart",
+                title=title,
+                subtitle=summary or None,
+                payload={"option": option, "unit": unit, "chart_type": chart_type},
+            )
+        widget_payload: dict[str, Any] = {"html": interactive_html}
+        if html_height:
+            widget_payload["height"] = html_height
+        if columns and rows:
+            widget_payload["columns"] = columns
+            widget_payload["rows"] = rows
+        return ArtifactSpec(
+            id=artifact_id,
+            type="html_widget",
+            title=title,
+            subtitle=summary or None,
+            payload=widget_payload,
+        )

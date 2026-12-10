@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { ArrowLeft, BookOpen, FileText, GitFork, List, RefreshCw, Tag, X } from "lucide-react";
+import { MarkdownContent } from "./MarkdownContent";
 import type { NoteDetailResponse, NotesGraphResponse, NotesListResponse } from "../types";
 import { NotesGraphView } from "./NotesGraphView";
 import { DrawerShell } from "./uiMotion";
@@ -288,11 +287,10 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                       </div>
                     )}
                   </header>
-                  <div className="chat-markdown text-sm text-slate-200 leading-relaxed">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {stripDuplicateLeadingHeading(selectedNote.content, selectedTitle)}
-                    </ReactMarkdown>
-                  </div>
+                  <MarkdownContent
+                    content={stripDuplicateLeadingHeading(selectedNote.content, selectedTitle)}
+                    className="text-sm text-slate-200"
+                  />
                 </article>
               );
             })()

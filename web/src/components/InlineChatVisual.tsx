@@ -1,29 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Download, Maximize2 } from "lucide-react";
 import type { VisualArtifactItem } from "../types";
+import { useDocumentTheme } from "../hooks/useDocumentTheme";
+import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
 
 interface InlineChatVisualProps {
   artifact: VisualArtifactItem;
   onExpand: (artifact: VisualArtifactItem) => void;
-}
-
-function useDocumentTheme(): "dark" | "light" {
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "light"
-      ? "light"
-      : "dark",
-  );
-
-  useEffect(() => {
-    const el = document.documentElement;
-    const sync = () => setTheme(el.dataset.theme === "light" ? "light" : "dark");
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => obs.disconnect();
-  }, []);
-
-  return theme;
 }
 
 function withInjectedTheme(html: string, theme: "dark" | "light"): string {
@@ -34,13 +17,15 @@ function withInjectedTheme(html: string, theme: "dark" | "light"): string {
   });
 }
 
-function kindBadgeLabel(kind: string): string {
-  const clean = (kind || "").trim().toLowerCase();
+function kindBadgeLabel(kind: string, specType?: string): string {
+  const clean = (specType || kind || "").trim().toLowerCase();
+  if (clean === "map") return "Mapa interactivo";
   if (clean === "table") return "Tabla interactiva";
   if (clean === "kpi" || clean === "kpi_grid") return "Indicadores";
   if (clean === "image") return "Imagen";
-  if (clean === "diagram") return "Diagrama";
-  if (clean === "code") return "Código · Diff";
+  if (clean === "diagram" || clean === "mermaid") return "Diagrama";
+  if (clean === "html_widget") return "Widget interactivo";
+  if (clean === "code" || clean === "code_diff") return "Código · Diff";
   return "Gráfica interactiva";
 }
 
@@ -160,8 +145,10 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
             }`}
           />
           <span className="text-[11px] font-medium text-slate-300 truncate">
-            {artifact.kind === "code" ? "Valencia" : "Natalia"} ·{" "}
-            {viewMode === "svg" ? artifact.title : kindBadgeLabel(artifact.kind)}
+            {artifact.kind === "code" || artifact.spec?.type === "code_diff" ? "Valencia" : "Natalia"} ·{" "}
+            {viewMode === "svg"
+              ? artifact.title
+              : artifact.spec?.title || kindBadgeLabel(artifact.kind, artifact.spec?.type)}
           </span>
         </div>
 
@@ -225,7 +212,23 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
 
       {/* Canvas body */}
       <div className="w-full overflow-hidden" style={{ backgroundColor: "var(--artifact-canvas)" }}>
-        {viewMode === "interactive" && artifact.html ? (
+        {viewMode === "interactive" && artifact.spec ? (
+          <ArtifactRenderer
+            spec={artifact.spec}
+            fallback={
+              artifact.html ? (
+                <iframe
+                  ref={iframeRef}
+                  title={artifact.title}
+                  sandbox="allow-scripts"
+                  srcDoc={themedHtml}
+                  style={{ height: `${frameHeight}px` }}
+                  className="w-full border-0 block transition-[height] duration-150 ease-out"
+                />
+              ) : undefined
+            }
+          />
+        ) : viewMode === "interactive" && artifact.html ? (
           <iframe
             ref={iframeRef}
             title={artifact.title}

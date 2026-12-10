@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import urllib.parse
+import uuid
 from typing import Any
 
-from src.core.interfaces import ToolSpec
+from src.core.artifacts import ArtifactSpec, build_map_payload
+from src.core.interfaces import ToolSpec, VisualArtifact
 from src.tools._http_cache import RateLimiter, TTLCache, fetch_json
+from src.tools.graphics import (
+    _fallback_svg,
+    _wrap_svg_as_interactive_html,
+    current_artifacts_var,
+    render_svg_to_png,
+)
 
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 PHOTON_SEARCH_URL = "https://photon.komoot.io/api/"
@@ -441,6 +450,8 @@ class MapsService:
                 base_km = 2.4
             speeds_kmh = {"driving": 28.0, "bike": 15.0, "foot": 4.8}
             dur_sec = (base_km / speeds_kmh[norm_mode]) * 3600.0
+            mid_lon = (lon1 + lon2) / 2.0 + 0.0025
+            mid_lat = (lat1 + lat2) / 2.0 + 0.0018
             payload = {
                 "status": "ok",
                 "source": "mock",
@@ -454,14 +465,15 @@ class MapsService:
                 "duration_min": round(dur_sec / 60.0, 1),
                 "duration_text": _format_duration_es(dur_sec),
                 "map_url": osm_directions_url,
+                "route_coords": [[lon1, lat1], [mid_lon, mid_lat], [lon2, lat2]],
             }
             self._cache.set(cache_key, payload, ttl_sec=self.route_ttl_sec)
             return payload
 
         coords = f"{lon1:.6f},{lat1:.6f};{lon2:.6f},{lat2:.6f}"
-        urls = [f"{OSRM_ROUTED_BASE}/{routed_service}/route/v1/driving/{coords}?overview=false&steps=false"]
+        urls = [f"{OSRM_ROUTED_BASE}/{routed_service}/route/v1/driving/{coords}?overview=full&geometries=geojson&steps=false"]
         if norm_mode == "driving":
-            urls.append(f"{OSRM_FALLBACK_CAR_BASE}/route/v1/driving/{coords}?overview=false&steps=false")
+            urls.append(f"{OSRM_FALLBACK_CAR_BASE}/route/v1/driving/{coords}?overview=full&geometries=geojson&steps=false")
 
         last_err: Exception | None = None
         data: dict[str, Any] | None = None
@@ -487,6 +499,13 @@ class MapsService:
         route0 = data["routes"][0]
         dist_m = float(route0.get("distance") or 0.0)
         dur_sec = float(route0.get("duration") or 0.0)
+        geom = route0.get("geometry")
+        raw_coords = geom.get("coordinates") if isinstance(geom, dict) else None
+        route_coords = (
+            [[float(c[0]), float(c[1])] for c in raw_coords if isinstance(c, (list, tuple)) and len(c) >= 2]
+            if isinstance(raw_coords, list) and len(raw_coords) >= 2
+            else [[lon1, lat1], [lon2, lat2]]
+        )
         payload = {
             "status": "ok",
             "source": "osrm",
@@ -500,9 +519,128 @@ class MapsService:
             "duration_min": round(dur_sec / 60.0, 1),
             "duration_text": _format_duration_es(dur_sec),
             "map_url": osm_directions_url,
+            "route_coords": route_coords,
         }
         self._cache.set(cache_key, payload, ttl_sec=self.route_ttl_sec)
         return payload
+
+    def create_route_map(
+        self,
+        *,
+        title: str = "Mapa interactivo de ruta",
+        origin: str = "",
+        destination: str = "",
+        stops: list[str] | None = None,
+        mode: str = "driving",
+        summary: str = "",
+        elevation_profile: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Compute route geometry + stops and emit an interactive MapLibre GeoJSON artifact."""
+        clean_origin = (origin or "").strip()
+        clean_dest = (destination or "").strip()
+        clean_stops = [str(s).strip() for s in (stops or []) if str(s).strip()]
+        if not clean_origin and not clean_stops:
+            return {"status": "error", "message": "Indica al menos origen y destino o paradas."}
+
+        waypoints = [clean_origin, *clean_stops, *([clean_dest] if clean_dest and clean_dest != clean_origin else [])]
+        waypoints = [w for w in waypoints if w]
+        if len(waypoints) == 1:
+            pt = self._resolve_point(waypoints[0])
+            if not pt:
+                return {"status": "error", "message": f"No se pudo geocodificar: {waypoints[0]}"}
+            markers = [{"name": pt.get("name") or waypoints[0], "lat": pt["latitude"], "lon": pt["longitude"], "role": "origin", "detail": pt.get("display_name") or ""}]
+            map_payload = build_map_payload(
+                route_coords=[],
+                markers=markers,
+                distance_km=0.0,
+                duration_text="",
+                mode=normalize_travel_mode(mode),
+                elevation_profile=elevation_profile,
+            )
+            map_url = f"https://www.openstreetmap.org/?mlat={pt['latitude']}&mlon={pt['longitude']}#map=15/{pt['latitude']}/{pt['longitude']}"
+        else:
+            all_coords: list[list[float]] = []
+            markers = []
+            total_km = 0.0
+            total_sec = 0.0
+            map_url = ""
+            for idx in range(len(waypoints) - 1):
+                leg = self.calculate_route(origin=waypoints[idx], destination=waypoints[idx + 1], mode=mode)
+                if leg.get("status") != "ok":
+                    return leg
+                if not map_url:
+                    map_url = str(leg.get("map_url") or "")
+                total_km += float(leg.get("distance_km") or 0.0)
+                total_sec += float(leg.get("duration_sec") or 0.0)
+                leg_coords = leg.get("route_coords") or []
+                if all_coords and leg_coords:
+                    all_coords.extend(leg_coords[1:])
+                else:
+                    all_coords.extend(leg_coords)
+                if idx == 0:
+                    o = leg["origin"]
+                    markers.append({"name": o.get("name") or waypoints[0], "lat": o["latitude"], "lon": o["longitude"], "role": "origin", "detail": "Inicio"})
+                d = leg["destination"]
+                role = "destination" if idx == len(waypoints) - 2 else "stop"
+                detail = f"{leg.get('distance_km', 0)} km · {leg.get('duration_text', '')}".strip(" ·")
+                markers.append({"name": d.get("name") or waypoints[idx + 1], "lat": d["latitude"], "lon": d["longitude"], "role": role, "detail": detail})
+
+            duration_text = _format_duration_es(total_sec)
+            map_payload = build_map_payload(
+                route_coords=all_coords,
+                markers=markers,
+                distance_km=round(total_km, 2),
+                duration_text=duration_text,
+                mode=normalize_travel_mode(mode),
+                elevation_profile=elevation_profile,
+            )
+        if map_url:
+            map_payload["map_url"] = map_url
+
+        clean_title = (title or "Ruta interactiva").strip()
+        clean_summary = (summary or "").strip() or (
+            f"{map_payload['distance_km']} km · {map_payload['duration_text']}"
+            if map_payload.get("distance_km")
+            else "Mapa interactivo de ubicaciones"
+        )
+        artifact_id = f"vis_{uuid.uuid4().hex[:10]}"
+        spec_obj = ArtifactSpec(
+            id=artifact_id,
+            type="map",
+            title=clean_title,
+            subtitle=clean_summary,
+            agent="maps",
+            payload=map_payload,
+        )
+        svg_code = _fallback_svg(clean_title, clean_summary)
+        html_code = _wrap_svg_as_interactive_html(clean_title, svg_code, clean_summary)
+        png_bytes = render_svg_to_png(svg_code)
+        png_b64 = base64.b64encode(png_bytes).decode("ascii") if png_bytes else None
+
+        artifact = VisualArtifact(
+            artifact_id=artifact_id,
+            title=clean_title,
+            kind="map",
+            summary=clean_summary,
+            html=html_code,
+            svg=svg_code,
+            png_b64=png_b64,
+            spec=spec_obj.model_dump(),
+        )
+        bucket = current_artifacts_var.get()
+        if bucket is not None:
+            bucket.append(artifact)
+
+        return {
+            "status": "ok",
+            "artifact_id": artifact_id,
+            "title": clean_title,
+            "spec_type": "map",
+            "distance_km": map_payload["distance_km"],
+            "duration_text": map_payload["duration_text"],
+            "markers_count": len(markers),
+            "map_url": map_url,
+        }
 
     def build_tools(self) -> list[ToolSpec]:
         """Return ToolSpecs for geocoding, place search, and OSRM route calculation."""
@@ -570,5 +708,32 @@ class MapsService:
                     "required": ["latitude", "longitude"],
                 },
                 func=self.reverse_geocode,
+            ),
+            ToolSpec(
+                name="create_route_map",
+                description=(
+                    "Genera un mapa vectorial interactivo (GeoJSON para MapLibre) con trazado real de ruta, "
+                    "marcadores de origen/paradas/destino, distancia y tiempo estimado."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Título de la tarjeta del mapa."},
+                        "origin": {"type": "string", "description": "Origen (dirección, lugar o 'lat,lon')."},
+                        "destination": {"type": "string", "description": "Destino (dirección, lugar o 'lat,lon')."},
+                        "stops": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Paradas intermedias opcionales en orden.",
+                        },
+                        "mode": {
+                            "type": "string",
+                            "description": "Modo: 'driving' (coche), 'foot' (a pie) o 'bike' (bici).",
+                        },
+                        "summary": {"type": "string", "description": "Subtítulo o nota breve de la ruta."},
+                    },
+                    "required": ["origin"],
+                },
+                func=self.create_route_map,
             ),
         ]

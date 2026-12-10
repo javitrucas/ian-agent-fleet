@@ -211,7 +211,12 @@ def build_app_container(settings: Settings) -> AppContainer:
         web_search_service=web_search_service,
     )
     graphics_agent = build_graphics_agent(
-        graphics_service=graphics_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
+        graphics_service=graphics_service,
+        llm_client=llm_client,
+        db=db,
+        settings=settings,
+        memory_store=memory_store,
+        maps_service=maps_service,
     )
     music_agent = build_music_agent(
         spotify_service=spotify_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Download, Maximize2, Minimize2, X } from "lucide-react";
 import type { VisualArtifactItem } from "../types";
+import { useDocumentTheme } from "../hooks/useDocumentTheme";
+import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
 import { ModalShell } from "./uiMotion";
 
 interface VisualArtifactModalProps {
@@ -11,20 +13,7 @@ interface VisualArtifactModalProps {
 export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifact, onClose }) => {
   const [expanded, setExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<"interactive" | "svg">("interactive");
-  const [activeTheme, setActiveTheme] = useState<"dark" | "light">(() =>
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "light"
-      ? "light"
-      : "dark",
-  );
-
-  useEffect(() => {
-    const el = document.documentElement;
-    const sync = () => setActiveTheme(el.dataset.theme === "light" ? "light" : "dark");
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => obs.disconnect();
-  }, []);
+  const activeTheme = useDocumentTheme();
 
   useEffect(() => {
     setViewMode("interactive");
@@ -160,7 +149,22 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
           </div>
 
           <div className="flex-1 overflow-auto" style={{ backgroundColor: "var(--artifact-canvas)" }}>
-            {viewMode === "interactive" && artifact.html ? (
+            {viewMode === "interactive" && artifact.spec ? (
+              <ArtifactRenderer
+                spec={artifact.spec}
+                height={expanded ? 540 : 420}
+                fallback={
+                  artifact.html ? (
+                    <iframe
+                      title={artifact.title}
+                      sandbox="allow-scripts"
+                      srcDoc={themedHtml}
+                      className="w-full h-full min-h-[420px] border-0"
+                    />
+                  ) : undefined
+                }
+              />
+            ) : viewMode === "interactive" && artifact.html ? (
               <iframe
                 title={artifact.title}
                 sandbox="allow-scripts"

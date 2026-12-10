@@ -8,6 +8,7 @@ from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
 from src.core.memory import PreferenceMemoryStore
 from src.tools.graphics import GraphicsService
+from src.tools.maps_api import MapsService
 
 
 def build_graphics_agent(
@@ -17,6 +18,7 @@ def build_graphics_agent(
     db: Database,
     settings: Settings,
     memory_store: PreferenceMemoryStore | None = None,
+    maps_service: MapsService | None = None,
 ) -> SpecialistAgent:
     """Instantiate Natalia (Grafista) for interactive web charts/tables and Telegram PNG visuals."""
 
@@ -112,12 +114,34 @@ def build_graphics_agent(
                         "items": {"type": "array", "items": {"type": "string"}},
                         "description": "Filas de texto para tablas interactivas.",
                     },
+                    "mermaid_code": {
+                        "type": "string",
+                        "description": "Código fuente Mermaid (flowchart, sequenceDiagram, timeline...) para diagramas nativos.",
+                    },
+                    "kpi_items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string"},
+                                "value": {"type": "string"},
+                                "unit": {"type": "string"},
+                                "delta": {"type": "string"},
+                            },
+                            "required": ["label", "value"],
+                        },
+                        "description": "Lista estructurada de tarjetas KPI cuando chart_type='kpi_grid'.",
+                    },
                 },
                 "required": ["title", "kind", "summary"],
             },
             func=graphics_service.create_visual_artifact,
         )
     ]
+    if maps_service is not None:
+        for tool in maps_service.build_tools():
+            if tool.name == "create_route_map":
+                tools.append(tool)
 
     agent = SpecialistAgent(
         name="graphics",
