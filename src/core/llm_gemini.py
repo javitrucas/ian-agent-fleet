@@ -70,7 +70,7 @@ class GoogleGenAIClient:
             raise ValueError("GEMINI_API_KEY no puede estar vacío al inicializar GoogleGenAIClient.")
         try:
             http_opts = types.HttpOptions(
-                timeout=6000,
+                timeout=10000,
                 retry_options=types.HttpRetryOptions(attempts=1),
             )
             self._client = genai.Client(api_key=api_key, http_options=http_opts)
