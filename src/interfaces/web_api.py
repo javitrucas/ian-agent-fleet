@@ -24,6 +24,7 @@ from src.core.agent_catalog import (
     estimate_cost_usd,
     get_agent_profile,
     normalize_thinking_level,
+    resolve_model_alias,
 )
 from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
 from src.factory import AppContainer
@@ -101,6 +102,13 @@ class MemoryLearnRequest(BaseModel):
 
 def _sse_line(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _get_voice_reply_policy(container: AppContainer) -> str:
+    """Read `voice_reply_policy` straight from SQLite without blocking on bridge usage CLI."""
+    saved = container.db.get_runtime_settings()
+    policy = str(saved.get("voice_reply_policy") or "match_input")
+    return policy if policy in _VALID_VOICE_POLICIES else "match_input"
 
 
 def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool = False) -> dict[str, Any]:
@@ -232,9 +240,9 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     req.message,
                     _emit,
                 )
-                runtime_cfg = await asyncio.to_thread(_effective_runtime_settings, container)
+                voice_policy = await asyncio.to_thread(_get_voice_reply_policy, container)
                 reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
-                speak_now = _should_speak(runtime_cfg["voice_reply_policy"], False, req.speak)
+                speak_now = _should_speak(voice_policy, False, req.speak)
                 tts_pending = bool(speak_now and result.reply)
 
                 # Emit text & visual artifacts IMMEDIATELY without blocking on TTS network latency
@@ -297,7 +305,26 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 if not task.done():
                     task.cancel()
 
-        return StreamingResponse(_stream(), media_type="text/event-stream")
+        return StreamingResponse(
+            _stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.get("/api/agents/live")
+    async def get_live_agents(session_id: str | None = Query(None)) -> dict[str, Any]:
+        return await asyncio.to_thread(container.orchestrator.live_tracker.snapshot, session_id)
+
+    @app.post("/api/agents/live/{job_id}/cancel")
+    async def cancel_live_agent_job(job_id: str) -> dict[str, Any]:
+        ok = await asyncio.to_thread(container.orchestrator.live_tracker.request_cancel, job_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Trabajo en vivo no encontrado.")
+        return {"status": "cancelled", "job_id": job_id}
 
     @app.post("/api/chat/audio")
     async def chat_audio(
@@ -318,9 +345,9 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         )
         logger.info("/api/chat/audio bytes=%s mime=%s transcript=%r", len(raw_bytes), mime_type, transcript[:80])
 
-        runtime_cfg = await asyncio.to_thread(_effective_runtime_settings, container)
+        voice_policy = await asyncio.to_thread(_get_voice_reply_policy, container)
         reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
-        speak_now = _should_speak(runtime_cfg["voice_reply_policy"], True, speak) and bool(transcript)
+        speak_now = _should_speak(voice_policy, True, speak) and bool(transcript)
 
         audio_b64 = None
         audio_mime = None
@@ -723,12 +750,12 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             container.orchestrator.max_history_messages = val
 
         if patch.orchestrator_model is not None and patch.orchestrator_model.strip():
-            m = patch.orchestrator_model.strip()
+            m = resolve_model_alias(patch.orchestrator_model.strip())
             updates["orchestrator_model"] = m
             container.orchestrator.orchestrator_model = m
 
         if patch.specialist_model is not None and patch.specialist_model.strip():
-            m = patch.specialist_model.strip()
+            m = resolve_model_alias(patch.specialist_model.strip())
             updates["specialist_model"] = m
             for spec in container.orchestrator.specialists.values():
                 spec.model_name = m
@@ -737,7 +764,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             saved_map = container.db.get_runtime_settings().get("agent_models", {})
             merged_map = dict(saved_map) if isinstance(saved_map, dict) else {}
             for aid, m in patch.agent_models.items():
-                clean_m = m.strip()
+                clean_m = resolve_model_alias(m.strip())
                 if not clean_m:
                     continue
                 if aid == "orchestrator":

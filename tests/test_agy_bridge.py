@@ -138,7 +138,7 @@ def test_orchestrator_falls_back_when_agy_bridge_is_down(tmp_path: Path) -> None
         container.db.close()
 
 
-def test_thinking_levels_claude_catalog_and_control_tools(monkeypatch, tmp_path: Path) -> None:
+def test_thinking_levels_gemini_only_catalog_and_control_tools(monkeypatch, tmp_path: Path) -> None:
     from src.core.agent_catalog import (
         AVAILABLE_ENGINEER_SDK_MODELS,
         AVAILABLE_GEMINI_MODELS,
@@ -149,25 +149,28 @@ def test_thinking_levels_claude_catalog_and_control_tools(monkeypatch, tmp_path:
 
     chat_ids = {m["id"] for m in AVAILABLE_GEMINI_MODELS}
     sdk_ids = {m["id"] for m in AVAILABLE_ENGINEER_SDK_MODELS}
-    assert "agy-cli/claude-opus-5-5-high" in chat_ids
-    assert "agy-cli/claude-sonnet-5-5-high" in chat_ids
+    assert all("claude" not in mid for mid in chat_ids)
+    assert all("claude" not in mid for mid in sdk_ids)
+    assert "gemini-flash-lite-latest" in chat_ids
+    assert "agy-cli/gemini-4-hydrogen-low" in chat_ids
     assert "agy-cli/gemini-4-hydrogen-high" in chat_ids
-    assert "agy-cli/claude-opus-5-5-high" in sdk_ids
+    assert "agy-cli/gemini-4-hydrogen-high" in sdk_ids
 
-    assert resolve_model_alias("opus") == "agy-cli/claude-opus-5-5-high"
+    assert resolve_model_alias("hydrogen-high") == "agy-cli/gemini-4-hydrogen-high"
+    assert resolve_model_alias("claude-sonnet-5-5-high") == "agy-cli/gemini-4-hydrogen-high"
     assert thinking_level_to_effort("auto", "agy-cli/gemini-4-hydrogen-high") == "high"
     assert thinking_level_to_effort("xhigh", "agy-cli/gemini-4-hydrogen-low") == "xhigh"
-    assert thinking_level_to_effort("none", "agy-cli/claude-opus-5-5-high") == "none"
+    assert thinking_level_to_effort("none", "agy-cli/gemini-4-hydrogen-high") == "none"
     assert thinking_level_to_gemini_budget("auto", "gemini-4-hydrogen", default_budget=1024) == 1024
     assert thinking_level_to_gemini_budget("high", "gemini-4-hydrogen", default_budget=1024) == 8192
     assert thinking_level_to_gemini_budget("none", "gemini-4-hydrogen", default_budget=1024) == 0
 
-    # Verify explicit effort overrides model suffix when invoking agy bridge
-    captured_cmds: list[list[str]] = []
+    # Verify explicit effort updates suffixed Gemini model and isolates non-engineer cwd
+    captured_calls: list[dict] = []
     monkeypatch.setattr("scripts.agy_host_bridge.resolve_agy_binary", lambda: "C:/fake/agy.exe")
 
     def _fake_run(cmd, **kwargs):
-        captured_cmds.append(list(cmd))
+        captured_calls.append({"cmd": list(cmd), "cwd": kwargs.get("cwd")})
         return SimpleNamespace(returncode=0, stdout=json.dumps({"response": "ok"}), stderr="")
 
     monkeypatch.setattr("scripts.agy_host_bridge.subprocess.run", _fake_run)
@@ -190,15 +193,33 @@ def test_thinking_levels_claude_catalog_and_control_tools(monkeypatch, tmp_path:
             db=db,
             effort="xhigh",
         )
-        assert captured_cmds and "--effort" in captured_cmds[0]
-        eff_idx = captured_cmds[0].index("--effort")
-        assert captured_cmds[0][eff_idx + 1] == "xhigh"
+        assert captured_calls
+        m_idx = captured_calls[0]["cmd"].index("--model")
+        assert captured_calls[0]["cmd"][m_idx + 1] == "gemini-4-hydrogen-xhigh"
+        assert str(captured_calls[0]["cwd"]) != str(tmp_path)  # non-engineer uses isolated empty cwd
+
+        # Engineer receives repo default_cwd and never crashes on effort="none" with suffix
+        run_agent_via_agy_bridge(
+            bridge_url=f"http://127.0.0.1:{port}",
+            bridge_token="tok",
+            agent_name="engineer",
+            model_name="agy-cli/gemini-4-hydrogen-high",
+            system_instruction="test",
+            prompt_text="ping",
+            tools=[],
+            session_id="web:effort",
+            turn_id="t2",
+            db=db,
+            effort="none",
+        )
+        assert "--effort" not in captured_calls[1]["cmd"]
+        assert str(captured_calls[1]["cwd"]) == str(tmp_path)
     finally:
         server.shutdown()
         server.server_close()
         db.close()
 
-    # Verify orchestrator control tools update model + thinking level in DB
+    # Verify orchestrator control tools update model + thinking level in DB using Gemini models
     container = build_app_container(_make_settings(tmp_path))
     try:
         tools = {
@@ -218,15 +239,52 @@ def test_thinking_levels_claude_catalog_and_control_tools(monkeypatch, tmp_path:
 
         upd = tools["set_agent_model"].func(
             agent_id="jaime",
-            model_id="agy-cli/claude-sonnet-5-5-high",
+            model_id="agy-cli/gemini-4-hydrogen-high",
             thinking_level="high",
         )
         assert upd["status"] == "ok"
-        assert upd["model"] == "agy-cli/claude-sonnet-5-5-high"
+        assert upd["model"] == "agy-cli/gemini-4-hydrogen-high"
         assert upd["thinking_level"] == "high"
 
         fleet = tools["get_fleet_models_and_quotas"].func(refresh_usage=False)
-        assert fleet["active_agent_models"]["finance"] == "agy-cli/claude-sonnet-5-5-high"
+        assert fleet["active_agent_models"]["finance"] == "agy-cli/gemini-4-hydrogen-high"
         assert fleet["agent_thinking_levels"]["finance"] == "high"
+    finally:
+        container.db.close()
+
+
+def test_latency_fixes_role_user_and_background_delegation(tmp_path: Path) -> None:
+    from src.core.interfaces import ToolCallRequest
+    from src.core.llm_gemini import GoogleGenAIClient
+
+    client = GoogleGenAIClient(api_key="dummy-test-key")
+    msg = client.make_tool_results_message(
+        [ToolCallRequest(id="c1", name="summarize_expenses", args={})],
+        [{"total_eur": 120.0}],
+    )
+    assert msg.role == "user"
+
+    settings = replace(_make_settings(tmp_path), use_mock_llm=True)
+    container = build_app_container(settings)
+    try:
+        ev = []
+        # Test LiveAgentTracker non-blocking background submission
+        job_id = container.orchestrator.live_tracker.submit_background(
+            session_id="web:bg",
+            agent_name="librarian",
+            task="Organizar nota en segundo plano",
+            runner_fn=lambda jid: {"status": "done", "reply": "Nota guardada y enlazada"},
+            on_done=lambda out: ev.append(out),
+        )
+        import time
+
+        for _ in range(40):
+            snap = container.orchestrator.live_tracker.snapshot("web:bg")
+            if ev and not snap["running"]:
+                break
+            time.sleep(0.05)
+        assert ev and ev[0]["job_id"] == job_id
+        snap = container.orchestrator.live_tracker.snapshot("web:bg")
+        assert snap["recent"][0]["status"] == "done"
     finally:
         container.db.close()

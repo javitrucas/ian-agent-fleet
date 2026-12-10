@@ -9,7 +9,7 @@ import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, get_type_hints
 
 from src.core.database import Database
 from src.core.interfaces import PendingConfirmationInfo, ToolExecutionRecord, ToolSpec
@@ -72,14 +72,24 @@ def _build_callable_from_toolspec(
     except (ValueError, TypeError):
         orig_sig = None
 
+    try:
+        resolved_hints = get_type_hints(spec.func)
+    except Exception:
+        resolved_hints = {}
+
+    wrapped_annotations: dict[str, Any] = {}
     params: list[inspect.Parameter] = []
     if orig_sig is not None and len(orig_sig.parameters) > 0:
         for pname, p in orig_sig.parameters.items():
             if p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
                 continue
-            ann = p.annotation if p.annotation is not inspect.Parameter.empty else json_type_map.get(
-                str(props.get(pname, {}).get("type", "string")).lower(), str
-            )
+            ann = resolved_hints.get(pname)
+            if ann is None or isinstance(ann, str):
+                if p.annotation is not inspect.Parameter.empty and not isinstance(p.annotation, str):
+                    ann = p.annotation
+                else:
+                    ann = json_type_map.get(str(props.get(pname, {}).get("type", "string")).lower(), str)
+            wrapped_annotations[pname] = ann
             params.append(
                 inspect.Parameter(
                     pname,
@@ -91,6 +101,7 @@ def _build_callable_from_toolspec(
     else:
         for pname, pdef in props.items():
             ann = json_type_map.get(str(pdef.get("type", "string")).lower(), str)
+            wrapped_annotations[pname] = ann
             default = inspect.Parameter.empty if pname in required else None
             params.append(
                 inspect.Parameter(
@@ -148,8 +159,10 @@ def _build_callable_from_toolspec(
         )
         return payload
 
+    wrapped_annotations["return"] = dict[str, Any]
     _wrapped.__name__ = spec.name
     _wrapped.__doc__ = spec.description or spec.name
+    _wrapped.__annotations__ = wrapped_annotations
     _wrapped.__signature__ = inspect.Signature(parameters=params, return_annotation=dict[str, Any])  # type: ignore[attr-defined]
     return _wrapped
 
