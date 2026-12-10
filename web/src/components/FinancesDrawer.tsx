@@ -433,6 +433,9 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
   onRefresh,
   onClose,
 }) => {
+  const [txQuery, setTxQuery] = useState("");
+  const [txCategory, setTxCategory] = useState<string>("");
+
   const k = data?.kpis;
   const topCats = (data?.category_comparison || []).slice(0, 8);
   const maxCatVal = Math.max(1, ...topCats.map((c) => Math.max(c.month_total, c.hist_avg)));
@@ -440,6 +443,30 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
   const consumptionDelta = k ? formatDeltaPct(k.total_consumption, k.hist_avg_consumption) : null;
   const dailyDelta = k ? formatDeltaPct(k.daily_avg, k.hist_avg_daily) : null;
   const recentTx = data?.recent_transactions || [];
+  const txCategories = useMemo(
+    () => Array.from(new Set(recentTx.map((t) => t.categoria).filter(Boolean))),
+    [recentTx],
+  );
+  const filteredTx = useMemo(() => {
+    const q = txQuery.trim().toLowerCase();
+    return recentTx.filter((t) => {
+      if (txCategory && t.categoria !== txCategory) return false;
+      if (!q) return true;
+      return (
+        t.concepto.toLowerCase().includes(q) ||
+        t.categoria.toLowerCase().includes(q) ||
+        (t.metodo || "").toLowerCase().includes(q)
+      );
+    });
+  }, [recentTx, txQuery, txCategory]);
+  const filteredTxTotal = useMemo(
+    () =>
+      filteredTx.reduce((acc, t) => {
+        const isInc = t.tipo?.toLowerCase().includes("ingreso");
+        return acc + (isInc ? t.importe : -t.importe);
+      }, 0),
+    [filteredTx],
+  );
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="finances-drawer-title" maxWidthClass="max-w-5xl">
@@ -512,33 +539,39 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
           <div className={`space-y-6 transition-opacity duration-150 ${loading ? "opacity-65" : "opacity-100"}`}>
             {/* KPI Summary Strip with hairline dividers and vs-history deltas */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 relative overflow-hidden">
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400/70 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] uppercase tracking-wider text-slate-400">Ingresos</p>
                   {incomeDelta && (
-                    <span className="font-mono-tabular text-[10px] text-emerald-300">{incomeDelta.text}</span>
+                    <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-300">
+                      {incomeDelta.text}
+                    </span>
                   )}
                 </div>
-                <p className="font-mono-tabular text-2xl font-semibold text-amber-200 mt-1">{eur(k.total_income)}</p>
+                <p className="font-display font-mono-tabular text-2xl font-semibold text-amber-200 mt-1.5">{eur(k.total_income)}</p>
                 <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
                   Media hist: {eur(k.hist_avg_income)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 relative overflow-hidden">
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-rose-400/65 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] uppercase tracking-wider text-slate-400">Consumo</p>
                   {consumptionDelta && (
                     <span
-                      className={`font-mono-tabular text-[10px] ${
-                        consumptionDelta.diff <= 0 ? "text-emerald-300" : "text-rose-300"
+                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
+                        consumptionDelta.diff <= 0
+                          ? "bg-emerald-500/12 text-emerald-300"
+                          : "bg-rose-500/12 text-rose-300"
                       }`}
                     >
                       {consumptionDelta.text}
                     </span>
                   )}
                 </div>
-                <p className="font-mono-tabular text-2xl font-semibold text-slate-100 mt-1">
+                <p className="font-display font-mono-tabular text-2xl font-semibold text-slate-100 mt-1.5">
                   {eur(k.total_consumption)}
                 </p>
                 <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
@@ -546,32 +579,36 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-4">
+              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-4 relative overflow-hidden">
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400/80 to-transparent" />
                 <p className="text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
                   <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" /> Ahorro / Inversión
                 </p>
-                <p className="font-mono-tabular text-2xl font-semibold text-emerald-300 mt-1">
+                <p className="font-display font-mono-tabular text-2xl font-semibold text-emerald-300 mt-1.5">
                   {k.savings_rate_pct.toFixed(1)}%
                 </p>
                 <p className="font-mono-tabular text-[11px] text-emerald-200 mt-1">
-                  {eur(k.net_savings)} (Inv: {eur(k.total_investment)})
+                  {eur(k.net_savings)} · Inv: {eur(k.total_investment)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4 relative overflow-hidden">
+                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/70 to-transparent" />
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] uppercase tracking-wider text-slate-400">Gasto Diario</p>
                   {dailyDelta && (
                     <span
-                      className={`font-mono-tabular text-[10px] ${
-                        dailyDelta.diff <= 0 ? "text-emerald-300" : "text-rose-300"
+                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
+                        dailyDelta.diff <= 0
+                          ? "bg-emerald-500/12 text-emerald-300"
+                          : "bg-rose-500/12 text-rose-300"
                       }`}
                     >
                       {dailyDelta.text}
                     </span>
                   )}
                 </div>
-                <p className="font-mono-tabular text-2xl font-semibold text-slate-100 mt-1">{eur(k.daily_avg)}</p>
+                <p className="font-display font-mono-tabular text-2xl font-semibold text-slate-100 mt-1.5">{eur(k.daily_avg)}</p>
                 <p className="font-mono-tabular text-[11px] text-slate-400 mt-1">
                   Ritmo hist: {eur(k.hist_avg_daily)}/día
                 </p>
@@ -713,13 +750,48 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             {/* Recent transactions hairline ledger */}
             {recentTx.length > 0 && (
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                    Últimos movimientos ({recentTx.length})
-                  </h3>
-                  <span className="text-[10px] text-slate-400">Solo lectura</span>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                      Movimientos ({filteredTx.length}{filteredTx.length !== recentTx.length ? ` / ${recentTx.length}` : ""})
+                    </h3>
+                    <span
+                      className={`text-[11px] font-mono-tabular px-2 py-0.5 rounded-full border ${
+                        filteredTxTotal >= 0
+                          ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
+                          : "border-white/10 bg-white/[0.03] text-slate-300"
+                      }`}
+                    >
+                      Neto: {filteredTxTotal >= 0 ? "+" : ""}
+                      {eur(filteredTxTotal)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="search"
+                      aria-label="Filtrar movimientos por concepto o método"
+                      value={txQuery}
+                      onChange={(e) => setTxQuery(e.target.value)}
+                      placeholder="Buscar concepto…"
+                      className="w-44 bg-white/[0.03] border border-white/10 rounded-full px-3 py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                    />
+                    <select
+                      aria-label="Filtrar movimientos por categoría"
+                      value={txCategory}
+                      onChange={(e) => setTxCategory(e.target.value)}
+                      style={{ backgroundColor: "var(--surface-select)" }}
+                      className="border border-white/15 rounded-full px-3 py-1 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                    >
+                      <option value="">Todas las categorías</option>
+                      {txCategories.map((c) => (
+                        <option key={c} value={c} style={{ backgroundColor: "var(--surface-select)" }}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div className="overflow-x-auto max-h-60 overflow-y-auto">
+                <div className="overflow-x-auto max-h-64 overflow-y-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-left text-slate-400 border-b border-white/10">
@@ -731,25 +803,37 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {recentTx.map((tx, idx) => {
-                        const isIncome = tx.tipo?.toLowerCase().includes("ingreso");
-                        return (
-                          <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-white/5 last:border-0">
-                            <td className="py-2 pr-3 font-mono-tabular text-slate-400 whitespace-nowrap">{tx.fecha}</td>
-                            <td className="py-2 pr-3 text-slate-100 max-w-[220px] truncate">{tx.concepto}</td>
-                            <td className="py-2 pr-3 text-slate-300 whitespace-nowrap">{tx.categoria}</td>
-                            <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{tx.metodo}</td>
-                            <td
-                              className={`py-2 text-right font-mono-tabular whitespace-nowrap ${
-                                isIncome ? "text-emerald-300" : "text-slate-100"
-                              }`}
-                            >
-                              {isIncome ? "+" : ""}
-                              {eur(tx.importe)}
-                            </td>
-                          </tr>
-                        );
-                      })}
+                      {filteredTx.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-6 text-center text-slate-400">
+                            No hay movimientos que coincidan con el filtro.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredTx.map((tx, idx) => {
+                          const isIncome = tx.tipo?.toLowerCase().includes("ingreso");
+                          return (
+                            <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
+                              <td className="py-2 pr-3 font-mono-tabular text-slate-400 whitespace-nowrap">{tx.fecha}</td>
+                              <td className="py-2 pr-3 text-slate-100 max-w-[220px] truncate">{tx.concepto}</td>
+                              <td className="py-2 pr-3 whitespace-nowrap">
+                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/8 text-slate-300">
+                                  {tx.categoria}
+                                </span>
+                              </td>
+                              <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{tx.metodo}</td>
+                              <td
+                                className={`py-2 text-right font-mono-tabular whitespace-nowrap font-medium ${
+                                  isIncome ? "text-emerald-300" : "text-slate-100"
+                                }`}
+                              >
+                                {isIncome ? "+" : ""}
+                                {eur(tx.importe)}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>

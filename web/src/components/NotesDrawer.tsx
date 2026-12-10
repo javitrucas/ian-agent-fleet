@@ -216,33 +216,53 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
 
         <div className={`${viewMode === "graph" ? "md:col-span-5" : "md:col-span-7"} overflow-y-auto p-6`}>
           {!selectedNote ? (
-            <div className="h-full flex items-center justify-center text-sm text-slate-400">
-              Selecciona una nota para leer su contenido.
+            <div className="h-full flex flex-col items-center justify-center gap-2 text-center">
+              <FileText className="w-8 h-8 text-amber-300/45" aria-hidden="true" />
+              <p className="text-sm text-slate-300 font-medium">Selecciona una nota del vault</p>
+              <p className="text-xs text-slate-400 max-w-xs">
+                Haz clic en cualquier tarjeta o nodo del grafo para leer el documento Markdown completo.
+              </p>
             </div>
           ) : (
-            <article className="space-y-4 max-w-[65ch]">
-              <header className="border-b border-white/10 pb-3.5 space-y-1.5">
-                <p className="font-mono-tabular text-[11px] text-amber-300">{selectedNote.path}</p>
-                <h3 className="font-display text-2xl font-semibold text-white tracking-tight">
-                  {selectedTitle}
-                </h3>
-                {Array.isArray(selectedNote.frontmatter?.tags) && selectedNote.frontmatter.tags.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <Tag className="w-3 h-3 text-slate-400" aria-hidden="true" />
-                    {(selectedNote.frontmatter.tags as string[]).map((t) => (
-                      <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200">
-                        #{t}
+            (() => {
+              const wordCount = selectedNote.content.trim()
+                ? selectedNote.content.trim().split(/\s+/).length
+                : 0;
+              const readMins = Math.max(1, Math.round(wordCount / 180));
+              return (
+                <article className="space-y-4 max-w-[65ch]">
+                  <header className="border-b border-white/10 pb-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-mono-tabular text-[11px] text-amber-300">{selectedNote.path}</p>
+                      <span className="font-mono-tabular text-[10.5px] px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/10 text-slate-400">
+                        {wordCount} palabras · ~{readMins} min lectura
                       </span>
-                    ))}
+                    </div>
+                    <h3 className="font-display text-2xl font-semibold text-white tracking-tight leading-snug">
+                      {selectedTitle}
+                    </h3>
+                    {Array.isArray(selectedNote.frontmatter?.tags) && selectedNote.frontmatter.tags.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <Tag className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                        {(selectedNote.frontmatter.tags as string[]).map((t) => (
+                          <span
+                            key={t}
+                            className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/25 text-amber-200"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </header>
+                  <div className="chat-markdown text-sm text-slate-200 leading-relaxed">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {stripDuplicateLeadingHeading(selectedNote.content, selectedTitle)}
+                    </ReactMarkdown>
                   </div>
-                )}
-              </header>
-              <div className="chat-markdown text-sm text-slate-200 leading-relaxed">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {stripDuplicateLeadingHeading(selectedNote.content, selectedTitle)}
-                </ReactMarkdown>
-              </div>
-            </article>
+                </article>
+              );
+            })()
           )}
         </div>
       </div>

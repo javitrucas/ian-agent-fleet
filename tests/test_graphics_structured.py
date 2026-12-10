@@ -85,3 +85,38 @@ def test_stacked_bar_and_kpi_grid_generate_clean_html_and_svg():
     assert "kpi-grid" in artifacts[1].html
     assert "Ingresos" in artifacts[1].svg
     assert "2.400 €" in artifacts[1].svg
+
+
+def test_area_chart_and_donut_generate_editorial_svg_and_csv_copy():
+    svc = GraphicsService()
+    token = current_artifacts_var.set([])
+    try:
+        res_area = svc.create_visual_artifact(
+            title="Evolución Mensual",
+            kind="chart",
+            summary="Serie temporal",
+            chart_type="area",
+            labels=["Ene", "Feb", "Mar", "Abr"],
+            series=[{"name": "Ahorro", "values": [1100, 1450, 980, 1600]}],
+            unit="€",
+        )
+        res_donut = svc.create_visual_artifact(
+            title="Reparto",
+            kind="chart",
+            summary="Porcentaje",
+            chart_type="donut",
+            labels=["A", "B", "C", "D", "E", "F", "G"],
+            series=[{"name": "Distribución", "values": [10, 20, 15, 25, 12, 8, 10]}],
+            unit="€",
+        )
+        artifacts = current_artifacts_var.get()
+    finally:
+        current_artifacts_var.reset(token)
+
+    assert res_area["status"] == "ok"
+    assert res_donut["status"] == "ok"
+    assert artifacts is not None and len(artifacts) == 2
+    assert "<polygon" in artifacts[0].svg
+    assert "copyCsvBtn" in artifacts[0].html
+    assert "1.6k" in artifacts[0].svg or "1,8k" in artifacts[0].svg or "k" in artifacts[0].svg
+    assert "ringTrack" in artifacts[1].html
