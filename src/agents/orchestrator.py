@@ -52,6 +52,7 @@ from src.core.interfaces import (
 from src.core.memory import PreferenceMemoryStore
 from src.tools.calendar_api import CalendarService, current_session_var
 from src.tools.graphics import current_artifacts_var
+from src.tools.web_search import WebSearchService
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ class OrchestratorService:
         graphics_agent: SpecialistAgent | None = None,
         music_agent: SpecialistAgent | None = None,
         trainer_agent: SpecialistAgent | None = None,
+        web_search_service: WebSearchService | None = None,
         live_tracker: LiveAgentTracker | None = None,
     ) -> None:
         self.llm_client = llm_client
@@ -97,6 +99,7 @@ class OrchestratorService:
         self.graphics_agent = graphics_agent
         self.music_agent = music_agent
         self.trainer_agent = trainer_agent
+        self.web_search_service = web_search_service
         self.live_tracker = live_tracker or LiveAgentTracker()
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
@@ -150,33 +153,44 @@ class OrchestratorService:
             else ""
         )
         trainer_desc = (
-            "8. `delegate_to_trainer` (Matías - Entrenador, Strava): Para consultar entrenamientos recientes, analizar volumen semanal/mensual "
-            "por deporte y registrar entrenos manuales en Strava (con confirmación explícita antes de guardar).\n"
+            "8. `delegate_to_trainer` (Matías - Entrenador, Strava + Meteo): Para consultar entrenamientos recientes, analizar volumen semanal/mensual "
+            "por deporte, consultar previsión meteorológica para entrenos exteriores (running/Hyrox/bici) y registrar entrenos manuales en Strava (con confirmación).\n"
             if self.trainer_agent
+            else ""
+        )
+        web_desc = (
+            "- **Búsqueda y lectura web directa (`web_search`, `web_search_news`, `read_web_page`):** "
+            "Tienes acceso directo a búsqueda web gratuita (`ddgs`) y lectura de URLs públicas en Markdown (`r.jina.ai`) "
+            "(también disponibles en **Aitor** para guardar resúmenes y en **Valencia** para documentación).\n"
+            if self.web_search_service is not None
             else ""
         )
         base_prompt = (
             "Eres **Ian**, el Orquestador de la flota personal de agentes de Javi.\n"
             f"{current_datetime_context(self.settings.timezone)}\n\n"
             "MAPA COMPLETO DE CAPACIDADES DE TU FLOTA:\n"
-            "1. `delegate_to_librarian` (**Aitor · Bibliotecario**, Obsidian):\n"
+            "1. `delegate_to_librarian` (**Aitor · Bibliotecario**, Obsidian + Web):\n"
             "   - Crea, busca, lee, actualiza y reorganiza notas en carpetas base (`00_Inbox/`, `01_Proyectos/`, `02_Areas/`, `03_Diario/`) "
             "y temáticas dinámicas (`Recetas/`, `Gimnasio/`, `Ideas/`, `Recordatorios/`).\n"
             "   - Evita duplicados buscando antes de crear, reutiliza tags del grafo (`list_tags`), ejecuta enlazado semántico "
             "en 2 etapas (`find_semantic_candidates` -> `read_note` -> `link_notes`) y guarda respaldo Git en cada cambio.\n"
             "   - Gestiona **recordatorios unificados** (`create_reminder`, `list_reminders`, `complete_reminder`) que además "
             "sincronizan con el calendario personal y lanzan avisos por Telegram y el Buzón Web.\n"
-            "2. `delegate_to_calendar` (**Claudia · Secretaria**, Google Calendar):\n"
+            "   - Puede buscar en la web y leer URLs (`read_web_page`) para sintetizar lecturas o recetas directamente en el vault.\n"
+            "2. `delegate_to_calendar` (**Claudia · Secretaria**, Google Calendar + Tiempo + Mapas/Rutas):\n"
             "   - Consulta y gestiona todos los calendarios (`Nuestra Calendario` por defecto y `Principal`), incluyendo eventos multi-día.\n"
             "   - Detecta solapamientos distinguiendo franjas horarias vs todo el día (`check_availability`), encuentra huecos libres "
             "(`find_free_slots`), agenda (`create_event`), reprograma rápido por título (`quick_reschedule`), mueve de calendario (`update_event`) "
             "y elimina (`delete_event`) pidiendo confirmación explícita.\n"
+            "   - Consulta **meteorología** (Open-Meteo, `get_weather_forecast`, `check_outdoor_conditions`) para eventos y calcula "
+            "**rutas/tiempos de viaje y lugares** (`geocode_place`, `search_places`, `calculate_route` en coche, a pie o bici vía OSM/OSRM).\n"
             "3. `delegate_to_finance` (**Jaime · Economista**, Google Sheets solo lectura):\n"
             "   - Analiza gastos, ingresos y ahorro (`summarize_expenses`, `read_expense_rows`) separando Consumo vs Inversión y Fijos vs Variables.\n"
             "   - Compara meses o vs media histórica (`compare_periods`), detecta anomalías/suscripciones (`detect_anomalies_and_recurring`) "
             "y proyecta el cierre de mes (`forecast_month_end`).\n"
             f"{graphics_desc}{engineer_desc}{memory_desc}{music_desc}{trainer_desc}\n"
             "CÓMO ORQUESTAR Y ENCADENAR AGENTES CON CRITERIO:\n"
+            f"{web_desc}"
             "- Si una petición combina dominios, coordina pasos claros en paralelo o secuencia: por ejemplo, consulta cifras reales a **Jaime** o agenda a **Claudia** "
             "antes de pedirle una gráfica a **Natalia**.\n"
             "- **Ejecución asíncrona en segundo plano (`run_in_background=true`):** Si el usuario pide guardar/organizar notas o recordatorios (`Aitor`), "
@@ -615,6 +629,12 @@ class OrchestratorService:
                 "forget_preference",
             }
             for dom in req_domains:
+                if dom in {"web", "search"} and self.web_search_service is not None:
+                    for t in self.web_search_service.build_tools():
+                        if t.name not in seen_tool_names:
+                            seen_tool_names.add(t.name)
+                            domain_tools.append(t)
+                    continue
                 ag_key = domain_to_agent.get(dom)
                 spec = self.specialists.get(ag_key or "")
                 if spec is None:
@@ -744,7 +764,7 @@ class OrchestratorService:
                     name="spawn_temporary_subagent",
                     description=(
                         "Crea y ejecuta un subagente temporal con rol, modelo e instrucciones a medida "
-                        "(con acceso opcional de solo lectura a `notes`, `calendar`, `finance`, `repo`)."
+                        "(con acceso opcional de solo lectura a `notes`, `calendar`, `finance`, `repo`, `web`)."
                     ),
                     parameters={
                         "type": "object",
@@ -756,7 +776,7 @@ class OrchestratorService:
                             "tool_domains": {
                                 "type": "array",
                                 "items": {"type": "string"},
-                                "description": "Dominios de lectura opcionales: `notes`, `calendar`, `finance`, `repo`.",
+                                "description": "Dominios de lectura opcionales: `notes`, `calendar`, `finance`, `repo`, `web`.",
                             },
                         },
                         "required": ["role_name", "mission"],
@@ -765,6 +785,8 @@ class OrchestratorService:
                 ),
             ]
         )
+        if self.web_search_service is not None:
+            tools.extend(self.web_search_service.build_tools())
         return tools
 
     def resolve_confirmation(

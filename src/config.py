@@ -97,6 +97,9 @@ class Settings:
     strava_token_path: Path = Path("data/strava_token.json")
     groq_api_key: str = ""
     openrouter_api_key: str = ""
+    use_mock_weather: bool = False
+    use_mock_web_search: bool = False
+    use_mock_maps: bool = False
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -185,6 +188,9 @@ class Settings:
             ),
             groq_api_key=os.getenv("GROQ_API_KEY", "").strip(),
             openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
+            use_mock_weather=_as_bool(os.getenv("USE_MOCK_WEATHER"), False),
+            use_mock_web_search=_as_bool(os.getenv("USE_MOCK_WEB_SEARCH"), False),
+            use_mock_maps=_as_bool(os.getenv("USE_MOCK_MAPS"), False),
         )
 
     def validate_for_runtime(self) -> None:
