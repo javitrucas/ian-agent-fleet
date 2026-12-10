@@ -14,7 +14,7 @@ from src.core.agent_catalog import (
     thinking_level_to_effort,
     thinking_level_to_gemini_budget,
 )
-from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
+from src.core.agy_bridge_client import check_agy_bridge_health, is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.interfaces import (
@@ -170,14 +170,55 @@ class SpecialistAgent:
             default_budget=self.settings.thinking_budget,
         )
         for step in range(self.settings.max_tool_iterations):
-            turn_res = self.llm_client.generate(
-                model=active_model,
-                system_instruction=system_prompt,
-                messages=messages,
-                tools=self.tools,
-                max_output_tokens=token_limit,
-                thinking_budget=effective_budget,
-            )
+            try:
+                turn_res = self.llm_client.generate(
+                    model=active_model,
+                    system_instruction=system_prompt,
+                    messages=messages,
+                    tools=self.tools,
+                    max_output_tokens=token_limit,
+                    thinking_budget=effective_budget,
+                )
+            except Exception as exc:
+                err_low = str(exc).lower()
+                if not self.settings.use_mock_llm and any(
+                    k in err_low for k in ("503", "unavailable", "429", "resource_exhausted", "quota")
+                ):
+                    bridge = check_agy_bridge_health(
+                        self.settings.agy_bridge_url,
+                        token=self.settings.agy_bridge_token,
+                        timeout_sec=0.4,
+                    )
+                    if bridge.get("reachable") and bridge.get("agy_installed"):
+                        logger.warning(
+                            "Especialista %s (%s) en saturación API (%s); failover a agy-cli/gemini-4-hydrogen-low.",
+                            self.name,
+                            active_model,
+                            exc,
+                        )
+                        active_model = "agy-cli/gemini-4-hydrogen-low"
+                        sdk_res = run_agent_via_agy_bridge(
+                            bridge_url=self.settings.agy_bridge_url,
+                            bridge_token=self.settings.agy_bridge_token,
+                            agent_name=self.name,
+                            model_name=active_model,
+                            system_instruction=system_prompt,
+                            prompt_text=task,
+                            tools=self.tools,
+                            session_id=session_id,
+                            turn_id=turn_id,
+                            db=self.db,
+                            max_iterations=self.settings.max_tool_iterations,
+                            effort="low",
+                            on_event=on_event,
+                        )
+                        total_in += sdk_res["input_tokens"]
+                        total_out += sdk_res["output_tokens"]
+                        tools_executed.extend(sdk_res["tools_executed"])
+                        pending_confirmations.extend(sdk_res["pending_confirmations"])
+                        final_text = sdk_res["reply"]
+                        break
+                raise
             total_in += turn_res.input_tokens
             total_out += turn_res.output_tokens
 

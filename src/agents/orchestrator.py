@@ -989,14 +989,61 @@ class OrchestratorService:
                     default_budget=self.settings.thinking_budget,
                 )
                 for _ in range(self.settings.max_tool_iterations):
-                    turn_res = self.llm_client.generate(
-                        model=active_orch_model,
-                        system_instruction=cached_orch_prompt,
-                        messages=messages,
-                        tools=delegation_tools,
-                        max_output_tokens=self.settings.max_output_tokens,
-                        thinking_budget=orch_budget,
-                    )
+                    try:
+                        turn_res = self.llm_client.generate(
+                            model=active_orch_model,
+                            system_instruction=cached_orch_prompt,
+                            messages=messages,
+                            tools=delegation_tools,
+                            max_output_tokens=self.settings.max_output_tokens,
+                            thinking_budget=orch_budget,
+                        )
+                    except Exception as exc:
+                        err_low = str(exc).lower()
+                        if not self.settings.use_mock_llm and any(
+                            k in err_low for k in ("503", "unavailable", "429", "resource_exhausted", "quota")
+                        ):
+                            bridge = check_agy_bridge_health(
+                                self.settings.agy_bridge_url,
+                                token=self.settings.agy_bridge_token,
+                                timeout_sec=0.4,
+                            )
+                            if bridge.get("reachable") and bridge.get("agy_installed"):
+                                logger.warning(
+                                    "Orquestador (%s) saturado en API (%s); failover a agy-cli/gemini-4-hydrogen-low.",
+                                    active_orch_model,
+                                    exc,
+                                )
+                                active_orch_model = "agy-cli/gemini-4-hydrogen-low"
+                                hist_lines = [
+                                    f"{'Usuario' if m['role'] == 'user' else 'Ian'}: {m['content']}"
+                                    for m in history[:-1]
+                                ]
+                                fb_prompt = (
+                                    ("HISTORIAL RECIENTE:\n" + "\n".join(hist_lines) + "\n\nPETICIÓN ACTUAL:\n" + cleaned_text)
+                                    if hist_lines
+                                    else cleaned_text
+                                )
+                                sdk_res = run_agent_via_agy_bridge(
+                                    bridge_url=self.settings.agy_bridge_url,
+                                    bridge_token=self.settings.agy_bridge_token,
+                                    agent_name="orchestrator",
+                                    model_name=active_orch_model,
+                                    system_instruction=cached_orch_prompt,
+                                    prompt_text=fb_prompt,
+                                    tools=delegation_tools,
+                                    session_id=session_id,
+                                    turn_id=turn_id,
+                                    db=self.db,
+                                    max_iterations=self.settings.max_tool_iterations,
+                                    effort="low",
+                                    on_event=on_event,
+                                )
+                                orch_in += sdk_res["input_tokens"]
+                                orch_out += sdk_res["output_tokens"]
+                                final_reply = sdk_res["reply"]
+                                break
+                        raise
                     orch_in += turn_res.input_tokens
                     orch_out += turn_res.output_tokens
 
