@@ -1238,6 +1238,11 @@ class Database:
         "morning_briefing_minute": 30,
         "outdoor_weather_alerts": True,
         "gmail_triage_alerts": True,
+        "sleep_cycle_enabled": True,
+        "sleep_cycle_hour": 3,
+        "sleep_cycle_minute": 0,
+        "vault_gardening_enabled": True,
+        "vault_gardening_weekday": 6,
         "default_city": "Madrid",
         "webhook_secret": "",
     }
@@ -1263,6 +1268,9 @@ class Database:
         cfg["garmin_poll_minutes"] = max(5, min(180, int(cfg["garmin_poll_minutes"])))
         cfg["morning_briefing_hour"] = max(0, min(23, int(cfg["morning_briefing_hour"])))
         cfg["morning_briefing_minute"] = max(0, min(59, int(cfg["morning_briefing_minute"])))
+        cfg["sleep_cycle_hour"] = max(0, min(23, int(cfg["sleep_cycle_hour"])))
+        cfg["sleep_cycle_minute"] = max(0, min(59, int(cfg["sleep_cycle_minute"])))
+        cfg["vault_gardening_weekday"] = max(0, min(6, int(cfg["vault_gardening_weekday"])))
         if not cfg["default_city"]:
             cfg["default_city"] = "Madrid"
         return cfg

@@ -27,6 +27,7 @@ from src.core.media_staging import MediaStagingService
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
+from src.core.vault_gardening import VaultGardenerService
 from src.tools.calendar_api import CalendarService
 from src.tools.engineer import RepoEngineerService
 from src.tools.finance_api import FinanceService
@@ -66,6 +67,7 @@ class AppContainer:
     autonomy_engine: FleetAutonomyEngine | None = None
     context_snapshot: ContextSnapshotService | None = None
     media_staging: MediaStagingService | None = None
+    gardener_service: VaultGardenerService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -179,6 +181,16 @@ def build_app_container(settings: Settings) -> AppContainer:
         calendar_service=calendar_service,
         timezone_name=settings.timezone,
     )
+    gardener_service = VaultGardenerService(
+        db=db,
+        vault_service=vault_service,
+        memory_store=memory_store,
+        calendar_service=calendar_service,
+        finance_service=finance_service,
+        garmin_service=garmin_service,
+        strava_service=strava_service,
+        timezone_name=settings.timezone,
+    )
 
     librarian = build_librarian_agent(
         vault_service=vault_service,
@@ -188,6 +200,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         memory_store=memory_store,
         reminder_service=reminder_service,
         web_search_service=web_search_service,
+        gardener_service=gardener_service,
     )
     calendar_agent = build_calendar_agent(
         calendar_service=calendar_service,
@@ -302,6 +315,10 @@ def build_app_container(settings: Settings) -> AppContainer:
         vault_service=vault_service,
         gmail_service=gmail_service,
         context_snapshot=context_snapshot,
+        gardener_service=gardener_service,
+        sleep_cycle_hour=settings.sleep_cycle_hour,
+        sleep_cycle_minute=settings.sleep_cycle_minute,
+        vault_gardening_weekday=settings.vault_gardening_weekday,
         timezone_name=settings.timezone,
     )
 
@@ -327,4 +344,5 @@ def build_app_container(settings: Settings) -> AppContainer:
         autonomy_engine=autonomy_engine,
         context_snapshot=context_snapshot,
         media_staging=media_staging,
+        gardener_service=gardener_service,
     )

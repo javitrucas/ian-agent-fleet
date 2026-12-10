@@ -5,9 +5,10 @@ from __future__ import annotations
 from src.agents.base import SpecialistAgent, current_datetime_context
 from src.config import Settings
 from src.core.database import Database
-from src.core.interfaces import LLMClient
+from src.core.interfaces import LLMClient, ToolSpec
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
+from src.core.vault_gardening import VaultGardenerService
 from src.tools.obsidian import ObsidianVaultService
 from src.tools.web_search import WebSearchService
 
@@ -21,6 +22,7 @@ def build_librarian_agent(
     memory_store: PreferenceMemoryStore | None = None,
     reminder_service: ReminderNotificationService | None = None,
     web_search_service: WebSearchService | None = None,
+    gardener_service: VaultGardenerService | None = None,
 ) -> SpecialistAgent:
     """Instantiate the Obsidian Librarian specialist agent."""
 
@@ -76,8 +78,13 @@ def build_librarian_agent(
             "6. **SKILL · ADJUNTOS MULTIMODALES (`attach_media_to_note`):** Cuando el usuario haya enviado una foto o audio "
             "en el chat reciente (verás su `media_id` como `med_...` en el contexto) y pida guardarlo o incorporarlo a una nota, "
             "usa `attach_media_to_note(note_path, media_id, caption, section, include_analysis=True)`.\n"
+            "7. **CONTRATO EDITORIAL OBLIGATORIO:**\n"
+            "   - Redacta en prosa natural, clara y humana (prohibidas las listas robóticas repetitivas sin contexto).\n"
+            "   - Frontmatter YAML uniforme y completo (`title`, `created`, `updated`, `tags`, `area`, `status`, `summary`).\n"
+            "   - Incluye un callout `> [!summary]` de 2–3 líneas al inicio de notas de proyecto, reunión o investigación.\n"
+            "   - Usa tablas Markdown automáticamente para comparativas, métricas o fechas, y bloques `mermaid` (`flowchart`, `sequenceDiagram`, `timeline`) cuando clarifiquen decisiones o flujos.\n"
             f"{reminders_block}{web_block}"
-            "7. Responde como un humano claro y directo en español: indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
+            "8. Responde como un humano claro y directo en español: indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
             f"{prefs_block}"
         )
 
@@ -86,6 +93,18 @@ def build_librarian_agent(
         tools.extend(reminder_service.build_tools())
     if web_search_service is not None:
         tools.extend(web_search_service.build_tools())
+    if gardener_service is not None:
+        tools.append(
+            ToolSpec(
+                name="run_vault_gardening",
+                description=(
+                    "Ejecuta la jardinería del vault bajo demanda: detecta notas huérfanas y añade enlaces [[wikilink]] "
+                    "semánticos, normaliza frontmatter YAML faltante y regenera los MOCs (`MOCs/*.md`)."
+                ),
+                parameters={"type": "object", "properties": {}},
+                func=lambda: gardener_service.run_vault_gardening(force=True),
+            )
+        )
 
     return SpecialistAgent(
         name="librarian",

@@ -36,8 +36,12 @@ AREA_SEED_FILES = (
 
 BASE_TEMPLATE_REL = Path("_templates") / "nota_base.md"
 BASE_TEMPLATE_CONTENT = """---
-tags: []
+title: "{{title}}"
+created: "{{date}}"
 updated: "{{date}}"
+tags: []
+area: "Personal"
+status: "activo"
 summary: "{{summary}}"
 ---
 
@@ -559,9 +563,14 @@ class ObsidianVaultService:
         template_raw = template_path.read_text(encoding="utf-8") if template_path.exists() else BASE_TEMPLATE_CONTENT
         meta, body_tpl = _parse_frontmatter(template_raw)
         clean_tags = [str(t).strip().lower() for t in (tags or []) if str(t).strip()]
+        clean_title_str = title.strip()
+        meta["title"] = clean_title_str
+        meta.setdefault("created", today)
         meta["tags"] = list(dict.fromkeys(clean_tags))
         meta["updated"] = today
-        meta["summary"] = summary or f"Nota sobre {title.strip()}"
+        meta["area"] = folder_clean.split("/", 1)[0]
+        meta.setdefault("status", "activo")
+        meta["summary"] = summary or f"Nota sobre {clean_title_str}"
 
         cleaned_content = content.strip()
         heading_line = f"# {title.strip()}"

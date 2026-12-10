@@ -112,6 +112,10 @@ class FleetAutonomyEngine:
         vault_service: ObsidianVaultService | None = None,
         gmail_service: GmailService | None = None,
         context_snapshot: Any | None = None,
+        gardener_service: Any | None = None,
+        sleep_cycle_hour: int = 3,
+        sleep_cycle_minute: int = 0,
+        vault_gardening_weekday: int = 6,
         timezone_name: str = "Europe/Madrid",
     ) -> None:
         self.db = db
@@ -123,6 +127,10 @@ class FleetAutonomyEngine:
         self.vault_service = vault_service
         self.gmail_service = gmail_service
         self.context_snapshot = context_snapshot
+        self.gardener_service = gardener_service
+        self.sleep_cycle_hour = max(0, min(23, int(sleep_cycle_hour)))
+        self.sleep_cycle_minute = max(0, min(59, int(sleep_cycle_minute)))
+        self.vault_gardening_weekday = max(0, min(6, int(vault_gardening_weekday)))
         self.timezone_name = timezone_name or "Europe/Madrid"
         self._last_run_monotonic: dict[str, float] = {}
         self._run_lock = asyncio.Lock()
@@ -756,6 +764,14 @@ class FleetAutonomyEngine:
                 results["gmail_triage"] = await asyncio.to_thread(
                     self.triage_important_emails, force=force, pending_tg_messages=pending_tg
                 )
+            if clean in {"sleep_cycle", "night", "nightly"} and self.gardener_service is not None:
+                results["sleep_cycle"] = await asyncio.to_thread(
+                    self.gardener_service.run_sleep_cycle, force=force
+                )
+            if clean in {"gardening", "vault_gardening", "vault"} and self.gardener_service is not None:
+                results["vault_gardening"] = await asyncio.to_thread(
+                    self.gardener_service.run_vault_gardening, force=force
+                )
 
         for msg in pending_tg:
             await self._send_telegram(telegram_send_fn, msg)
@@ -806,6 +822,23 @@ class FleetAutonomyEngine:
                 if self._due("context_snapshot", 720.0, mono):
                     snap = await asyncio.to_thread(self.context_snapshot.refresh, force=True)
                     executed["context_snapshot"] = {"status": "ok", "updated_at": snap.get("updated_at", "")}
+
+            if self.gardener_service is not None:
+                tz = _safe_tz(self.timezone_name)
+                now_local = datetime.now(tz)
+                if cfg.get("sleep_cycle_enabled", True) and self._due("sleep_cycle", 300.0, mono):
+                    target_h = int(cfg.get("sleep_cycle_hour", self.sleep_cycle_hour))
+                    target_m = int(cfg.get("sleep_cycle_minute", self.sleep_cycle_minute))
+                    if (now_local.hour, now_local.minute) >= (target_h, target_m):
+                        executed["sleep_cycle"] = await asyncio.to_thread(
+                            self.gardener_service.run_sleep_cycle, force=False
+                        )
+                if cfg.get("vault_gardening_enabled", True) and self._due("vault_gardening", 1800.0, mono):
+                    target_wd = int(cfg.get("vault_gardening_weekday", self.vault_gardening_weekday))
+                    if now_local.weekday() == target_wd:
+                        executed["vault_gardening"] = await asyncio.to_thread(
+                            self.gardener_service.run_vault_gardening, force=False
+                        )
 
         for msg in pending_tg:
             await self._send_telegram(telegram_send_fn, msg)
