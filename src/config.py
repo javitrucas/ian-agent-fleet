@@ -72,6 +72,7 @@ class Settings:
     git_user_email: str
     log_level: str
     google_extra_calendars: str = ""
+    google_oauth_client_path: Path = Path("credentials/client_secret.json")
     tts_mode: str = "auto"
     tts_voice: str = "es-ES-AlvaroNeural"
     tts_max_chars: int = 600
@@ -125,6 +126,10 @@ class Settings:
             google_token_path=_resolve_container_or_local_path(
                 os.getenv("GOOGLE_TOKEN_PATH", "/app/data/google_token.json"),
                 "data/google_token.json",
+            ),
+            google_oauth_client_path=_resolve_container_or_local_path(
+                os.getenv("GOOGLE_OAUTH_CLIENT_PATH", "/app/credentials/client_secret.json"),
+                "credentials/client_secret.json",
             ),
             google_calendar_id=os.getenv("GOOGLE_CALENDAR_ID", "primary").strip() or "primary",
             google_extra_calendars=os.getenv("GOOGLE_EXTRA_CALENDARS", "").strip(),

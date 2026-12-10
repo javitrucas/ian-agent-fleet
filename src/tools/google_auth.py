@@ -11,6 +11,41 @@ from google.oauth2 import service_account
 from google.oauth2.credentials import Credentials
 
 
+def _load_or_refresh_oauth_token(token_path: Path, scopes: Sequence[str]) -> Credentials:
+    """Load an existing OAuth2 user token from `token_path` and refresh it when expired."""
+    creds: Credentials | None = None
+    if token_path.exists():
+        creds = Credentials.from_authorized_user_file(str(token_path), scopes=list(scopes))
+
+    if creds and creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+        token_path.parent.mkdir(parents=True, exist_ok=True)
+        token_path.write_text(creds.to_json(), encoding="utf-8")
+        return creds
+
+    if creds and creds.valid:
+        return creds
+
+    raise RuntimeError(
+        f"Las credenciales OAuth requieren un token válido en '{token_path}'. "
+        "Genera el token en local con `python scripts/generate_google_oauth_token.py` "
+        "y súbelo a ./data/google_token.json."
+    )
+
+
+def load_oauth_user_credentials(
+    client_secret_path: Path,
+    token_path: Path,
+    scopes: Sequence[str],
+) -> Credentials:
+    """Load user-level OAuth2 credentials (for Gmail and personal Google APIs)."""
+    if not client_secret_path.exists() and not token_path.exists():
+        raise FileNotFoundError(
+            f"No se encontró ni '{client_secret_path}' ni el token '{token_path}' para OAuth de usuario."
+        )
+    return _load_or_refresh_oauth_token(token_path, scopes)
+
+
 def load_google_credentials(
     credentials_path: Path,
     token_path: Path,
@@ -30,22 +65,4 @@ def load_google_credentials(
             scopes=list(scopes),
         )
 
-    # OAuth2 token flow (token_path must already exist or be refreshed inside headless container)
-    creds: Credentials | None = None
-    if token_path.exists():
-        creds = Credentials.from_authorized_user_file(str(token_path), scopes=list(scopes))
-
-    if creds and creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-        token_path.parent.mkdir(parents=True, exist_ok=True)
-        token_path.write_text(creds.to_json(), encoding="utf-8")
-        return creds
-
-    if creds and creds.valid:
-        return creds
-
-    raise RuntimeError(
-        f"Las credenciales OAuth requieren un token válido en '{token_path}'. "
-        "Para entornos headless con Docker/Podman se recomienda usar una Service Account "
-        "o generar primero el token OAuth y montarlo en ./data/google_token.json."
-    )
+    return _load_or_refresh_oauth_token(token_path, scopes)
