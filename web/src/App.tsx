@@ -4,14 +4,19 @@ import remarkGfm from "remark-gfm";
 import {
   Activity,
   Bell,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   LayoutGrid,
   Loader2,
+  MessageSquare,
+  Pencil,
   Phone,
   PhoneOff,
+  Plus,
   Send,
+  Trash2,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -27,6 +32,7 @@ import type {
   BackendOverviewResponse,
   CalendarEventItem,
   CalendarResponse,
+  ChatConversationItem,
   ChatHistoryResponse,
   ChatMessageRecord,
   DrawerKind,
@@ -68,7 +74,7 @@ const VisualArtifactModal = lazy(() =>
   import("./components/VisualArtifactModal").then((m) => ({ default: m.VisualArtifactModal })),
 );
 
-const WEB_SESSION_ID = "web:local";
+const DEFAULT_WEB_SESSION_ID = "web:local";
 
 const DRAWER_MENU_ITEMS = [
   { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
@@ -253,9 +259,25 @@ export function App() {
   const [lastFailedText, setLastFailedText] = useState<string | null>(null);
 
   const [inputText, setInputText] = useState("");
+  const [activeSessionId, setActiveSessionId] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem("ian_active_session_id");
+      return saved && saved.startsWith("web:") ? saved : DEFAULT_WEB_SESSION_ID;
+    } catch {
+      return DEFAULT_WEB_SESSION_ID;
+    }
+  });
+  const [conversations, setConversations] = useState<ChatConversationItem[]>([]);
+  const [convMenuOpen, setConvMenuOpen] = useState(false);
+  const [editingConvId, setEditingConvId] = useState<string | null>(null);
+  const [editingConvTitle, setEditingConvTitle] = useState("");
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
   const [maxHistoryContext, setMaxHistoryContext] = useState(12);
   const [pendingConfs, setPendingConfs] = useState<PendingConfirmation[]>([]);
+
+  const activeSessionRef = useRef(activeSessionId);
+  activeSessionRef.current = activeSessionId;
+  const convMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [openDrawer, setOpenDrawer] = useState<DrawerKind>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -390,9 +412,21 @@ export function App() {
     }
   }, [runtimeSettings?.theme]);
 
-  const fetchChatHistory = useCallback(async () => {
+  const fetchConversations = useCallback(async () => {
     try {
-      const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(WEB_SESSION_ID)}&limit=80`);
+      const res = await fetch("/api/conversations");
+      if (res.ok) {
+        const data = await res.json();
+        setConversations(Array.isArray(data.conversations) ? data.conversations : []);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  const fetchChatHistory = useCallback(async (sid = activeSessionRef.current) => {
+    try {
+      const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(sid)}&limit=80`);
       if (res.ok) {
         const data: ChatHistoryResponse = await res.json();
         setMessages(data.messages || []);
@@ -402,6 +436,15 @@ export function App() {
       // ignore initial offline error
     }
   }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("ian_active_session_id", activeSessionId);
+    } catch {
+      // ignore storage failure
+    }
+    fetchChatHistory(activeSessionId);
+  }, [activeSessionId, fetchChatHistory]);
 
   const fetchSettings = useCallback(async (refreshUsage = false) => {
     try {
@@ -431,7 +474,7 @@ export function App() {
 
   const fetchLiveAgents = useCallback(async () => {
     try {
-      const res = await fetch(`/api/agents/live?session_id=${encodeURIComponent(WEB_SESSION_ID)}`);
+      const res = await fetch(`/api/agents/live?session_id=${encodeURIComponent(activeSessionRef.current)}`);
       if (res.ok) {
         const snap: LiveAgentsSnapshot = await res.json();
         setLiveJobsSnap(snap);
@@ -443,12 +486,12 @@ export function App() {
 
   useEffect(() => {
     fetchSettings();
-    fetchChatHistory();
+    fetchConversations();
     fetchNotifications();
     fetchLiveAgents();
     const timer = window.setInterval(fetchNotifications, 30000);
     return () => window.clearInterval(timer);
-  }, [fetchSettings, fetchChatHistory, fetchNotifications, fetchLiveAgents]);
+  }, [fetchSettings, fetchConversations, fetchNotifications, fetchLiveAgents]);
 
   // Fast live polling while any agent/background worker is active
   const hasRunningJobs = avatarState === "thinking" || liveJobsSnap.running.length > 0;
@@ -512,6 +555,10 @@ export function App() {
     const onPointerDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
+      }
+      if (convMenuRef.current && !convMenuRef.current.contains(e.target as Node)) {
+        setConvMenuOpen(false);
+        setEditingConvId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -586,7 +633,7 @@ export function App() {
       const res = await fetch(
         `/api/calendar?start=${encodeURIComponent(start)}&end=${encodeURIComponent(
           end,
-        )}&max_results=250&session_id=${encodeURIComponent(WEB_SESSION_ID)}`,
+        )}&max_results=250&session_id=${encodeURIComponent(activeSessionRef.current)}`,
         { signal: ctrl.signal },
       );
       if (res.ok) setCalendarData(await res.json());
@@ -732,11 +779,68 @@ export function App() {
   };
 
   const handleClearHistory = useCallback(async () => {
-    await fetch(`/api/chat/history?session_id=${encodeURIComponent(WEB_SESSION_ID)}`, { method: "DELETE" });
+    const sid = activeSessionRef.current;
+    await fetch(`/api/chat/history?session_id=${encodeURIComponent(sid)}`, { method: "DELETE" });
     setMessages([]);
     setPendingConfs([]);
+    fetchConversations();
     if (openDrawerRef.current === "backend") fetchBackend();
-  }, [fetchBackend]);
+  }, [fetchBackend, fetchConversations]);
+
+  const handleCreateConversation = useCallback(async () => {
+    const res = await fetch("/api/conversations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Nueva conversación" }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const created: ChatConversationItem | undefined = data.conversation;
+      if (created?.session_id) {
+        setActiveSessionId(created.session_id);
+        setMessages([]);
+        setPendingConfs([]);
+        setConvMenuOpen(false);
+        fetchConversations();
+      }
+    }
+  }, [fetchConversations]);
+
+  const handleSelectConversation = useCallback((sid: string) => {
+    setActiveSessionId(sid);
+    setPendingConfs([]);
+    setConvMenuOpen(false);
+    setEditingConvId(null);
+  }, []);
+
+  const handleRenameConversation = useCallback(
+    async (sid: string, nextTitle: string) => {
+      const clean = nextTitle.trim();
+      if (!clean) return;
+      const res = await fetch(`/api/conversations/${encodeURIComponent(sid)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: clean }),
+      });
+      if (res.ok) {
+        setEditingConvId(null);
+        fetchConversations();
+      }
+    },
+    [fetchConversations],
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (sid: string) => {
+      await fetch(`/api/conversations/${encodeURIComponent(sid)}`, { method: "DELETE" });
+      if (sid === activeSessionRef.current) {
+        setActiveSessionId(DEFAULT_WEB_SESSION_ID);
+        fetchChatHistory(DEFAULT_WEB_SESSION_ID);
+      }
+      fetchConversations();
+    },
+    [fetchChatHistory, fetchConversations],
+  );
 
   const handleResolveConfirmation = async (id: number, approve: boolean, allowOverlap = false) => {
     setAvatarState("thinking");
@@ -746,7 +850,7 @@ export function App() {
       const res = await fetch(`/api/confirmations/${id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: WEB_SESSION_ID, approve, allow_overlap: allowOverlap }),
+        body: JSON.stringify({ session_id: activeSessionRef.current, approve, allow_overlap: allowOverlap }),
       });
       const data = await res.json();
       setPendingConfs(data.pending_confirmations || []);
@@ -804,7 +908,7 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: text,
-          session_id: WEB_SESSION_ID,
+          session_id: activeSessionRef.current,
           speak: null,
         }),
       });
@@ -961,6 +1065,7 @@ export function App() {
               playReplyVoice(payload.reply, payload.audio_b64, payload.audio_mime, usedAgents);
             }
             fetchLiveAgents();
+            fetchConversations();
             refreshOpenDrawer();
           } else if (payload.type === "reply_audio") {
             setActiveToolLabel(null);
@@ -1014,7 +1119,7 @@ export function App() {
         const ext = blob.type.includes("wav") ? "wav" : "webm";
         const form = new FormData();
         form.append("audio", blob, `call_turn.${ext}`);
-        form.append("session_id", WEB_SESSION_ID);
+        form.append("session_id", activeSessionRef.current);
 
         const res = await fetch("/api/chat/audio", { method: "POST", body: form });
         if (!res.ok) throw new Error("Error procesando el turno de audio.");
@@ -1393,19 +1498,143 @@ export function App() {
           />
         </div>
 
-        {/* Central Chat Column (Gemini / ChatGPT style reading flow + inline charts & images) */}
+        {/* Central Chat Column (Gemini / ChatGPT style reading flow + Multi-Conversation Bar) */}
         <section
           aria-label="Conversación con Ian"
           className={`flex-1 min-w-0 min-h-0 flex flex-col ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
-          {messages.length > 0 && (
-            <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between text-[11px] text-slate-400 border-b border-white/5 shrink-0">
-              <span>
-                Conversación ({messages.length} · ventana activa: {maxHistoryContext})
-              </span>
-              <ConfirmClearButton onConfirm={handleClearHistory} variant="ghost" />
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
+            <div ref={convMenuRef} className="relative flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setConvMenuOpen((v) => !v)}
+                aria-expanded={convMenuOpen}
+                className="pressable glass-pill px-2.5 py-1 rounded-full flex items-center gap-1.5 text-slate-200 hover:text-white max-w-[230px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+              >
+                <MessageSquare className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+                <span className="truncate font-medium">
+                  {conversations.find((c) => c.session_id === activeSessionId)?.title ||
+                    (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")}
+                </span>
+                <span className="text-[10px] text-slate-400 shrink-0">
+                  ({Math.max(1, conversations.length)})
+                </span>
+                <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCreateConversation}
+                aria-label="Nueva conversación"
+                title="Crear nueva conversación"
+                className="pressable px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 inline-flex items-center gap-1 shrink-0"
+              >
+                <Plus className="w-3 h-3" aria-hidden="true" />
+                <span>Nueva</span>
+              </button>
+
+              {convMenuOpen && (
+                <div className="dropdown-panel absolute left-0 top-full mt-1.5 w-80 max-w-[88vw] glass-dropdown rounded-2xl p-2 shadow-2xl z-30 border border-white/10 space-y-1 max-h-80 overflow-y-auto">
+                  {conversations.map((conv) => {
+                    const isActive = conv.session_id === activeSessionId;
+                    const isEditing = editingConvId === conv.session_id;
+                    return (
+                      <div
+                        key={conv.session_id}
+                        className={`rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-colors ${
+                          isActive ? "bg-amber-500/15 border border-amber-400/30" : "hover:bg-white/[0.05]"
+                        }`}
+                      >
+                        {isEditing ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleRenameConversation(conv.session_id, editingConvTitle);
+                            }}
+                            className="flex items-center gap-1.5 flex-1 min-w-0"
+                          >
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingConvTitle}
+                              onChange={(e) => setEditingConvTitle(e.target.value)}
+                              className="flex-1 min-w-0 bg-black/30 border border-white/15 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Guardar nombre"
+                              className="p-1 text-emerald-300 hover:text-emerald-200"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectConversation(conv.session_id)}
+                              className="flex-1 min-w-0 text-left"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-xs truncate ${
+                                    isActive ? "text-amber-100 font-medium" : "text-slate-200"
+                                  }`}
+                                >
+                                  {conv.title}
+                                </span>
+                                <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                                  {conv.message_count}
+                                </span>
+                              </div>
+                              {conv.last_message && (
+                                <p className="text-[10.5px] text-slate-400 truncate mt-0.5">{conv.last_message}</p>
+                              )}
+                            </button>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingConvId(conv.session_id);
+                                  setEditingConvTitle(conv.title);
+                                }}
+                                aria-label={`Renombrar ${conv.title}`}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              {conv.session_id !== DEFAULT_WEB_SESSION_ID && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteConversation(conv.session_id)}
+                                  aria-label={`Eliminar ${conv.title}`}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
+
+            {messages.length > 0 ? (
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="hidden sm:inline text-[10.5px] text-slate-500">
+                  {messages.length} msgs · ctx {maxHistoryContext}
+                </span>
+                <ConfirmClearButton onConfirm={handleClearHistory} variant="ghost" />
+              </div>
+            ) : (
+              <span className="text-[10.5px] text-slate-500 shrink-0">Hilo limpio</span>
+            )}
+          </div>
 
           <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
             {messages.length === 0 ? (
@@ -1725,7 +1954,7 @@ export function App() {
             await fetch("/api/calendar/events", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...payload, session_id: WEB_SESSION_ID }),
+              body: JSON.stringify({ ...payload, session_id: activeSessionRef.current }),
             });
             await fetchCalendar(calendarView, calendarAnchor);
           }}
@@ -1776,7 +2005,7 @@ export function App() {
             await fetch("/api/memory/learn", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ session_id: WEB_SESSION_ID, limit: 12 }),
+              body: JSON.stringify({ session_id: activeSessionRef.current, limit: 12 }),
             });
             await fetchBackend();
           }}

@@ -437,3 +437,60 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         assert tts_types.index("reply") < tts_types.index("reply_audio")
     finally:
         container.db.close()
+
+
+def test_conversations_crud_and_auto_titling(tmp_path: Path) -> None:
+    container = build_app_container(_make_settings(tmp_path))
+    try:
+        app = create_web_app(container)
+        client = TestClient(app)
+
+        # Default list should ensure web:local exists
+        r_list = client.get("/api/conversations")
+        assert r_list.status_code == 200
+        convs = r_list.json()["conversations"]
+        assert any(c["session_id"] == "web:local" for c in convs)
+
+        # Create new conversation
+        r_create = client.post("/api/conversations", json={"title": "Plan Home Lab"})
+        assert r_create.status_code == 200
+        created = r_create.json()["conversation"]
+        sid = created["session_id"]
+        assert created["title"] == "Plan Home Lab"
+
+        # Send a message in another newly created conversation to test auto-titling
+        r_create_auto = client.post("/api/conversations", json={})
+        assert r_create_auto.status_code == 200
+        auto_sid = r_create_auto.json()["conversation"]["session_id"]
+        with client.stream(
+            "POST",
+            "/api/chat",
+            json={"message": "Revisa mis notas de arquitectura del servidor", "session_id": auto_sid, "speak": False},
+        ) as resp:
+            assert resp.status_code == 200
+            for _ in resp.iter_lines():
+                pass
+
+        r_list_after = client.get("/api/conversations")
+        assert r_list_after.status_code == 200
+        by_id = {c["session_id"]: c for c in r_list_after.json()["conversations"]}
+        assert auto_sid in by_id
+        assert "arquitectura" in by_id[auto_sid]["title"].lower()
+        assert by_id[auto_sid]["message_count"] >= 2
+
+        # Rename conversation
+        r_patch = client.patch(f"/api/conversations/{sid}", json={"title": "Home Lab v2"})
+        assert r_patch.status_code == 200
+        assert r_patch.json()["conversation"]["title"] == "Home Lab v2"
+
+        # Delete custom conversation
+        r_del = client.delete(f"/api/conversations/{sid}")
+        assert r_del.status_code == 200
+        assert r_del.json()["status"] == "deleted"
+
+        # Deleting web:local should clear messages instead of failing
+        r_del_def = client.delete("/api/conversations/web:local")
+        assert r_del_def.status_code == 200
+        assert r_del_def.json()["status"] == "deleted"
+    finally:
+        container.db.close()
