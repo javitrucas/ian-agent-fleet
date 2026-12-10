@@ -59,10 +59,11 @@ def build_librarian_agent(
             "Llama primero a `read_note` sobre **ambas** notas para comprobar con tu criterio si existe una conexión "
             "real y útil (por ejemplo: una rutina del gimnasio con una receta alta en proteína, o una idea con un proyecto). "
             "Solo si de verdad aporta valor, llama a `link_notes(source_path, target_path, reason, shared_tags, bidirectional=True)`.\n"
-            "4. **Plantilla y respaldo Git:** Al usar `create_note`, no repitas `# Título` al inicio de `content` porque la plantilla ya lo pone. "
+            "4. **Listado y lectura rápida:** Cuando pidan resumir o listar notas recientes, llama UNA única vez a `list_notes(folder='')` (ya devuelve todas las notas recientes del vault) y evita repetir `list_notes` por carpeta.\n"
+            "5. **Plantilla y respaldo Git:** Al usar `create_note`, no repitas `# Título` al inicio de `content` porque la plantilla ya lo pone. "
             "Todas tus escrituras y movimientos crean commit automático en Git antes y después.\n"
             f"{reminders_block}"
-            "5. Responde en español cercano y natural, citando las rutas exactas cuando crees o edites notas, y sin muletillas robóticas."
+            "6. Responde en español cercano y natural, citando las rutas exactas cuando crees o edites notas, y sin muletillas robóticas."
             f"{prefs_block}"
         )
 

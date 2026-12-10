@@ -214,7 +214,7 @@ class GoogleGenAIClient:
     ) -> Any:
         """Execute generate_content with fast thinking_config fallback and 503/429 resilience."""
         ordered_models: list[str] = []
-        for candidate_m in (model, fallback_model, "gemini-flash-lite-latest", "gemini-3-flash-preview"):
+        for candidate_m in (model, fallback_model, "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3-flash-preview"):
             if candidate_m and candidate_m not in ordered_models:
                 ordered_models.append(candidate_m)
 
