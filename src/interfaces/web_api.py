@@ -34,6 +34,7 @@ from src.core.agent_catalog import (
 from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
 from src.core.vault_provenance import personal_writer
 from src.factory import AppContainer
+from src.interfaces.mcp_server import install_mcp
 from src.interfaces.web_security import install_web_security
 from src.tools.calendar_api import _get_tz, current_session_var
 
@@ -286,6 +287,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         allowed_hosts_raw=container.settings.web_allowed_hosts,
     )
     dist_dir = static_dir or (Path.cwd() / "web" / "dist")
+    install_mcp(app, container)
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:

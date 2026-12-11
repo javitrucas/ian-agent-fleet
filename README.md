@@ -1,58 +1,134 @@
-# Flota de Agentes Personales (Iteración 1 — Demo Local Contenerizada)
+# Ian · Flota de agentes personales
 
-Demo local 100 % contenerizada (**Docker** o **Podman** indistintamente) de una flota de agentes personales en Python con interfaz única por **Telegram (long-polling)**, persistencia en **SQLite**, respaldos automáticos en **Git** para un vault de **Obsidian** y modo simulador realista para **Google Calendar** y **Google Sheets**.
+Flota de agentes en Python coordinada por **Ian** (orquestador), con **Telegram** como canal
+principal, una **web** (React + FastAPI) para ver y hablar con los agentes, y un **servidor MCP**
+para usarla desde Claude Code u otros clientes. Persistencia en **SQLite**, notas en un vault de
+**Obsidian** con respaldo en **Git**, y todas las integraciones con modo simulador para probar a 0 €.
 
-La lógica de negocio, herramientas, agentes y base de datos están completamente desacoplados de Telegram (`src/factory.py` + `src/agents/orchestrator.py`), listos para exponer una API REST / Web App en la segunda iteración sin reescribir los agentes.
+| Agente | Oficio | Qué hace |
+| :--- | :--- | :--- |
+| **Ian** | Orquestador | Entiende la petición, delega en uno o varios especialistas, programa tareas y sintetiza |
+| **Claudia** | Secretaria | Google Calendar, Gmail, tiempo, mapas y rutas |
+| **Aitor** | Bibliotecario | Notas de Obsidian, enlazado semántico, recordatorios |
+| **Jaime** | Economista | Gastos e ingresos desde Google Sheets (solo lectura), anomalías y previsión |
+| **Natalia** | Analista de datos | pandas / scikit-learn / matplotlib en un proceso aislado |
+| **Valencia** | Ingeniero | Explica el repo y lanza tareas en ramas aisladas con tests, PR y CI |
+| **Maia** | Memoria | Preferencias, hechos personales y memoria episódica |
+| **Sofía** | Músico | Spotify |
+| **Matías** | Entrenador | Garmin, Strava, gimnasio en Obsidian y meteo |
+| **Mr. Che** | Profesor | Idiomas, flashcards con repetición espaciada y audio nativo |
+| **Elias** | Navegante | Navegador real (Chromium headless) hasta el paso de pago, nunca paga |
+
+La identidad de cada agente y el texto con el que Ian decide cuándo delegarle viven en
+[`src/agents/fleet.yaml`](src/agents/fleet.yaml): para ajustar cuándo se usa un agente no hace
+falta tocar código. Sus herramientas y su prompt propio están en `src/agents/<agente>.py`.
 
 ---
 
-## Arquitectura del proyecto
+## Arquitectura
 
 ```text
-.
-├── Dockerfile                  # python:3.11-slim + git configurado globalmente
-├── docker-compose.yml          # Compatible con Docker Compose y Podman Compose (sin puertos)
-├── requirements.txt
-├── requirements-dev.txt
-├── .env.example
-├── credentials/                # Montado en :ro para credenciales de Google
-├── data/                       # SQLite (/app/data/demo.db) y estado del simulador
-├── vault_demo/                 # Vault de Obsidian montado en local (auto-inicializado + Git)
-├── src/
-│   ├── main.py                 # Entrypoint del contenedor
-│   ├── config.py               # Configuración desde .env
-│   ├── factory.py              # Composition root reutilizable por Telegram y futura API REST
-│   ├── core/
-│   │   ├── interfaces.py       # Protocolos agnósticos de proveedor LLM y herramientas
-│   │   ├── database.py         # SQLite (mensajes, agent_runs, tool_calls, confirmaciones)
-│   │   ├── llm_gemini.py       # SDK oficial google-genai con límites estrictos de coste
-│   │   └── llm_mock.py         # Simulador LLM local ($0) para pruebas sin API key
-│   ├── tools/
-│   │   ├── obsidian.py         # Vault init + git commit pre-edición + 5 herramientas
-│   │   ├── calendar_api.py     # Google Calendar + simulador + chequeo solapamientos + confirmación
-│   │   ├── finance_api.py      # Google Sheets (readonly) + simulador realista de gastos
-│   │   └── google_auth.py      # Carga de Service Account / OAuth token
-│   ├── agents/
-│   │   ├── base.py             # Runner acotado con auditoría en SQLite
-│   │   ├── librarian.py        # Agente Bibliotecario (Obsidian)
-│   │   ├── calendar_agent.py   # Agente Calendario
-│   │   ├── finance_agent.py    # Agente Finanzas (solo lectura)
-│   │   └── orchestrator.py     # Agente Orquestador desacoplado
-│   └── interfaces/
-│       └── telegram_bot.py     # Bot Telegram long-polling restringido a TELEGRAM_ALLOWED_USER_ID
-└── tests/                      # Suite de pruebas unitarias y de integración
+Telegram ─┐                       ┌─ Claudia · Aitor · Jaime · Natalia · Valencia
+Web (SPA) ├─► Ian (orquestador) ──┤   Maia · Sofía · Matías · Mr. Che · Elias
+MCP /mcp ─┘   router rápido        └─ herramientas (Google, Obsidian, Garmin, web, …)
+              + router de modelos (Gemini / Groq / OpenRouter, con cuota y presupuesto)
+                      │
+          SQLite (mensajes, auditoría, trazas, memoria, trabajos) · Vault Obsidian + Git
+```
+
+```text
+src/
+├── main.py                 # Entrypoint: Telegram + web + MCP + bucle de autonomía
+├── factory.py              # Composition root (lo comparten todos los canales)
+├── agents/                 # Ian, especialistas y fleet.yaml (definición declarativa)
+├── core/                   # Router de modelos, memoria, confirmaciones, presupuesto, trazas…
+├── tools/                  # Integraciones (Calendar, Gmail, Obsidian, Garmin, navegador…)
+└── interfaces/             # telegram_bot.py, web_api.py, mcp_server.py, web_security.py
+evals/                      # Evals de enrutado (CI) y de comportamiento en vivo
+tests/                      # pytest
+web/                        # React 18 + Vite + Tailwind
 ```
 
 ---
 
-## Nota importante sobre Modelos IA y Costes
+## Fiabilidad y seguridad
+
+* **Las acciones destructivas o hacia fuera nunca las aprueba un modelo.** Borrar o mover eventos,
+  enviar correos, lanzar o mergear tareas del Taller, borrar mazos o programaciones quedan
+  pendientes hasta que tú las apruebas.
+* **Defensa ante inyección de prompt.** Webs, resultados de búsqueda, correos y el navegador son
+  contenido de terceros: se etiquetan como "no fiable" para el modelo y, en cuanto un turno los ha
+  leído, crear eventos, programar tareas, guardar memoria o cambiar modelos también pasan a pedir
+  tu aprobación. Leer sigue siendo libre.
+* **Bandeja única de aprobaciones.** `/pendientes` en Telegram (o `GET /api/confirmations`)
+  muestra todo lo que espera tu visto bueno, venga del canal que venga (web, Telegram o una tarea
+  programada). Caducan a las `CONFIRMATION_TTL_HOURS` (24 h por defecto).
+* **Trabajos en segundo plano duraderos.** Se registran en SQLite: si el servicio se reinicia (por
+  ejemplo en un despliegue) te avisa de qué tareas se interrumpieron, en lugar de perderlas en silencio.
+* **Docker:** healthcheck, `no-new-privileges`, logs rotados y, dentro del montaje del repo que usa
+  Valencia, `.env`, `credentials/`, `data/` y el vault quedan ocultos.
+
+## Coste
+
+* **Presupuesto diario** (`DAILY_BUDGET_USD`): aviso por Telegram al 80 %, y al 100 % la flota pasa
+  a usar solo modelos gratuitos hasta el día siguiente. `/gasto` (o `GET /api/budget`) muestra el
+  gasto estimado de hoy por agente.
+* El router de modelos elige antes de cada turno el modelo gratuito o barato con cuota viva y hace
+  fallback automático entre proveedores.
+
+## Memoria
+
+* **Preferencias y hechos** (Maia) en SQLite + notas atómicas en `_ian/Memoria/`. Los embeddings
+  se cachean en SQLite y la búsqueda recorre todos los hechos.
+* **Memoria episódica:** cada noche se escribe un resumen del día en `_ian/Diario/`; Maia responde
+  "¿qué hicimos la semana pasada?" a partir de esos resúmenes (`recall_recent_days`).
+* **Consolidación nocturna:** los hechos casi duplicados se fusionan (sin borrar historial).
+
+## Proactividad
+
+* **Briefing matinal** (diario) y **revisión semanal** (domingo 20:00): son tareas programadas
+  normales, editables o borrables desde la web o pidiéndoselo a Ian.
+* Avisos de recordatorios, entrenos nuevos, conflictos de tiempo y correos importantes.
+
+## Observabilidad y evals
+
+* Cada turno guarda una traza (enrutado, llamadas al LLM, herramientas, tokens, latencia) que se ve
+  en la web. Con `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY` y `LANGFUSE_SECRET_KEY` se exporta además a
+  **Langfuse** por OpenTelemetry.
+* **Evals de enrutado** (`python -m evals.routing`): 49 peticiones reales con su destino correcto.
+  Corren en CI: un cambio que mande algo al agente equivocado no pasa.
+* **Evals en vivo** (`python -m evals.live [--case id] [--judge]`): la flota completa con tu LLM real,
+  todas las integraciones simuladas y los datos en una carpeta temporal (no toca tu calendario,
+  correo, vault ni base de datos). Comprueba agentes, herramientas, acciones prohibidas y
+  confirmaciones; `--judge` añade una nota de un juez LLM. Informe en `evals/results/`.
+
+## Usar la flota desde Claude Code u otro cliente MCP
+
+La web expone un servidor MCP en `/mcp` protegido con el mismo token:
+
+```bash
+claude mcp add --transport http ian http://localhost:8000/mcp \
+  --header "Authorization: Bearer $(cat data/web_auth_token)"
+```
+
+Herramientas: `ask_ian`, `list_agents`, `search_memory`, `recall_recent_days`,
+`list_pending_approvals` y `get_spend_today`. Aprobar acciones **no** está expuesto: eso solo lo
+haces tú en Telegram o en la web.
+
+## Comandos de Telegram
+
+`/help`, `/status`, `/pendientes`, `/gasto`, `/cuota`, `/memoria`, `/aprender`, `/voz`, `/repaso`, `/clear`.
+
+---
+
+## Modelos IA
 
 * **Por qué usa `GEMINI_API_KEY` dentro del contenedor:** Los modelos del entorno de escritorio de T3 Code / Antigravity (`gemini-4-hydrogen`, etc.) pertenecen a la sesión local del IDE y no exponen un endpoint externo que un contenedor Docker/Podman aislado pueda consumir sin clave. Por eso el contenedor utiliza el SDK oficial `google-genai` con `GEMINI_API_KEY` de **Google AI Studio**.
 * **Modelo más barato configurado por defecto:** `gemini-3.1-flash-lite` (el modelo activo más económico de la familia Flash-Lite — ~$0.25 / 1M tokens de entrada y $1.50 / 1M de salida, con **tier gratuito** en Google AI Studio). *(Nota: `gemini-2.5-flash-lite` fue retirado para claves nuevas de AI Studio; también puedes usar `gemini-3.5-flash-lite` si lo prefieres).*
 * **Protecciones anti-sobrecoste integradas:**
   * `MAX_OUTPUT_TOKENS=1024`
   * `MAX_HISTORY_MESSAGES=12`
-  * `MAX_TOOL_ITERATIONS=6`
+  * `MAX_TOOL_ITERATIONS=24`
   * `THINKING_BUDGET=0`
   * `USE_MOCK_LLM=true`: permite probar toda la flota (Telegram + SQLite + Obsidian + Git + simulador Calendar/Sheets) con **coste $0** antes incluso de introducir una API key.
 
@@ -71,6 +147,7 @@ La lógica de negocio, herramientas, agentes y base de datos están completament
    * `TELEGRAM_ALLOWED_USER_ID`: tu ID numérico de usuario (puedes consultarlo con `@userinfobot`). Cualquier mensaje de otro usuario será ignorado silenciosamente.
    * `GEMINI_API_KEY`: consíguela gratis en [Google AI Studio](https://aistudio.google.com/) (o pon `USE_MOCK_LLM=true` si quieres probar primero sin API key). Ya viene configurado por defecto con `gemini-3.1-flash-lite`.
    * Deja `USE_MOCK_GOOGLE=true` para probar inmediatamente con datos ficticios realistas de calendario y gastos.
+   * `WEB_AUTH_TOKEN`: si lo dejas vacío se genera uno al arrancar y se guarda en `data/web_auth_token`. Abre la web una vez con `http://localhost:8000/?token=<ese valor>`. `WEB_AUTH_TOKEN=off` la deja abierta (solo en una red de confianza).
 
 ---
 

@@ -153,7 +153,8 @@ def install_web_security(app: FastAPI, *, auth_token: str = "", allowed_hosts_ra
                     return resp
                 return _json("Token inválido.", 401)
 
-            if path.startswith("/api/") and not path.startswith(_TOKEN_EXEMPT_PREFIXES):
+            protected = path.startswith("/api/") or path == "/mcp" or path.startswith("/mcp/")
+            if protected and not path.startswith(_TOKEN_EXEMPT_PREFIXES):
                 if not _token_ok(request, token):
                     return _json("No autorizado. Abre la web con /?token=<WEB_AUTH_TOKEN> una vez.", 401)
 
