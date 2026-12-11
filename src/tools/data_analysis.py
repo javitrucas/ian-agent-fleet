@@ -433,7 +433,38 @@ class DataAnalysisService:
             )
         return ids
 
-    def _finish(self, payload: dict[str, Any], *, summary: str) -> dict[str, Any]:
+    def _attach_report(self, report: dict[str, Any], figures: list[dict[str, str]], *, summary: str, subtitle: str) -> str:
+        try:
+            from src.tools.graphics import current_artifacts_var
+
+            bucket = current_artifacts_var.get()
+        except Exception:
+            bucket = None
+        artifact_id = f"ana_{uuid.uuid4().hex[:10]}"
+        title = report.get("label") or (report.get("charts") or [{}])[0].get("title") or "Análisis"
+        payload = dict(report)
+        if not payload.get("subtitle"):
+            payload["subtitle"] = subtitle
+        pngs = [f.get("png_b64") for f in figures if f.get("png_b64")]
+        if len(pngs) > 1:
+            payload["telegram_pngs"] = pngs[1:]  # stripped before reaching the web (see core.artifacts)
+        if bucket is not None:
+            bucket.append(
+                VisualArtifact(
+                    artifact_id=artifact_id,
+                    title=title,
+                    kind="analysis",
+                    summary=summary[:300],
+                    html="",
+                    svg="",
+                    png_b64=pngs[0] if pngs else None,
+                    spec={"id": artifact_id, "type": "analysis", "title": title, "subtitle": payload.get("subtitle") or None,
+                          "agent": "graphics", "payload": payload},
+                )
+            )
+        return artifact_id
+
+    def _finish(self, payload: dict[str, Any], *, summary: str, builtin: bool = True, subtitle: str = "") -> dict[str, Any]:
         if not payload.get("ok"):
             out = {"status": "error", "error": payload.get("error", "Error desconocido")}
             if payload.get("where"):
@@ -442,13 +473,25 @@ class DataAnalysisService:
                 out["stdout"] = payload["stdout"][-2000:]
             return out
         figures = payload.get("figures") or []
-        ids = self._attach(figures, summary)
+        report = payload.get("report")
+        titles: list[str] = []
+        if report:
+            # One native card (ECharts in the app theme). Builtin matplotlib PNGs only travel for Telegram;
+            # figures drawn by custom code are still shown as images.
+            self._attach_report(report, figures if builtin else [], summary=summary, subtitle=subtitle)
+            titles = [c.get("title") for c in report.get("charts", [])]
+            if not builtin and figures:
+                self._attach(figures, summary)
+                titles += [f.get("title") for f in figures]
+        elif figures:
+            self._attach(figures, summary)
+            titles = [f.get("title") for f in figures]
         return {
             "status": "ok",
             "result": payload.get("result"),
             "stdout": payload.get("stdout", "")[-4000:] or None,
-            "charts_created": len(ids),
-            "chart_titles": [f.get("title") for f in figures],
+            "charts_created": len(titles),
+            "chart_titles": titles,
             "nota": "Las gráficas ya están en el chat. No pegues código ni base64 en tu respuesta.",
         }
 
@@ -458,7 +501,7 @@ class DataAnalysisService:
         if analysis not in ANALYSIS_KINDS:
             return {"status": "error", "error": f"Análisis desconocido «{analysis}». Opciones: {', '.join(ANALYSIS_KINDS)}"}
         payload = self._run_job({"mode": "builtin", "analysis": analysis, "params": params or {}}, {"df": meta["id"]})
-        return self._finish(payload, summary=f"{analysis} · {meta['name']}")
+        return self._finish(payload, summary=f"{analysis} · {meta['name']}", builtin=True, subtitle=meta["name"])
 
     def run_code(self, code: str, datasets: list[str] | None = None, goal: str = "") -> dict[str, Any]:
         try:
@@ -471,7 +514,7 @@ class DataAnalysisService:
             alias = re.sub(r"\W+", "_", meta["name"].lower()).strip("_") or meta["id"]
             ids[alias if alias not in ids else meta["id"]] = meta["id"]
         payload = self._run_job({"mode": "code", "code": code}, ids)
-        return self._finish(payload, summary=goal or "Análisis personalizado")
+        return self._finish(payload, summary=goal or "Análisis personalizado", builtin=False, subtitle=goal or "")
 
     # ---------------------------------------------------------------- tools
     def build_tools(self) -> list[ToolSpec]:
@@ -577,7 +620,9 @@ class DataAnalysisService:
                 description=(
                     "Ejecuta código Python propio en un entorno aislado (sin red ni ficheros) para análisis o gráficas que "
                     "no cubre `analyze_data`. Variables disponibles: `df` (primer dataset), `dfs` (dict nombre→DataFrame), "
-                    "`pd`, `np`, `plt`, `sns`, `stats` (scipy.stats), `PALETTE` (colores de la flota, en orden). Puedes "
+                    "`pd`, `np`, `plt`, `sns`, `stats` (scipy.stats), `PALETTE` (colores de la flota, en orden). PREFERIDO para "
+                    "que se vea nativo en la app: `echart(option_dict, 'título')` (opción ECharts: xAxis/yAxis/series; sin colores, "
+                    "los pone el tema), `kpi('etiqueta', valor, 'unidad')`, `table('título', dataframe)`, `note('texto')`. Puedes "
                     "importar numpy, pandas, scipy, sklearn, matplotlib, seaborn, math, statistics, datetime, collections... "
                     "Guarda los números clave en el dict `result` (se te devuelve) y usa `print` con moderación. Cada "
                     "figura de matplotlib abierta se convierte en imagen para el chat (o llama a `show('título')`). "

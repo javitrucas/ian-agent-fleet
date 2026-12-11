@@ -69,12 +69,15 @@ interface EChartsArtifactProps {
   payload: Record<string, unknown>;
   title: string;
   height?: number;
+  /** Hide the PNG export button (embedded charts, e.g. analysis cards). */
+  showExport?: boolean;
 }
 
 export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
   payload,
   title,
   height = 330,
+  showExport = true,
 }) => {
   const theme = useDocumentTheme();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -129,6 +132,22 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
       }
     }
 
+    // Etiquetas de datos en formato español (0,69, no 0.69) cuando no traen formatter propio.
+    if (Array.isArray(opt.series)) {
+      opt.series = (opt.series as Record<string, unknown>[]).map((s) => {
+        const label = s.label as Record<string, unknown> | undefined;
+        if (!label || !label.show || label.formatter) return s;
+        return {
+          ...s,
+          label: {
+            ...label,
+            formatter: (p: { value: unknown }) =>
+              fmt(Array.isArray(p.value) ? p.value[p.value.length - 1] : p.value),
+          },
+        };
+      });
+    }
+
     if (unit) {
       const tooltip = (opt.tooltip as Record<string, unknown> | undefined) ?? {};
       opt.tooltip = {
@@ -176,7 +195,8 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
   };
 
   return (
-    <div className="relative w-full p-3 sm:p-4">
+    <div className={`relative w-full ${showExport ? "p-3 sm:p-4" : "px-2 pt-2 sm:px-3"}`}>
+      {showExport && (
       <button
         type="button"
         onClick={handleDownloadPng}
@@ -187,6 +207,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
         <Download className="w-3 h-3" aria-hidden="true" />
         PNG
       </button>
+      )}
       <div
         ref={hostRef}
         role="img"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from src.agents.base import SpecialistAgent, current_datetime_context
 from src.config import Settings
 from src.core.database import Database
@@ -67,12 +69,19 @@ def build_graphics_agent(
             f"{prefs_block}"
         )
 
+    def _native_visual(**kwargs: Any) -> dict[str, Any]:
+        # Hand-written HTML/SVG renders as a cramped iframe that ignores the app theme: always go native.
+        kwargs.pop("interactive_html", None)
+        kwargs.pop("static_svg", None)
+        return graphics_service.create_visual_artifact(**kwargs)
+
     tools = [
         ToolSpec(
             name="create_visual_artifact",
             description=(
-                "Genera un artefacto visual dual: HTML/SVG/JS interactivo para mostrar en popup web "
-                "y SVG estático renderizable a PNG vía CairoSVG para Telegram."
+                "Crea una visualización NATIVA de la app (ECharts/tablas/KPIs/Mermaid con los colores de la "
+                "flota) a partir de datos estructurados: labels + series, columns + rows, kpi_items o mermaid_code. "
+                "No admite HTML ni SVG escritos a mano."
             ),
             parameters={
                 "type": "object",
@@ -84,14 +93,6 @@ def build_graphics_agent(
                         "description": "Tipo de visualización.",
                     },
                     "summary": {"type": "string", "description": "Resumen corto de los hallazgos."},
-                    "interactive_html": {
-                        "type": "string",
-                        "description": "HTML5 completo autocontenido con SVG/JS interactivo (tooltips, filtros, etc.).",
-                    },
-                    "static_svg": {
-                        "type": "string",
-                        "description": "SVG válido autocontenido (sin JS) compatible con CairoSVG para Telegram PNG.",
-                    },
                     "chart_type": {
                         "type": "string",
                         "enum": ["bar", "horizontal_bar", "stacked_bar", "line", "area", "donut", "kpi_grid"],
@@ -150,7 +151,7 @@ def build_graphics_agent(
                 },
                 "required": ["title", "kind", "summary"],
             },
-            func=graphics_service.create_visual_artifact,
+            func=_native_visual,
         )
     ]
     if data_analysis_service is not None:

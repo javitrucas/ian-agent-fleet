@@ -22,6 +22,7 @@ function withInjectedTheme(html: string, theme: "dark" | "light"): string {
 function kindBadgeLabel(kind: string, specType?: string): string {
   const clean = (specType || kind || "").trim().toLowerCase();
   if (clean === "map") return "Mapa interactivo";
+  if (clean === "analysis") return "Análisis de datos";
   if (clean === "table") return "Tabla interactiva";
   if (clean === "kpi" || clean === "kpi_grid") return "Indicadores";
   if (clean === "image") return "Imagen";
@@ -41,7 +42,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
   const activeTheme = useDocumentTheme();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [viewMode, setViewMode] = useState<"interactive" | "svg">(
-    artifact.html ? "interactive" : "svg",
+    artifact.html || artifact.spec ? "interactive" : "svg",
   );
   const [frameHeight, setFrameHeight] = useState<number>(380);
 
@@ -49,7 +50,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
     artifact.kind === "image" && Boolean(artifact.png_b64) && !artifact.html;
 
   useEffect(() => {
-    setViewMode(artifact.html ? "interactive" : "svg");
+    setViewMode(artifact.html || artifact.spec ? "interactive" : "svg");
     setFrameHeight(380);
   }, [artifact.artifact_id, artifact.html]);
 
@@ -71,7 +72,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
   // Gráficas y mapas se pintan de forma nativa (ECharts / MapLibre). Su SVG/PNG de servidor es solo
   // un marcador de respaldo, así que no ofrecemos "SVG", "PNG" ni descarga HTML que no muestran nada
   // útil (y la gráfica ya trae su propio botón PNG de alta resolución).
-  const nativeSpec = artifact.spec?.type === "chart" || artifact.spec?.type === "map";
+  const nativeSpec = artifact.spec?.type === "chart" || artifact.spec?.type === "map" || artifact.spec?.type === "analysis";
   const author = artifactAuthor(artifact);
   const headerTitle =
     viewMode === "svg" ? artifact.title : artifact.spec?.title || kindBadgeLabel(artifact.kind, artifact.spec?.type);

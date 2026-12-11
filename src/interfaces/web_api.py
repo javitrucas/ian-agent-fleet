@@ -253,19 +253,9 @@ def _should_speak(policy: str, input_was_voice: bool, explicit_speak: bool | Non
 
 
 def _serialize_artifacts(artifacts: list[Any]) -> list[dict[str, Any]]:
-    return [
-        {
-            "artifact_id": a.artifact_id,
-            "title": a.title,
-            "kind": a.kind,
-            "summary": a.summary,
-            "html": a.html,
-            "svg": a.svg,
-            "png_b64": a.png_b64,
-            "spec": getattr(a, "spec", None),
-        }
-        for a in artifacts
-    ]
+    from src.core.artifacts import public_artifact_dict
+
+    return [public_artifact_dict(a) for a in artifacts]
 
 
 _MAX_UPLOAD_BYTES = 20 * 1024 * 1024

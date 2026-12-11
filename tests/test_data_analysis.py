@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -63,10 +65,62 @@ def test_builtin_analysis_produces_figures_and_numbers(svc: DataAnalysisService)
     assert res["status"] == "ok", res
     top = res["result"]["top_pairs"][0]
     assert {top["a"], top["b"]} == {"pasos", "gasto"} and top["r"] > 0.5
-    assert res["charts_created"] >= 1 and len(bucket) == res["charts_created"]
+    assert res["charts_created"] >= 1
+    # One native card (ECharts + KPIs in the app theme), not a pile of matplotlib PNGs.
+    assert len(bucket) == 1
     art = bucket[0]
-    assert art.kind == "image" and art.png_b64 and not art.html and art.spec["agent"] == "graphics"
+    assert art.kind == "analysis" and not art.html and art.spec["agent"] == "graphics"
+    assert art.spec["type"] == "analysis"
+    payload = art.spec["payload"]
+    assert len(payload["charts"]) == res["charts_created"]
+    assert all("series" in c["option"] for c in payload["charts"])
+    assert payload["kpis"]
+    # Theme tokens, never hard-coded colours: the browser resolves them for light/dark.
+    assert "$diverging" in json.dumps(payload) or "$c0" in json.dumps(payload)
+    # PNG fallback still produced for Telegram.
+    assert art.png_b64
     assert "```" not in str(res)
+
+
+def test_public_artifact_dict_strips_telegram_fallbacks(svc: DataAnalysisService) -> None:
+    from src.core.artifacts import public_artifact_dict
+
+    meta = svc.create_from_inline(name="salud", csv_text=_sample_csv())
+    bucket: list = []
+    token = current_artifacts_var.set(bucket)
+    try:
+        assert svc.analyze(meta["id"], "distribution", {"column": "gasto"})["status"] == "ok"
+    finally:
+        current_artifacts_var.reset(token)
+    pub = public_artifact_dict(bucket[0])
+    assert pub["png_b64"] is None
+    assert "telegram_pngs" not in pub["spec"]["payload"]
+    assert pub["spec"]["payload"]["charts"]
+    json.dumps(pub)  # serialisable for the web API / chat history
+
+
+def test_custom_code_can_build_native_report(svc: DataAnalysisService) -> None:
+    meta = svc.create_from_inline(name="gastos", csv_text=_sample_csv())
+    code = (
+        "m = df.groupby('categoria')['gasto'].mean().round(2)\n"
+        "kpi('Categorías', len(m))\n"
+        "echart({'xAxis': {'type': 'category', 'data': list(m.index)}, 'yAxis': {'type': 'value'},"
+        " 'series': [{'type': 'bar', 'data': list(m.values), 'itemStyle': {'color': '$c0'}}]}, title='Gasto medio')\n"
+        "table('Medias', m.reset_index())\n"
+        "note('Medias por categoría')\n"
+    )
+    bucket: list = []
+    token = current_artifacts_var.set(bucket)
+    try:
+        res = svc.run_code(code, [meta["id"]])
+    finally:
+        current_artifacts_var.reset(token)
+    assert res["status"] == "ok", res
+    assert len(bucket) == 1 and bucket[0].kind == "analysis"
+    p = bucket[0].spec["payload"]
+    assert p["kpis"][0]["label"] == "Categorías"
+    assert p["charts"][0]["title"] == "Gasto medio"
+    assert p["tables"][0]["rows"] and p["notes"] == ["Medias por categoría"]
 
 
 def test_unknown_analysis_and_bad_params_are_reported(svc: DataAnalysisService) -> None:
