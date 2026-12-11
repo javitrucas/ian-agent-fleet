@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import hmac
 import logging
+import secrets
+from pathlib import Path
 from typing import Awaitable, Callable
 from urllib.parse import urlsplit
 
@@ -74,13 +76,47 @@ def _token_ok(request: Request, token: str) -> bool:
     return bool(cookie) and hmac.compare_digest(cookie, token)
 
 
+WEB_AUTH_DISABLED_VALUES = {"off", "disabled", "none", "false"}
+TOKEN_FILE_NAME = "web_auth_token"
+
+
+def resolve_web_auth_token(configured: str, data_dir: Path) -> tuple[str, bool]:
+    """Return ``(token, generated)`` for the web UI.
+
+    * An explicit ``WEB_AUTH_TOKEN`` wins.
+    * ``WEB_AUTH_TOKEN=off`` keeps the API open on purpose (only for a trusted LAN).
+    * Empty used to mean "open"; now a random token is generated once and persisted in
+      ``data/web_auth_token`` so the API is never exposed by accident.
+    """
+    raw = (configured or "").strip()
+    if raw.lower() in WEB_AUTH_DISABLED_VALUES:
+        return "", False
+    if raw:
+        return raw, False
+    token_file = Path(data_dir) / TOKEN_FILE_NAME
+    try:
+        existing = token_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        existing = ""
+    if existing:
+        return existing, False
+    token = secrets.token_urlsafe(32)
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    token_file.write_text(token + "\n", encoding="utf-8")
+    try:
+        token_file.chmod(0o600)
+    except OSError:
+        pass
+    return token, True
+
+
 def install_web_security(app: FastAPI, *, auth_token: str = "", allowed_hosts_raw: str = "") -> None:
     token = (auth_token or "").strip()
     allowed_hosts = parse_allowed_hosts(allowed_hosts_raw)
     if not token:
         logger.warning(
-            "WEB_AUTH_TOKEN no está definido: la API web no exige token. "
-            "Define WEB_AUTH_TOKEN en .env para protegerla."
+            "La API web NO exige token (WEB_AUTH_TOKEN=off). "
+            "Úsalo solo en una red de confianza."
         )
 
     @app.middleware("http")

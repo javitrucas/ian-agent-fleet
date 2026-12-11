@@ -327,6 +327,8 @@ class ResilientLLMRouter:
         self.last_provider_used: str = ""
         self.groq_client: OpenAICompatClient | None = None
         self.openrouter_client: OpenAICompatClient | None = None
+        # Set by the factory to BudgetGuard.is_exceeded: when True only $0 models are used.
+        self.budget_exceeded_fn: Callable[[], bool] | None = None
         self.update_provider_keys(groq_api_key=groq_api_key, openrouter_api_key=openrouter_api_key)
 
     def update_provider_keys(
@@ -528,9 +530,33 @@ class ResilientLLMRouter:
                     result.append(mid)
         return result
 
+    def _free_only(self) -> bool:
+        fn = self.budget_exceeded_fn
+        if fn is None:
+            return False
+        try:
+            return bool(fn())
+        except Exception:  # noqa: BLE001 - never block generation on the budget check
+            logger.exception("Fallo comprobando el presupuesto diario")
+            return False
+
+    @staticmethod
+    def _is_paid_model(model_id: str) -> bool:
+        clean = (model_id or "").strip()
+        spec = next((s for s in MODEL_POOL_SPECS if s.id == clean), None)
+        if spec is not None:
+            return spec.tier != "free"
+        return clean.startswith("openrouter/") and not clean.endswith(":free")
+
+    def _budget_aware_candidates(self, requested_model: str) -> list[str]:
+        if not self._free_only():
+            return self._ordered_candidates(requested_model)
+        req = "auto" if self._is_paid_model(requested_model) else requested_model
+        return self._ordered_candidates(req, include_paid=False)
+
     def choose_best_model(self, requested_model: str = "auto") -> str:
         """Select the healthiest free/cheap model available right now before starting."""
-        cands = self._ordered_candidates(requested_model)
+        cands = self._budget_aware_candidates(requested_model)
         if cands:
             return cands[0]
         low = (requested_model or "").lower()
@@ -676,7 +702,7 @@ class ResilientLLMRouter:
         thinking_budget: int | None = 0,
         on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
-        candidates = self._ordered_candidates(model)
+        candidates = self._budget_aware_candidates(model)
         if not candidates:
             raise RuntimeError("No hay ningún proveedor LLM configurado (revisa GEMINI_API_KEY, GROQ_API_KEY u OPENROUTER_API_KEY).")
 

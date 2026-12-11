@@ -208,7 +208,7 @@ class TelegramBotAdapter:
             "• 🇫🇷 *Profesor (Mr. Che):* clases de francés y flashcards (/repaso).\n"
             "• 🧭 *Navegante:* busca vuelos, hoteles y compras en webs reales y para antes de pagar.\n"
             "• ⏰ *Programación:* dime 'todos los días a las 8…' y un agente se activará solo.\n\n"
-            "Comandos: /help, /status, /memoria, /aprender, /voz, /repaso, /clear"
+            "Comandos: /help, /status, /pendientes, /gasto, /memoria, /aprender, /voz, /repaso, /clear"
         )
         await update.effective_message.reply_text(msg, parse_mode="Markdown")
 
@@ -225,6 +225,8 @@ class TelegramBotAdapter:
             "• \"¿Qué notas tengo sobre Finanzas?\"\n"
             "• \"¿Qué archivos tiene el repositorio y cuáles fueron los últimos cambios?\"\n\n"
             "/status — Ver modelo activo, modo simulador y últimas ejecuciones.\n"
+            "/pendientes — Ver y aprobar todo lo que espera tu confirmación (web, Telegram o tareas programadas).\n"
+            "/gasto — Gasto estimado en modelos hoy por agente y presupuesto diario.\n"
             "/memoria — Ver preferencias aprendidas activas.\n"
             "/aprender — Analizar el chat reciente y guardar nuevas preferencias.\n"
             "/voz [auto|on|off] — Configurar respuestas en audio (TTS).\n"
@@ -254,6 +256,50 @@ class TelegramBotAdapter:
             for item in activity["tool_calls"]:
                 lines.append(f"• [{item['agent_name']}] {item['tool_name']} -> {item['status']}")
         await self._send_reply(update, "\n".join(lines))
+
+    async def cmd_gasto(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Estimated LLM spend today, per agent, against DAILY_BUDGET_USD."""
+        if not self._is_authorized(update):
+            return
+        from src.core.budget import BudgetGuard, format_budget_report
+
+        guard = BudgetGuard(
+            self.db,
+            daily_budget_usd=getattr(self.settings, "daily_budget_usd", 0.0),
+            timezone_name=getattr(self.settings, "timezone", "Europe/Madrid"),
+        )
+        snap = await asyncio.to_thread(guard.spend_today, use_cache=False)
+        await self._send_reply(update, format_budget_report(snap))
+
+    async def cmd_pendientes(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Unified approval inbox: list every pending action (any channel) with its buttons."""
+        if not self._is_authorized(update):
+            return
+
+        def _load() -> list[dict[str, Any]]:
+            self.db.expire_stale_confirmations(getattr(self.settings, "confirmation_ttl_hours", 24))
+            return self.db.list_pending_confirmations(limit=10)
+
+        rows = await asyncio.to_thread(_load)
+        if not rows:
+            await self._send_reply(update, "✅ No hay nada pendiente de aprobar.")
+            return
+        await self._send_reply(
+            update,
+            f"📥 {len(rows)} acción(es) esperando tu aprobación "
+            f"(caducan a las {getattr(self.settings, 'confirmation_ttl_hours', 24)} h):",
+        )
+        for row in reversed(rows):
+            info = PendingConfirmationInfo(
+                confirmation_id=int(row["id"]),
+                action_type=str(row["action_type"]),
+                summary_text=str(row["summary_text"]),
+            )
+            await self._send_reply(
+                update,
+                f"#{row['id']} · {row['summary_text']}",
+                reply_markup=_build_confirmation_keyboard([info]),
+            )
 
     async def cmd_clear(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
@@ -565,6 +611,8 @@ class TelegramBotAdapter:
         application.add_handler(CommandHandler("aprender", self.cmd_aprender))
         application.add_handler(CommandHandler("voz", self.cmd_voz))
         application.add_handler(CommandHandler("cuota", self.cmd_cuota))
+        application.add_handler(CommandHandler("pendientes", self.cmd_pendientes))
+        application.add_handler(CommandHandler("gasto", self.cmd_gasto))
         application.add_handler(CommandHandler("clear", self.cmd_clear))
         application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))
         application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.handle_photo))

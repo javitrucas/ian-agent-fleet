@@ -2,7 +2,7 @@ FROM node:22-slim AS web-builder
 
 WORKDIR /web
 COPY web/package*.json ./
-RUN npm install
+RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
@@ -46,5 +46,9 @@ COPY --from=web-builder /web/dist ./web/dist
 COPY README.md requirements.txt requirements-dev.txt docker-compose.yml Dockerfile ./
 
 RUN mkdir -p /app/vault_demo /app/data /app/credentials
+
+# Liveness for `docker compose ps`, autoheal and the deploy script. /api/health is token-exempt.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"WEB_PORT\",\"8000\")}/api/health', timeout=4)" || exit 1
 
 CMD ["python", "-m", "src.main"]

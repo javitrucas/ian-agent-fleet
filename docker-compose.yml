@@ -15,5 +15,21 @@ services:
       - ./vault_demo:/app/vault_demo
       - ./data:/app/data
       - ./credentials:/app/credentials:ro
+      # Valencia (Ingeniero) works on the repo checkout: branches, worktrees, tests and PRs.
       - ./:/app/repo
+      - /dev/null:/app/repo/.env:ro
+    # The repo mount would otherwise expose secrets and live state to the coding agent and to
+    # anything it runs. Mask them with empty in-memory dirs: the app reads its config from the
+    # environment (env_file) and its state from /app/data, never through /app/repo.
+    tmpfs:
+      - /app/repo/credentials:ro,size=1k
+      - /app/repo/data:ro,size=1k
+      - /app/repo/vault_demo:ro,size=1k
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped

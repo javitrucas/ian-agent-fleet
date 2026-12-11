@@ -19,7 +19,7 @@ from src.core.agent_catalog import (
 from src.core.agy_bridge_client import check_agy_bridge_health, is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
-from src.core.confirmations import guard_tools
+from src.core.confirmations import end_turn_trust, ensure_turn_trust, guard_tools
 from src.core.interfaces import (
     AgentExecutionResult,
     LLMClient,
@@ -190,9 +190,11 @@ class SpecialistAgent:
         from src.tools.calendar_api import current_session_var
 
         token = current_session_var.set(session_id)
+        trust_token = ensure_turn_trust()
         try:
             return self._run_impl(session_id=session_id, **kwargs)
         finally:
+            end_turn_trust(trust_token)
             current_session_var.reset(token)
 
     def _run_impl(

@@ -702,6 +702,44 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     async def delete_conversation(session_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(container.db.delete_conversation, session_id)
 
+    @app.get("/api/budget")
+    async def get_budget() -> dict[str, Any]:
+        """Estimated LLM spend today per agent vs DAILY_BUDGET_USD."""
+        from src.core.budget import BudgetGuard
+
+        guard = getattr(container, "budget_guard", None) or BudgetGuard(
+            container.db,
+            daily_budget_usd=getattr(container.settings, "daily_budget_usd", 0.0),
+            timezone_name=container.settings.timezone,
+        )
+        return await asyncio.to_thread(guard.spend_today, use_cache=False)
+
+    def _ttl_hours() -> int:
+        return int(getattr(container.settings, "confirmation_ttl_hours", 24) or 24)
+
+    @app.get("/api/confirmations")
+    async def list_confirmations() -> dict[str, Any]:
+        """Unified approval inbox: everything waiting for the user, from any channel."""
+
+        def _load() -> list[dict[str, Any]]:
+            container.db.expire_stale_confirmations(_ttl_hours())
+            return container.db.list_pending_confirmations(limit=50)
+
+        rows = await asyncio.to_thread(_load)
+        return {
+            "ttl_hours": _ttl_hours(),
+            "pending": [
+                {
+                    "confirmation_id": r["id"],
+                    "session_id": r["session_id"],
+                    "action_type": r["action_type"],
+                    "summary_text": r["summary_text"],
+                    "created_at": r["created_at"],
+                }
+                for r in rows
+            ],
+        }
+
     @app.post("/api/confirmations/{confirmation_id}")
     async def resolve_confirmation(confirmation_id: int, req: ConfirmationActionRequest) -> dict[str, Any]:
         res = await asyncio.to_thread(

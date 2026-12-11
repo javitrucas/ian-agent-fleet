@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
+import threading
+from collections import OrderedDict
 from datetime import date
 from typing import Any, Callable
 
@@ -20,6 +24,19 @@ PREFERENCES_NOTE_PATH = f"{AGENT_ZONE}/Sistema/Preferencias_Agentes.md"
 MEMORY_NOTES_DIR = f"{AGENT_ZONE}/Memoria"
 VALID_SCOPES = ("global", "orchestrator", "calendar", "finance", "librarian", "engineer", "graphics", "memory", "music", "trainer", "teacher", "browser")
 VALID_FACT_CATEGORIES = ("perfil", "rutina", "objetivo", "salud", "gusto", "contexto")
+
+# Upper bound for facts scanned per search. High enough to cover a personal fleet's whole
+# history (the old limit of 80 silently hid older memories), low enough to stay O(ms).
+MAX_FACTS_SCANNED = 5000
+
+_EMBEDDING_CACHE_DDL = """
+CREATE TABLE IF NOT EXISTS embedding_cache (
+    text_hash TEXT PRIMARY KEY,
+    dim INTEGER NOT NULL,
+    vector_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
 
 _NOISE_EXACT = {
     "hola",
@@ -68,17 +85,86 @@ class PreferenceMemoryStore:
         self.db = db
         self.vault_service = vault_service
         self.embed_fn = embed_fn
+        self._mem_cache: OrderedDict[str, list[float]] = OrderedDict()
+        self._mem_cache_lock = threading.Lock()
+        self.db.ensure_schema(_EMBEDDING_CACHE_DDL)
         self._ensure_preferences_note()
 
+    @staticmethod
+    def _text_hash(text: str) -> str:
+        return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
+
+    def _cache_get(self, key: str) -> list[float] | None:
+        with self._mem_cache_lock:
+            vec = self._mem_cache.get(key)
+            if vec is not None:
+                self._mem_cache.move_to_end(key)
+                return vec
+        with self.db.transaction() as conn:
+            row = conn.execute("SELECT vector_json FROM embedding_cache WHERE text_hash = ?", (key,)).fetchone()
+        if row is None:
+            return None
+        try:
+            vec = [float(x) for x in json.loads(row["vector_json"])]
+        except (ValueError, TypeError):
+            return None
+        self._cache_put_mem(key, vec)
+        return vec
+
+    def _cache_put_mem(self, key: str, vec: list[float]) -> None:
+        with self._mem_cache_lock:
+            self._mem_cache[key] = vec
+            self._mem_cache.move_to_end(key)
+            while len(self._mem_cache) > 2048:
+                self._mem_cache.popitem(last=False)
+
+    def _cache_put(self, key: str, vec: list[float]) -> None:
+        self._cache_put_mem(key, vec)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO embedding_cache (text_hash, dim, vector_json) VALUES (?, ?, ?)",
+                (key, len(vec), json.dumps(vec)),
+            )
+
     def _compute_embedding(self, text: str) -> list[float]:
-        if self.embed_fn is not None:
-            try:
-                vec = self.embed_fn(text)
-                if vec:
-                    return [float(x) for x in vec]
-            except Exception as exc:
-                logger.debug("embed_fn failed inside PreferenceMemoryStore: %s", exc)
+        """Embed ``text`` with the provider, cached by content hash (memory + SQLite).
+
+        Only provider embeddings are cached: the local fallback is free to recompute and
+        must not poison the cache while the API is temporarily down.
+        """
+        if self.embed_fn is None:
+            return local_semantic_vector(text)
+        key = self._text_hash(text)
+        cached = self._cache_get(key)
+        if cached is not None:
+            return cached
+        try:
+            vec = self.embed_fn(text)
+            if vec:
+                out = [float(x) for x in vec]
+                if len(out) != len(local_semantic_vector("")):
+                    self._cache_put(key, out)
+                return out
+        except Exception as exc:
+            logger.debug("embed_fn failed inside PreferenceMemoryStore: %s", exc)
         return local_semantic_vector(text)
+
+    def _similarity(self, q_text: str, q_vec: list[float], doc_text: str, doc_vec: list[float] | None) -> float:
+        """Cosine similarity that survives mixed embedding spaces.
+
+        Stored vectors may come from the provider (e.g. 768-d) or from the 96-d local
+        fallback when the API was down. Comparing vectors of different sizes used to
+        return 0 silently; now the document is re-embedded (cached) and, if the spaces
+        still differ, both sides fall back to the local vector.
+        """
+        if not q_vec:
+            return 0.0
+        vec = doc_vec or []
+        if len(vec) != len(q_vec):
+            vec = self._compute_embedding(doc_text)
+        if len(vec) != len(q_vec):
+            return cosine_similarity(local_semantic_vector(q_text), local_semantic_vector(doc_text))
+        return cosine_similarity(q_vec, vec)
 
     def _ensure_preferences_note(self) -> None:
         target = self.vault_service.vault_path / PREFERENCES_NOTE_PATH
@@ -300,8 +386,7 @@ class PreferenceMemoryStore:
         matches: list[dict[str, Any]] = []
         for p in self.db.get_active_preferences():
             text = f"{p['scope']} {p['pref_key']} {p['rule_text']}"
-            p_vec = self._compute_embedding(text)
-            sim = cosine_similarity(q_vec, p_vec) if q_vec else 0.0
+            sim = self._similarity(q_clean, q_vec, text, None) if q_vec else 0.0
             kw_hits = len(q_words & set(re.findall(r"[a-zA-Záéíóúüñ0-9_-]{3,}", text.lower())))
             score = sim + (0.12 * kw_hits)
             matches.append(
@@ -317,9 +402,9 @@ class PreferenceMemoryStore:
                 }
             )
 
-        for f in self.db.list_semantic_memories(status="active", limit=80, include_embeddings=True):
-            f_vec = f.get("embedding") or self._compute_embedding(f"{f['category']} {f['fact_key']} {f['summary']}")
-            sim = cosine_similarity(q_vec, f_vec) if q_vec else 0.0
+        for f in self.db.list_semantic_memories(status="active", limit=MAX_FACTS_SCANNED, include_embeddings=True):
+            f_text = f"{f['category']} {f['fact_key']} {f['summary']} {f.get('details') or ''}"
+            sim = self._similarity(q_clean, q_vec, f_text, f.get("embedding")) if q_vec else 0.0
             kw_hits = len(q_words & set(re.findall(r"[a-zA-Záéíóúüñ0-9_-]{3,}", f"{f['summary']} {f['details']}".lower())))
             score = sim + (0.12 * kw_hits)
             matches.append(
@@ -387,7 +472,7 @@ class PreferenceMemoryStore:
         """Build a compact Letta-style Core Block + relevant semantic facts for `scope`."""
         scopes = ["global"] if scope == "global" else ["global", scope]
         prefs = self.db.get_active_preferences(scopes=scopes)
-        facts = self.db.list_semantic_memories(status="active", limit=30, include_embeddings=True)
+        facts = self.db.list_semantic_memories(status="active", limit=MAX_FACTS_SCANNED, include_embeddings=True)
 
         sections: list[str] = []
         if prefs:
@@ -401,7 +486,12 @@ class PreferenceMemoryStore:
                 q_vec = self._compute_embedding(query_text)
                 ranked = sorted(
                     facts,
-                    key=lambda f: cosine_similarity(q_vec, f.get("embedding") or []),
+                    key=lambda f: self._similarity(
+                        query_text,
+                        q_vec,
+                        f"{f['category']} {f['fact_key']} {f['summary']} {f.get('details') or ''}",
+                        f.get("embedding"),
+                    ),
                     reverse=True,
                 )[:3]
             else:

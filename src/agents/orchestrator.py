@@ -40,6 +40,7 @@ from src.core.agy_bridge_client import (
 )
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.background_jobs import LiveAgentTracker
+from src.core.confirmations import begin_turn_trust, end_turn_trust, guard_tools
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.fast_router import FastPathRouter
@@ -975,7 +976,9 @@ class OrchestratorService:
             tools.extend(self.schedule_service.build_tools())
         if want_web and self.web_search_service is not None:
             tools.extend(self.web_search_service.build_tools())
-        return tools
+        # Same server-side gates as the specialists: destructive tools and, after reading
+        # untrusted web/e-mail content, outward actions need the user's approval.
+        return guard_tools(tools, self.db)
 
     def resolve_confirmation(
         self,
@@ -988,7 +991,22 @@ class OrchestratorService:
         """Execute or cancel a pending confirmation (callable from Telegram buttons or text)."""
         turn_id = uuid.uuid4().hex[:12]
         pending_out: list[PendingConfirmationInfo] = []
+        ttl_hours = int(getattr(self.settings, "confirmation_ttl_hours", 24) or 24)
+        self.db.expire_stale_confirmations(ttl_hours)
         row_now = self.db.get_pending_confirmation(confirmation_id, session_id=session_id)
+        if row_now is None:
+            # Unified inbox: a single-user fleet can approve from any channel what another
+            # channel (web, Telegram, an unattended schedule) left pending.
+            row_any = self.db.get_pending_confirmation(confirmation_id)
+            if row_any is not None:
+                session_id = str(row_any["session_id"])
+                row_now = row_any
+        if approve and row_now is not None and row_now["status"] != "pending":
+            reply = f"⚠️ No se pudo ejecutar: esa solicitud ya no está pendiente (estado: {row_now['status']})."
+            if row_now["status"] == "cancelled":
+                reply += f" Las aprobaciones caducan a las {ttl_hours} h; pídemelo de nuevo si sigue haciendo falta."
+            self.db.add_message(session_id, "assistant", reply)
+            return AgentExecutionResult(reply=reply, agents_used=[], pending_confirmations=[])
         generic = bool(row_now and is_generic_action(str(row_now["action_type"])))
         if approve and generic:
             if row_now["status"] != "pending":
@@ -1130,6 +1148,7 @@ class OrchestratorService:
         tool_map = {t.name: t for t in delegation_tools}
 
         token_ctx = current_session_var.set(session_id)
+        trust_ctx = begin_turn_trust()
         artifacts_ctx = current_artifacts_var.set(collected_artifacts)
         sub_hooks_ctx = current_subagent_hooks_var.set((self.live_tracker, on_event))
         orch_job_id = self.live_tracker.start_job(
@@ -1677,6 +1696,7 @@ class OrchestratorService:
             self.live_tracker.finish_job(orch_job_id, status="done" if final_reply else "error", reply=final_reply)
             current_subagent_hooks_var.reset(sub_hooks_ctx)
             current_artifacts_var.reset(artifacts_ctx)
+            end_turn_trust(trust_ctx)
             current_session_var.reset(token_ctx)
 
         self.db.log_agent_run(

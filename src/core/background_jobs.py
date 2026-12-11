@@ -72,14 +72,81 @@ class AgentJobRecord:
         }
 
 
-class LiveAgentTracker:
-    """In-memory live registry of running & recent background/foreground agent tasks."""
+_BACKGROUND_JOBS_DDL = """
+CREATE TABLE IF NOT EXISTS background_jobs (
+    job_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    agent_name TEXT NOT NULL,
+    task TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT NOT NULL DEFAULT '',
+    reply_preview TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_background_jobs_status ON background_jobs(status);
+"""
 
-    def __init__(self, max_recent: int = 40) -> None:
+
+class LiveAgentTracker:
+    """Live registry of running & recent agent tasks.
+
+    Foreground runs live only in memory. Background runs are also journaled to SQLite
+    (when a ``db`` is given) so a restart or deploy never loses them silently: on boot,
+    :meth:`recover_interrupted_jobs` marks the ones that were still running as
+    ``interrupted`` so the user can be told and relaunch them.
+    """
+
+    def __init__(self, max_recent: int = 40, db: Any | None = None) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[str, AgentJobRecord] = {}
         self._order: list[str] = []
         self._max_recent = max_recent
+        self._db = db
+        if db is not None:
+            db.ensure_schema(_BACKGROUND_JOBS_DDL)
+
+    def _journal(self, rec: AgentJobRecord) -> None:
+        if self._db is None or rec.mode != "background":
+            return
+        try:
+            with self._db.transaction() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO background_jobs
+                        (job_id, session_id, agent_name, task, status, started_at, finished_at, reply_preview, error)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(job_id) DO UPDATE SET
+                        status = excluded.status, finished_at = excluded.finished_at,
+                        reply_preview = excluded.reply_preview, error = excluded.error
+                    """,
+                    (
+                        rec.job_id, rec.session_id, rec.agent_name, rec.task[:2000], rec.status,
+                        rec.started_at, rec.finished_at, rec.reply_preview, rec.error,
+                    ),
+                )
+        except Exception:  # noqa: BLE001 - journaling must never break an agent run
+            logger.exception("No se pudo registrar el trabajo en segundo plano %s", rec.job_id)
+
+    def recover_interrupted_jobs(self) -> list[dict[str, Any]]:
+        """Mark background jobs left ``running`` by a previous process as ``interrupted``.
+
+        Returns the affected jobs. They are not re-run automatically: a half-finished
+        task may already have had side effects, so the user decides whether to relaunch.
+        """
+        if self._db is None:
+            return []
+        with self._db.transaction() as conn:
+            rows = conn.execute(
+                "SELECT * FROM background_jobs WHERE status = 'running' ORDER BY started_at"
+            ).fetchall()
+            if rows:
+                conn.execute(
+                    "UPDATE background_jobs SET status = 'interrupted', finished_at = ?, "
+                    "error = 'El servicio se reinició mientras la tarea corría.' WHERE status = 'running'",
+                    (_now_iso(),),
+                )
+        return [dict(r) | {"status": "interrupted"} for r in rows]
 
     def start_job(
         self,
@@ -110,6 +177,7 @@ class LiveAgentTracker:
             self._jobs[jid] = rec
             self._order.append(jid)
             self._prune_locked()
+        self._journal(rec)
         return jid
 
     def record_step(
@@ -161,6 +229,7 @@ class LiveAgentTracker:
             rec.error = (error or "").strip()[:400]
             if pending_confirmations is not None:
                 rec.pending_confirmations = list(pending_confirmations)
+        self._journal(rec)
 
     def request_cancel(self, job_id: str) -> bool:
         with self._lock:
@@ -172,7 +241,8 @@ class LiveAgentTracker:
                 rec.status = "cancelled"
                 rec.finished_at = _now_iso()
                 rec.duration_ms = max(0, round((time.monotonic() - rec.started_mono) * 1000))
-            return True
+        self._journal(rec)
+        return True
 
     def is_cancelled(self, job_id: str) -> bool:
         with self._lock:
