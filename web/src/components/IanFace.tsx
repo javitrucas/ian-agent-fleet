@@ -1,15 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
-import type { AgentId, AvatarState } from "../types";
+import { Check, RotateCcw } from "lucide-react";
+import type { AgentId, AvatarState, LiveStepItem } from "../types";
+import type { AgentLifeMode } from "../utils/agentLife";
 import { AgentTitle } from "./AgentTitle";
+import { activityByAgent, ToolPropBadge } from "./AgentToolProp";
 import { useReducedMotion } from "./uiMotion";
 
-export interface ProcessStep {
-  id: string;
-  label: string;
-  agent?: string;
-  status: "active" | "done" | "error";
-}
+export type ProcessStep = LiveStepItem;
 
 interface PointerNorm {
   x: number;
@@ -38,12 +35,16 @@ interface IanFaceProps {
   compactStage?: boolean;
   chatOpen?: boolean;
   layoutMode?: "stage" | "rail";
+  /** Nivel de animación elegido en Ajustes (off / sutil / libre). */
+  lifeMode?: AgentLifeMode;
+  /** Especialistas que han salido volando a la capa libre: dejan su asiento vacío. */
+  detachedRoles?: string[];
   onInspectAgent: (agentId: string) => void;
   onRetry?: () => void;
   onInterruptVoice?: () => void;
 }
 
-type AvatarRole = Exclude<AgentId, "stt">;
+export type AvatarRole = Exclude<AgentId, "stt">;
 
 interface RoleProfile {
   id: AvatarRole;
@@ -411,6 +412,8 @@ interface OrganicFaceSvgProps {
   hovered?: boolean;
   pointerNormRef?: React.MutableRefObject<PointerNorm>;
   voiceEnergyRef?: React.MutableRefObject<number>;
+  /** Dirección normalizada (-1..1) a la que mirar con prioridad sobre el cursor (p. ej. quien trabaja). */
+  lookAt?: { x: number; y: number } | null;
 }
 
 export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
@@ -426,8 +429,11 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
     hovered = false,
     pointerNormRef,
     voiceEnergyRef,
+    lookAt = null,
   }) => {
     const profile = ROLE_PROFILES[role];
+    const lookAtRef = useRef(lookAt);
+    lookAtRef.current = lookAt;
     const leftEyeRef = useRef<SVGPathElement>(null);
     const rightEyeRef = useRef<SVGPathElement>(null);
     const mouthRef = useRef<SVGPathElement>(null);
@@ -564,8 +570,14 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
         const isBlinkL = nowMs >= leftBlinkStart && nowMs <= leftBlinkEnd;
         const isBlinkR = nowMs >= rightBlinkStart && nowMs <= rightBlinkEnd;
 
-        // Gaze target: follow pointer smoothly with spring physics when active, else natural curiosity
-        if (pointerActive && ptr && (curState === "idle" || curState === "listening" || isHovered)) {
+        // Gaze target: watching a working teammate wins; then pointer; else natural curiosity
+        const look = lookAtRef.current;
+        if (look && !isHovered && curState === "idle") {
+          const maxX = isOrbit ? 8 : 13;
+          const maxY = isOrbit ? 5 : 8;
+          gazeTargetX = look.x * maxX + Math.sin(t * 0.8) * 0.8;
+          gazeTargetY = look.y * maxY + Math.cos(t * 0.6) * 0.6;
+        } else if (pointerActive && ptr && (curState === "idle" || curState === "listening" || isHovered)) {
           const maxPtrX = isOrbit ? (isHovered ? 6 : 7.5) : 13.5;
           const maxPtrY = isOrbit ? (isHovered ? 4 : 4.8) : 8.5;
           gazeTargetX = ptr.x * maxPtrX;
@@ -844,8 +856,8 @@ export const IanFace: React.FC<IanFaceProps> = ({
   state,
   activeAgents,
   activeSubagents = [],
-  activeToolLabel: _activeToolLabel,
-  steps: _steps = [],
+  activeToolLabel,
+  steps = [],
   errorMessage,
   voiceLevel = 0,
   voiceEnergyRef,
@@ -855,6 +867,8 @@ export const IanFace: React.FC<IanFaceProps> = ({
   compactStage = false,
   chatOpen = false,
   layoutMode = "stage",
+  lifeMode = "subtle",
+  detachedRoles = [],
   onInspectAgent,
   onRetry,
   onInterruptVoice,
@@ -867,7 +881,10 @@ export const IanFace: React.FC<IanFaceProps> = ({
   const [docHidden, setDocHidden] = useState(() =>
     typeof document !== "undefined" ? document.hidden : false,
   );
-  const reducedMotion = useReducedMotion();
+  const systemReducedMotion = useReducedMotion();
+  // "off" en Ajustes equivale a reduced-motion para las caras: pose estática, sin rAF.
+  const reducedMotion = systemReducedMotion || lifeMode === "off";
+  const [celebrating, setCelebrating] = useState<AvatarRole[]>([]);
   const pointerNormRef = useRef<PointerNorm>({ x: 0, y: 0, activeUntil: 0 });
   const railCanvasRef = useRef<HTMLDivElement | null>(null);
   const [stageBox, setStageBox] = useState<{ w: number; h: number }>({ w: 360, h: 640 });
@@ -940,9 +957,40 @@ export const IanFace: React.FC<IanFaceProps> = ({
     return () => window.clearInterval(id);
   }, [state]);
 
-  const normalizedActive = activeAgents.filter((a): a is AvatarRole => a in ROLE_PROFILES);
+  const normalizedActive = activeAgents.filter(
+    (a): a is AvatarRole => a in ROLE_PROFILES && !detachedRoles.includes(a),
+  );
   const centerRoles: AvatarRole[] =
     normalizedActive.length > 0 ? normalizedActive : ["orchestrator"];
+  const isBusy = state === "thinking" || state === "working";
+  const activity = activityByAgent(steps);
+  // Si los especialistas están fuera trabajando, Ian no "piensa": coordina y espera su resultado.
+  const awayNames = detachedRoles
+    .filter((r): r is AvatarRole => r in ROLE_PROFILES && r !== "orchestrator")
+    .map((r) => ROLE_PROFILES[r].name);
+  if (isBusy && awayNames.length > 0) {
+    activity.orchestrator = {
+      tool: "delegate_to_team",
+      label: `coordinando a ${awayNames.length > 2 ? `${awayNames.length} especialistas` : awayNames.join(" y ")}`,
+      status: "active",
+    };
+  }
+
+  // Celebración breve (salto + ✓) de quien acaba de terminar con éxito.
+  const prevBusyRef = useRef<{ busy: boolean; roles: AvatarRole[] }>({ busy: false, roles: [] });
+  const celebrateTimerRef = useRef<number>(0);
+  const centerKey = centerRoles.join(",");
+  useEffect(() => {
+    const prev = prevBusyRef.current;
+    prevBusyRef.current = { busy: isBusy, roles: isBusy ? centerRoles : prev.roles };
+    if (prev.busy && !isBusy && state !== "error" && !reducedMotion) {
+      setCelebrating(prev.roles.length > 0 ? prev.roles : ["orchestrator"]);
+      window.clearTimeout(celebrateTimerRef.current);
+      celebrateTimerRef.current = window.setTimeout(() => setCelebrating([]), 1600);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBusy, state, centerKey]);
+  useEffect(() => () => window.clearTimeout(celebrateTimerRef.current), []);
   const orbitRoles = ALL_ROLES.filter((r) => !centerRoles.includes(r));
   const primaryRole: AvatarRole = centerRoles[centerRoles.length - 1] || "orchestrator";
   const primaryProfile = ROLE_PROFILES[primaryRole];
@@ -1049,8 +1097,13 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
   if (layoutMode === "rail") {
     if (!isDesktop) {
+      const mobileActivity = activity[primaryRole];
       const mobileStateLabel =
-        state === "working"
+        isBusy && mobileActivity?.tool
+          ? mobileActivity.label.charAt(0).toUpperCase() + mobileActivity.label.slice(1) + "…"
+          : isBusy && activeToolLabel
+          ? activeToolLabel
+          : state === "working"
           ? "Trabajando…"
           : state === "thinking"
             ? "Pensando…"
@@ -1121,7 +1174,12 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     />
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400 truncate max-w-[130px]">{mobileStateLabel}</p>
+                <p className="text-[11px] text-slate-400 truncate max-w-[150px] flex items-center gap-1">
+                  {isBusy && mobileActivity?.tool && (
+                    <ToolPropBadge activity={mobileActivity} color={primaryProfile.color} compact animate={!reducedMotion} />
+                  )}
+                  <span className="truncate">{mobileStateLabel}</span>
+                </p>
               </div>
             </button>
 
@@ -1233,6 +1291,10 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
     const statusTopPx = spotY + spotOrbPx * 0.5 + 42;
 
+    // Haz de delegación: Ian (ya fuera del foco) sostiene un hilo hacia cada especialista activo.
+    const ianCoords = getRoleCoords("orchestrator");
+    const beamTargets = isBusy && !centerRoles.includes("orchestrator") ? centerRoles : [];
+
     return (
       <div ref={railCanvasRef} className="relative select-none w-full h-full min-h-[420px] overflow-hidden">
         {/* Ambient spotlight halo synced with active focal speaker */}
@@ -1254,12 +1316,61 @@ export const IanFace: React.FC<IanFaceProps> = ({
           }}
         />
 
+        {beamTargets.length > 0 && (
+          <svg
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[5]"
+            width={w}
+            height={h}
+            viewBox={`0 0 ${w} ${h}`}
+          >
+            {beamTargets.map((role) => {
+              const prof = ROLE_PROFILES[role];
+              const t = getRoleCoords(role);
+              // De borde a borde: el hilo no cruza ninguna cara.
+              const dx = t.x - ianCoords.x;
+              const dy = t.y - ianCoords.y;
+              const dist = Math.max(1, Math.hypot(dx, dy));
+              const ux = dx / dist;
+              const uy = dy / dist;
+              const sx = ianCoords.x + ux * (floatOrbPx / 2 + 4);
+              const sy = ianCoords.y + uy * (floatOrbPx / 2 + 4);
+              const ex = t.x - ux * (spotOrbPx / 2 + 12);
+              const ey = t.y - uy * (spotOrbPx / 2 + 12);
+              const mx = (sx + ex) / 2 - uy * 30;
+              const my = (sy + ey) / 2 + ux * 30;
+              const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+              return (
+                <g key={role}>
+                  <path d={d} fill="none" stroke={prof.color} strokeOpacity={0.5} strokeWidth={1.6} className={reducedMotion ? "" : "agent-beam-dash"} strokeDasharray="5 7" />
+                  {!reducedMotion && (
+                    <circle r={3.4} fill={prof.color}>
+                      <animateMotion dur="1.6s" repeatCount="indefinite" path={d} />
+                    </circle>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
         {/* Continuous floating spheres: active rises & expands to center, idle wanders freely */}
         {ALL_ROLES.map((role, idx) => {
           const prof = ROLE_PROFILES[role];
           const { x, y, isCenter } = getRoleCoords(role);
           const orbPx = isCenter ? spotOrbPx : floatOrbPx;
           const isHov = hoveredOrbitRole === role;
+          const isDetached = detachedRoles.includes(role);
+          const isCheering = celebrating.includes(role);
+          const roleActivity = isCenter && isBusy ? activity[role] : undefined;
+          // Mientras alguien trabaja, el resto del equipo le mira (atención compartida).
+          let lookAt: { x: number; y: number } | null = null;
+          if (!isCenter && isBusy && !isDetached) {
+            const dx = spotX - x;
+            const dy = spotY - y;
+            const m = Math.max(Math.abs(dx), Math.abs(dy), 1);
+            lookAt = { x: dx / m, y: dy / m };
+          }
           const borderColor = isCenter
             ? state === "error"
               ? "rgba(251, 113, 133, 0.78)"
@@ -1276,29 +1387,37 @@ export const IanFace: React.FC<IanFaceProps> = ({
               ref={(el) => {
                 orbBtnRefs.current[role] = el;
               }}
+              data-agent-orb={role}
               type="button"
               onClick={() => onInspectAgent(role)}
               onPointerEnter={() => setHoveredOrbitRole(role)}
               onPointerLeave={() => setHoveredOrbitRole((cur) => (cur === role ? null : cur))}
-              aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
-              title={`${prof.name} — ${prof.profession} (pulsa para abrir ficha)`}
+              aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}${isDetached ? " (trabajando en el chat)" : ""}`}
+              title={
+                isDetached
+                  ? `${prof.name} ha salido a trabajar en el chat (pulsa para ver su ficha)`
+                  : `${prof.name} — ${prof.profession} (pulsa para abrir ficha)`
+              }
               style={{
                 left: `${x}px`,
                 top: `${y}px`,
                 transform: "translate3d(-50%, -50%, 0)",
                 zIndex: isCenter ? 20 : isHov ? 18 : 10,
+                opacity: isDetached ? 0.38 : 1,
                 transition:
                   "left 560ms cubic-bezier(0.22, 1, 0.36, 1), top 560ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
               className="group absolute flex flex-col items-center gap-1.5 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
             >
               <div
-                className="orb-hover-scale agent-orb-surface rounded-full flex items-center justify-center relative transition-[width,height,box-shadow,border-color] duration-450 ease-out"
+                className={`orb-hover-scale agent-orb-surface rounded-full flex items-center justify-center relative transition-[width,height,box-shadow,border-color] duration-450 ease-out ${
+                  isCheering ? "agent-cheer" : ""
+                }`}
                 style={
                   {
                     width: `${orbPx}px`,
                     height: `${orbPx}px`,
-                    border: `${isCenter ? 2 : 1.5}px solid ${borderColor}`,
+                    border: `${isCenter ? 2 : 1.5}px ${isDetached ? "dashed" : "solid"} ${borderColor}`,
                     boxShadow: isCenter
                       ? state === "listening" && callActive
                         ? `0 8px ${32 + voiceLevel * 36}px ${prof.color}55, inset 0 0 26px ${prof.color}25`
@@ -1319,6 +1438,23 @@ export const IanFace: React.FC<IanFaceProps> = ({
                       opacity: state === "idle" ? 0.45 : 0.92,
                     }}
                   />
+                )}
+                {roleActivity && (
+                  <span
+                    key={`${roleActivity.tool || "think"}`}
+                    className="pointer-events-none absolute left-1/2 -translate-x-1/2 -top-5 z-30"
+                    aria-hidden="true"
+                  >
+                    <ToolPropBadge activity={roleActivity} color={prof.color} animate={!reducedMotion} compact={orbPx < 110} />
+                  </span>
+                )}
+                {isCheering && (
+                  <span
+                    aria-hidden="true"
+                    className="agent-cheer-badge pointer-events-none absolute -top-1 -right-1 z-30 w-5 h-5 rounded-full flex items-center justify-center bg-emerald-500 text-white shadow-lg"
+                  >
+                    <Check className="w-3 h-3" />
+                  </span>
                 )}
                 {/* Animated subagent satellite mini-spheres ("pelotitas") orbiting parent */}
                 {activeSubagents
@@ -1374,12 +1510,13 @@ export const IanFace: React.FC<IanFaceProps> = ({
                   state={isCenter ? state : "idle"}
                   sizeClass="w-[82%] h-[58%]"
                   phaseOffset={idx * 0.85}
-                  paused={stagePaused}
+                  paused={stagePaused || isDetached}
                   reducedMotion={reducedMotion}
                   isOrbit={!isCenter}
                   hovered={isHov}
                   pointerNormRef={pointerNormRef}
                   voiceEnergyRef={isCenter ? voiceEnergyRef : undefined}
+                  lookAt={lookAt}
                 />
               </div>
 

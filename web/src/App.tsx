@@ -28,10 +28,12 @@ import {
 } from "lucide-react";
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
+import { AgentSwarmLayer } from "./components/AgentSwarmLayer";
 import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
 import { ConfirmClearButton, usePresence } from "./components/uiMotion";
 import { useChatStream } from "./hooks/useChatStream";
+import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
 import type {
   AgentDetailResponse,
@@ -162,6 +164,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
 
         <div className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
           <div
+            data-agent-result-anchor={m.role === "assistant" ? "" : undefined}
             className={`${
               m.role === "user"
                 ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl px-4 py-2.5 text-sm text-slate-100"
@@ -183,7 +186,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                       className="pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-400 hover:text-slate-200 transition-colors"
                     >
                       <Activity className="w-2.5 h-2.5" aria-hidden="true" />
-                      <span>{toolsCount} pasos</span>
+                      <span>{toolsCount} {toolsCount === 1 ? "paso" : "pasos"}</span>
                       {stepsOpen ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
                     </button>
                   )}
@@ -368,6 +371,11 @@ export function App() {
 
   // Resizable split between Left Living Fleet Stage & Chat Column (persisted per browser)
   const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const chatSectionRef = useRef<HTMLElement | null>(null);
+
+  const agentLife = useAgentLife();
+  const [swarmLanesOk, setSwarmLanesOk] = useState(false);
+  const [swarmRoles, setSwarmRoles] = useState<string[]>([]);
   const [stageWidthPct, setStageWidthPct] = useState<number>(() => {
     try {
       const raw = window.localStorage.getItem("ian_stage_width_pct");
@@ -1206,6 +1214,20 @@ export function App() {
 
   const voicePolicy = runtimeSettings?.voice_reply_policy || "match_input";
   const stageCovered = openDrawer !== null || inspectorOpen || Boolean(fullscreenVisual);
+  // Modo libre: los especialistas activos salen del escenario a los márgenes del chat
+  // (solo si caben; en móvil o con el escenario muy ancho se quedan en su sitio).
+  const swarmEnabled = agentLife.effective === "free" && !stageCovered;
+  const detachedRoles =
+    swarmEnabled && swarmLanesOk
+      ? Array.from(
+          new Set([
+            ...(avatarState === "thinking" || avatarState === "working"
+              ? activeAgents.filter((a) => a !== "orchestrator")
+              : []),
+            ...swarmRoles,
+          ]),
+        )
+      : [];
   const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
   const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
 
@@ -1339,6 +1361,8 @@ export function App() {
             auraRef={auraRef}
             callActive={callActive}
             paused={stageCovered}
+            lifeMode={agentLife.effective}
+            detachedRoles={detachedRoles}
             onInspectAgent={openAgentInspector}
             onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
             onInterruptVoice={() => stopAudioPlayback(true)}
@@ -1389,6 +1413,7 @@ export function App() {
 
         {/* Central Chat Column (Gemini / ChatGPT style reading flow + Multi-Conversation Bar) */}
         <section
+          ref={chatSectionRef}
           aria-label="Conversación con Ian"
           className={`flex-1 min-w-0 min-h-0 flex flex-col ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
@@ -1398,7 +1423,7 @@ export function App() {
                 type="button"
                 onClick={() => setConvMenuOpen((v) => !v)}
                 aria-expanded={convMenuOpen}
-                className="pressable glass-pill px-2.5 py-1 rounded-full flex items-center gap-1.5 text-slate-200 hover:text-white max-w-[230px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                className="pressable glass-pill px-2.5 py-1 rounded-full flex items-center gap-1.5 text-slate-200 hover:text-white max-w-[140px] sm:max-w-[230px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
               >
                 <MessageSquare className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
                 <span className="truncate font-medium">
@@ -1533,7 +1558,7 @@ export function App() {
                     {getSpanishGreeting()}
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
-                    Tu equipo está vivo a la izquierda. Pídeme citas, gastos, notas, gráficas interactivas o mejoras en el proyecto.
+                    Tu equipo está vivo <span className="hidden md:inline">a la izquierda</span><span className="md:hidden">aquí arriba</span>. Pídeme citas, gastos, notas, gráficas interactivas o mejoras en el proyecto.
                   </p>
                 </div>
 
@@ -1570,6 +1595,7 @@ export function App() {
                 {(avatarState === "thinking" || avatarState === "working") && (
                   <div
                     aria-live="polite"
+                    data-agent-live-card=""
                     className="w-full bg-white/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100 animate-specialist-enter space-y-3"
                   >
                     <div className="flex items-center justify-between gap-3">
@@ -1922,6 +1948,17 @@ export function App() {
           </nav>
         </section>
       </main>
+
+      <AgentSwarmLayer
+        enabled={swarmEnabled}
+        state={avatarState}
+        activeAgents={activeAgents}
+        steps={processSteps}
+        roamRef={chatSectionRef}
+        onLanesAvailable={setSwarmLanesOk}
+        onSpritesChange={setSwarmRoles}
+        onInspectAgent={openAgentInspector}
+      />
 
       {/* Animated backdrop for slide-over drawers */}
       {backdropPresence.mounted && (

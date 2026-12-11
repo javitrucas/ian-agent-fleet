@@ -27,6 +27,7 @@ import type {
   WritingTone,
 } from "../types";
 import { ROLE_PROFILES } from "./IanFace";
+import { useAgentLife, type AgentLifeMode } from "../utils/agentLife";
 import { AgentTitle } from "./AgentTitle";
 import { DrawerShell } from "./uiMotion";
 
@@ -434,6 +435,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 </button>
               </div>
             </section>
+
+            {/* Agentes vivos (preferencia local del navegador, se aplica al instante) */}
+            <AgentLifeSection />
 
             {/* Writing Tone (grouped cleanly near Appearance!) */}
             <section className="pt-5 border-t border-white/10 space-y-3">
@@ -1211,5 +1215,50 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         </div>
       </div>
     </DrawerShell>
+  );
+};
+
+const AGENT_LIFE_OPTIONS: Array<{ id: AgentLifeMode; label: string; hint: string }> = [
+  { id: "off", label: "Quietos", hint: "Caras estáticas, sin animación" },
+  { id: "subtle", label: "Sutil", hint: "Respiran, miran y muestran su herramienta" },
+  { id: "free", label: "Libres", hint: "Al delegar, salen a volar por los márgenes del chat" },
+];
+
+const AgentLifeSection: React.FC = () => {
+  const { mode, setMode, reducedMotion } = useAgentLife();
+  return (
+    <section className="pt-5 border-t border-white/10 space-y-3">
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">Agentes vivos</h3>
+        <p className="text-[11px] text-slate-400 mt-0.5">
+          Cuánto se mueven los agentes en pantalla. Se guarda en este navegador y se aplica al momento.
+        </p>
+      </div>
+      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Animación de los agentes">
+        {AGENT_LIFE_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={mode === opt.id}
+            title={opt.hint}
+            onClick={() => setMode(opt.id)}
+            className={`pressable p-2.5 rounded-xl border text-xs font-medium flex flex-col items-center gap-0.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+              mode === opt.id
+                ? "border-amber-400/55 bg-amber-500/15 text-white"
+                : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
+            }`}
+          >
+            <span>{opt.label}</span>
+            <span className="text-[10px] font-normal text-slate-400 text-center leading-tight">{opt.hint}</span>
+          </button>
+        ))}
+      </div>
+      {reducedMotion && (
+        <p className="text-[11px] text-amber-200/80">
+          Tu sistema pide reducir movimiento: los agentes se quedan quietos aunque elijas otra opción.
+        </p>
+      )}
+    </section>
   );
 };
