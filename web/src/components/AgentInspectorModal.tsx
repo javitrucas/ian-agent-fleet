@@ -120,11 +120,12 @@ const PERSONALITY_PROMPTS: Record<
     ],
   },
   teacher: {
-    bio: "Te enseño francés en español: conversación, correcciones, conjugaciones y flashcards con repetición espaciada que repasas en la web o en Telegram.",
+    bio: "Te enseño idiomas en español (francés, inglés, italiano, alemán, japonés, chino): conversación, correcciones, conjugaciones, audio con voz nativa y flashcards con repetición espaciada que repasas en la web o en Telegram.",
     prompts: [
       "Hazme 15 flashcards de vocabulario de viaje en francés",
       "Practiquemos una conversación en una cafetería de París",
       "¿Cómo se conjuga « aller » en pasado compuesto?",
+      "¿Cómo se dice «buenos días» en japonés? Pónmelo en audio",
     ],
   },
   browser: {

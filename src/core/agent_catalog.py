@@ -171,7 +171,7 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
         skills=(
             "Clases de francés en español, práctica de conversación y correcciones",
             "Flashcards con repetición espaciada (web y Telegram)",
-            "Pronunciación con voz nativa francesa",
+            "Audio con voz nativa: inglés, francés, italiano, alemán, japonés, chino y español",
             "Conjugaciones, mini-lecciones y apuntes en Obsidian",
         ),
     ),

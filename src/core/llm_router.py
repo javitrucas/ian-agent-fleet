@@ -775,6 +775,24 @@ class ResilientLLMRouter:
             raise last_exc
         raise RuntimeError("429 RESOURCE_EXHAUSTED: Todos los modelos del pool están agotados o en enfriamiento.")
 
+    def _google_media_model(self, model: str) -> str:
+        """Concrete Gemini model id for multimodal calls (STT / vision).
+
+        `model` may be a router mode such as "auto" (GEMINI_MODEL=auto) or a non-Google
+        model; neither can be sent to the Gemini API, so pick a real Gemini model instead.
+        """
+        clean = (model or "").strip()
+        low = clean.lower()
+        if clean and low not in AUTO_MODES and low not in AUTO_SMART_MODES and self._provider_for_model(clean) == "google":
+            return clean
+        try:
+            for cand in self._ordered_candidates("auto"):
+                if self._provider_for_model(cand) == "google" and cand.startswith("gemini"):
+                    return cand
+        except Exception:
+            pass
+        return "gemini-flash-lite-latest"
+
     def transcribe_audio(
         self,
         *,
@@ -784,13 +802,10 @@ class ResilientLLMRouter:
     ) -> str:
         if self.gemini_client is None:
             raise RuntimeError("Se necesita GEMINI_API_KEY para transcribir audio nativamente.")
-        chosen = self.choose_best_model("auto") if self._provider_for_model(model) != "google" else model
-        if self._provider_for_model(chosen) != "google":
-            chosen = "gemini-flash-lite-latest"
         return self.gemini_client.transcribe_audio(
             audio_bytes=audio_bytes,
             mime_type=mime_type,
-            model=chosen,
+            model=self._google_media_model(model),
         )
 
     def analyze_image(
@@ -803,9 +818,7 @@ class ResilientLLMRouter:
     ) -> str:
         if self.gemini_client is None:
             raise RuntimeError("Se necesita GEMINI_API_KEY para analizar imágenes con Gemini Vision.")
-        chosen = self.choose_best_model("auto") if self._provider_for_model(model) != "google" else model
-        if self._provider_for_model(chosen) != "google":
-            chosen = "gemini-flash-lite-latest"
+        chosen = self._google_media_model(model)
         return self.gemini_client.analyze_image(
             image_bytes=image_bytes,
             mime_type=mime_type,

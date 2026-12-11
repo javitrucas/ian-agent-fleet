@@ -160,7 +160,14 @@ class TelegramBotAdapter:
             return
         for art in artifacts:
             try:
-                if getattr(art, "png_b64", None):
+                spec = getattr(art, "spec", None) or {}
+                if getattr(art, "kind", "") == "audio" and spec.get("audio_b64"):
+                    bio = io.BytesIO(base64.b64decode(spec["audio_b64"]))
+                    bio.name = f"{art.artifact_id}.mp3"
+                    await target_msg.reply_audio(
+                        audio=bio, title=str(spec.get("text") or art.title)[:60], caption=art.title[:1000]
+                    )
+                elif getattr(art, "png_b64", None):
                     bio = io.BytesIO(base64.b64decode(art.png_b64))
                     bio.name = f"{art.artifact_id}.png"
                     caption = f"{art.title}\n{art.summary}".strip()[:1000]
