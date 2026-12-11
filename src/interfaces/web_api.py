@@ -34,6 +34,7 @@ from src.core.agent_catalog import (
 from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
 from src.core.vault_provenance import personal_writer
 from src.factory import AppContainer
+from src.interfaces.mcp_server import install_mcp
 from src.interfaces.web_security import install_web_security
 from src.tools.calendar_api import _get_tz, current_session_var
 
@@ -286,6 +287,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         allowed_hosts_raw=container.settings.web_allowed_hosts,
     )
     dist_dir = static_dir or (Path.cwd() / "web" / "dist")
+    install_mcp(app, container)
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -701,6 +703,44 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     @app.delete("/api/conversations/{session_id}")
     async def delete_conversation(session_id: str) -> dict[str, Any]:
         return await asyncio.to_thread(container.db.delete_conversation, session_id)
+
+    @app.get("/api/budget")
+    async def get_budget() -> dict[str, Any]:
+        """Estimated LLM spend today per agent vs DAILY_BUDGET_USD."""
+        from src.core.budget import BudgetGuard
+
+        guard = getattr(container, "budget_guard", None) or BudgetGuard(
+            container.db,
+            daily_budget_usd=getattr(container.settings, "daily_budget_usd", 0.0),
+            timezone_name=container.settings.timezone,
+        )
+        return await asyncio.to_thread(guard.spend_today, use_cache=False)
+
+    def _ttl_hours() -> int:
+        return int(getattr(container.settings, "confirmation_ttl_hours", 24) or 24)
+
+    @app.get("/api/confirmations")
+    async def list_confirmations() -> dict[str, Any]:
+        """Unified approval inbox: everything waiting for the user, from any channel."""
+
+        def _load() -> list[dict[str, Any]]:
+            container.db.expire_stale_confirmations(_ttl_hours())
+            return container.db.list_pending_confirmations(limit=50)
+
+        rows = await asyncio.to_thread(_load)
+        return {
+            "ttl_hours": _ttl_hours(),
+            "pending": [
+                {
+                    "confirmation_id": r["id"],
+                    "session_id": r["session_id"],
+                    "action_type": r["action_type"],
+                    "summary_text": r["summary_text"],
+                    "created_at": r["created_at"],
+                }
+                for r in rows
+            ],
+        }
 
     @app.post("/api/confirmations/{confirmation_id}")
     async def resolve_confirmation(confirmation_id: int, req: ConfirmationActionRequest) -> dict[str, Any]:

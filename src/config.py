@@ -20,6 +20,12 @@ def _as_int(value: str | None, default: int) -> int:
     return int(value.strip())
 
 
+def _as_float(value: str | None, default: float) -> float:
+    if value is None or not value.strip():
+        return default
+    return float(value.strip().replace(",", "."))
+
+
 def _resolve_container_or_local_path(raw: str, default_rel: str) -> Path:
     """Resolve `/app/...` container paths to local project paths when running natively on Windows."""
     cleaned = (raw or default_rel).strip()
@@ -120,6 +126,14 @@ class Settings:
     browser_enabled: bool = True
     use_mock_browser: bool = False
     browser_idle_timeout_sec: int = 120
+    # Pending approvals older than this expire instead of running out of context.
+    confirmation_ttl_hours: int = 24
+    # Daily LLM spend guard (USD, estimated from token usage). 0 disables it.
+    daily_budget_usd: float = 0.0
+    # Optional Langfuse export of turn traces (empty = disabled).
+    langfuse_host: str = ""
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -234,6 +248,11 @@ class Settings:
             browser_enabled=_as_bool(os.getenv("BROWSER_ENABLED"), True),
             use_mock_browser=_as_bool(os.getenv("USE_MOCK_BROWSER"), False),
             browser_idle_timeout_sec=max(30, min(900, _as_int(os.getenv("BROWSER_IDLE_TIMEOUT_SEC"), 120))),
+            confirmation_ttl_hours=max(1, min(24 * 14, _as_int(os.getenv("CONFIRMATION_TTL_HOURS"), 24))),
+            daily_budget_usd=max(0.0, _as_float(os.getenv("DAILY_BUDGET_USD"), 0.0)),
+            langfuse_host=(os.getenv("LANGFUSE_HOST", "").strip().rstrip("/")),
+            langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),
+            langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY", "").strip(),
         )
 
     def validate_for_runtime(self) -> None:

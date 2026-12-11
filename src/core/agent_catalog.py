@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 
 @dataclass(frozen=True)
@@ -24,173 +27,56 @@ class AgentProfile:
         return f"{self.name} - {self.profession}"
 
 
-AGENT_CATALOG: dict[str, AgentProfile] = {
-    "orchestrator": AgentProfile(
-        id="orchestrator",
-        name="Ian",
-        profession="Orquestador",
-        color="#38BDF8",
-        voice="es-ES-AlvaroNeural",
-        rate="+0%",
-        pitch="+0Hz",
-        skills=(
-            "Coordinación multiagente",
-            "Búsqueda web (DuckDuckGo) y lectura Markdown (r.jina.ai)",
-            "Gestión de contexto conversacional",
-            "Síntesis de respuestas y confirmaciones de seguridad",
-        ),
-    ),
-    "calendar": AgentProfile(
-        id="calendar",
-        name="Claudia",
-        profession="Secretaria",
-        color="#60A5FA",
-        voice="es-ES-ElviraNeural",
-        rate="+4%",
-        pitch="+2Hz",
-        skills=(
-            "Google Calendar multi-calendario y solapamientos",
-            "Correo Gmail (buscar, leer y enviar confirmado)",
-            "Búsqueda web y lectura de enlaces públicos",
-            "Meteorología (Open-Meteo) y rutas (OSM / OSRM)",
-        ),
-    ),
-    "librarian": AgentProfile(
-        id="librarian",
-        name="Aitor",
-        profession="Bibliotecario",
-        color="#FBBF24",
-        voice="es-ES-AlvaroNeural",
-        rate="-6%",
-        pitch="-6Hz",
-        skills=(
-            "Organización dinámica y tags en Obsidian",
-            "Enlazado semántico (embeddings + lectura)",
-            "Lectura de enlaces web y búsqueda (r.jina.ai + DuckDuckGo)",
-            "Recordatorios unificados y respaldo automático Git",
-        ),
-    ),
-    "finance": AgentProfile(
-        id="finance",
-        name="Jaime",
-        profession="Economista",
-        color="#34D399",
-        voice="es-ES-AlvaroNeural",
-        rate="+6%",
-        pitch="+4Hz",
-        skills=(
-            "Lectura estricta de Google Sheets (readonly)",
-            "Separación consumo vs inversión y fijos vs variables",
-            "Comparativa histórica y detección de anomalías/recurrentes",
-            "Previsión de cierre de mes y flujo Sankey",
-        ),
-    ),
-    "engineer": AgentProfile(
-        id="engineer",
-        name="Valencia",
-        profession="Ingeniero",
-        color="#A78BFA",
-        voice="es-ES-XimenaNeural",
-        rate="+4%",
-        pitch="-3Hz",
-        skills=(
-            "Inspección y explicación del repositorio",
-            "Búsqueda técnica web y lectura de docs (DuckDuckGo + r.jina.ai)",
-            "Propuesta y planificación de features en Obsidian",
-            "SDK Antigravity + edición en rama aislada y pytest",
-        ),
-    ),
-    "graphics": AgentProfile(
-        id="graphics",
-        name="Natalia",
-        profession="Analista de datos",
-        color="#FB7185",
-        voice="es-ES-ElviraNeural",
-        rate="+6%",
-        pitch="+8Hz",
-        skills=(
-            "Correlaciones, PCA, clustering y regresión con pandas y scikit-learn",
-            "Series temporales: tendencia, estacionalidad y anomalías",
-            "Gráficas matplotlib/seaborn de todo tipo, sin código en el chat",
-            "Analiza CSV y Excel que subas al chat",
-        ),
-    ),
-    "memory": AgentProfile(
-        id="memory",
-        name="Maia",
-        profession="Memoria",
-        color="#F472B6",
-        voice="es-ES-XimenaNeural",
-        rate="-6%",
-        pitch="+5Hz",
-        skills=(
-            "Memoria híbrida (Core Blocks + Zettelkasten)",
-            "Vigencia bi-temporal (ADD / UPDATE / INVALIDATE)",
-            "Recuperación semántica + filtro anti-ruido",
-            "Sincronización viva en Obsidian y Web",
-        ),
-    ),
-    "music": AgentProfile(
-        id="music",
-        name="Sofía",
-        profession="Músico",
-        color="#1DB954",
-        voice="es-ES-ElviraNeural",
-        rate="+2%",
-        pitch="+3Hz",
-        skills=(
-            "Búsqueda en Spotify (canciones, artistas y álbumes)",
-            "Estado de reproducción actual y top tracks",
-            "Gestión y curación de playlists personalizadas",
-            "Recomendaciones musicales según contexto y estado de ánimo",
-        ),
-    ),
-    "trainer": AgentProfile(
-        id="trainer",
-        name="Matías",
-        profession="Entrenador",
-        color="#FC4C02",
-        voice="es-ES-AlvaroNeural",
-        rate="+4%",
-        pitch="-2Hz",
-        skills=(
-            "Garmin Connect: entrenos, fuerza, sueño, HRV y Body Battery",
-            "Rutinas de gimnasio, pesos y marcas PR en Obsidian",
-            "Resúmenes de volumen semanal/mensual por deporte",
-            "Apto exterior e hidratación según clima (Open-Meteo)",
-        ),
-    ),
-    "teacher": AgentProfile(
-        id="teacher",
-        name="Mr. Che",
-        profession="Profesor",
-        color="#818CF8",
-        voice="es-ES-AlvaroNeural",
-        rate="-2%",
-        pitch="-4Hz",
-        skills=(
-            "Clases de francés en español, práctica de conversación y correcciones",
-            "Flashcards con repetición espaciada (web y Telegram)",
-            "Audio con voz nativa: inglés, francés, italiano, alemán, japonés, chino y español",
-            "Conjugaciones, mini-lecciones y apuntes en Obsidian",
-        ),
-    ),
-    "browser": AgentProfile(
-        id="browser",
-        name="Elias",
-        profession="Navegante",
-        color="#2DD4BF",
-        voice="es-ES-AlvaroNeural",
-        rate="+6%",
-        pitch="+1Hz",
-        skills=(
-            "Navegador real (Chromium) en el servidor, bajo demanda",
-            "Búsqueda y comparación de vuelos, hoteles y productos",
-            "Rellena formularios con tu perfil de viajero",
-            "Se detiene antes de pagar: captura y enlace para que pagues tú",
-        ),
-    ),
-}
+FLEET_DEFINITION_PATH = Path(__file__).resolve().parent.parent / "agents" / "fleet.yaml"
+
+
+@dataclass(frozen=True)
+class FleetAgentSpec:
+    """Declarative entry of ``src/agents/fleet.yaml`` (identity + how Ian delegates to it)."""
+
+    profile: AgentProfile
+    delegate_tool: str = ""
+    brief: str = ""
+
+
+def load_fleet_definition(path: Path | None = None) -> list[FleetAgentSpec]:
+    """Load the fleet from YAML, validating the fields every channel relies on."""
+    raw = yaml.safe_load((path or FLEET_DEFINITION_PATH).read_text(encoding="utf-8")) or {}
+    out: list[FleetAgentSpec] = []
+    seen: set[str] = set()
+    for item in raw.get("agents") or []:
+        missing = [k for k in ("id", "name", "profession", "color", "voice") if not item.get(k)]
+        if missing:
+            raise ValueError(f"fleet.yaml: al agente {item.get('id', '?')} le falta {', '.join(missing)}")
+        agent_id = str(item["id"]).strip()
+        if agent_id in seen:
+            raise ValueError(f"fleet.yaml: id duplicado {agent_id}")
+        seen.add(agent_id)
+        voice = item["voice"]
+        profile = AgentProfile(
+            id=agent_id,
+            name=str(item["name"]),
+            profession=str(item["profession"]),
+            color=str(item["color"]),
+            voice=str(voice.get("name", "es-ES-AlvaroNeural")),
+            rate=str(voice.get("rate", "+0%")),
+            pitch=str(voice.get("pitch", "+0Hz")),
+            skills=tuple(str(s) for s in item.get("skills") or ()),
+        )
+        out.append(
+            FleetAgentSpec(
+                profile=profile,
+                delegate_tool=str(item.get("delegate_tool") or ""),
+                brief=str(item.get("brief") or "").rstrip(),
+            )
+        )
+    if "orchestrator" not in seen:
+        raise ValueError("fleet.yaml debe definir el agente 'orchestrator'")
+    return out
+
+
+FLEET: list[FleetAgentSpec] = load_fleet_definition()
+AGENT_CATALOG: dict[str, AgentProfile] = {spec.profile.id: spec.profile for spec in FLEET}
 
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {

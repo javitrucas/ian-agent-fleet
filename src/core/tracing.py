@@ -50,6 +50,7 @@ class TurnTracer:
         self.session_id = session_id
         self.user_message = (user_message or "").strip()[:200]
         self._t0 = time.perf_counter()
+        self.started_at_unix_ms = int(time.time() * 1000)
         self._lock = threading.Lock()
         self._spans: list[TraceSpan] = []
         self._ttft_ms: int | None = None
@@ -120,6 +121,7 @@ class TurnTracer:
             return {
                 "turn_id": self.turn_id,
                 "session_id": self.session_id,
+                "started_at_unix_ms": self.started_at_unix_ms,
                 "user_message": self.user_message,
                 "route": self.route_kind,
                 "routed_agent": self.routed_agent,

@@ -1,0 +1,18 @@
+# Keep secrets, local state and heavy folders out of the build context.
+.env
+.env.*
+!.env.example
+credentials/
+data/
+vault_demo/
+.venv/
+venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+web/node_modules/
+web/dist/
+.git/
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/questions/

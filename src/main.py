@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import sys
 
@@ -10,10 +11,11 @@ import uvicorn
 from telegram import Update
 
 from src.config import Settings
-from src.factory import build_app_container
+from src.factory import build_app_container, format_interrupted_jobs
 from src.interfaces.telegram_bot import TelegramBotAdapter
 from src.interfaces.telegram_flashcards import register_flashcard_handlers
 from src.interfaces.web_api import create_web_app
+from src.interfaces.web_security import TOKEN_FILE_NAME, resolve_web_auth_token
 
 
 def configure_logging(level: str) -> None:
@@ -25,7 +27,24 @@ def configure_logging(level: str) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
+def _ensure_web_auth_token(settings: Settings) -> Settings:
+    """Never expose the web API without a token by accident (see resolve_web_auth_token)."""
+    if not settings.web_enabled:
+        return settings
+    token, generated = resolve_web_auth_token(settings.web_auth_token, settings.db_path.parent)
+    if generated:
+        logging.getLogger(__name__).warning(
+            "WEB_AUTH_TOKEN no estaba definido: he generado uno y lo he guardado en %s. "
+            "Abre la web una vez con http://localhost:%s/?token=<contenido de ese archivo> "
+            "(o pon WEB_AUTH_TOKEN en .env; WEB_AUTH_TOKEN=off la deja abierta).",
+            settings.db_path.parent / TOKEN_FILE_NAME,
+            settings.web_port,
+        )
+    return dataclasses.replace(settings, web_auth_token=token)
+
+
 async def _run_services(settings: Settings) -> None:
+    settings = _ensure_web_auth_token(settings)
     container = build_app_container(settings)
     bot_adapter = TelegramBotAdapter(
         settings=settings,
@@ -64,6 +83,15 @@ async def _run_services(settings: Settings) -> None:
                         text=msg_text,
                     )
 
+            if container.interrupted_jobs:
+                try:
+                    await tg_app.bot.send_message(
+                        chat_id=settings.telegram_allowed_user_id,
+                        text="⚠️ " + format_interrupted_jobs(container.interrupted_jobs),
+                    )
+                except Exception:
+                    logging.getLogger(__name__).warning("No se pudo avisar de tareas interrumpidas", exc_info=True)
+
             if container.autonomy_engine is not None:
                 container.autonomy_engine.default_telegram_send_fn = _send_proactive_tg
             if container.schedule_service is not None:
@@ -73,6 +101,21 @@ async def _run_services(settings: Settings) -> None:
                 container.schedule_loop_owner = "main"
 
             async def _on_monitor_tick() -> None:
+                if getattr(container, "budget_guard", None) is not None and container.budget_guard.enabled:
+                    try:
+                        alerts = await asyncio.to_thread(container.budget_guard.pending_alerts)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Fallo comprobando el presupuesto")
+                        alerts = []
+                    for alert in alerts:
+                        await asyncio.to_thread(
+                            container.db.create_notification,
+                            title="Presupuesto de modelos",
+                            body=alert,
+                            kind="system",
+                            source_agent="orchestrator",
+                        )
+                        await _send_proactive_tg(alert)
                 if container.autonomy_engine is not None:
                     await container.autonomy_engine.run_tick(telegram_send_fn=_send_proactive_tg)
                 if container.schedule_service is not None:

@@ -513,6 +513,33 @@ class Database:
         data["payload"] = json.loads(data["payload_json"])
         return data
 
+    def list_pending_confirmations(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Every pending approval across channels (Telegram, web, schedules): one inbox."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM pending_confirmations WHERE status = 'pending' ORDER BY id DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        out = []
+        for row in rows:
+            data = dict(row)
+            data["payload"] = json.loads(data["payload_json"])
+            out.append(data)
+        return out
+
+    def expire_stale_confirmations(self, max_age_hours: float) -> int:
+        """Cancel approvals older than ``max_age_hours`` so stale context never runs late."""
+        from datetime import timedelta
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=float(max_age_hours))).isoformat()
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "UPDATE pending_confirmations SET status = 'cancelled', resolved_at = ? "
+                "WHERE status = 'pending' AND created_at < ?",
+                (_utc_now_iso(), cutoff),
+            )
+            return int(cur.rowcount or 0)
+
     def resolve_pending_confirmation(self, confirmation_id: int, status: str) -> None:
         if status not in {"confirmed", "cancelled"}:
             raise ValueError(f"Estado de confirmación inválido: {status}")

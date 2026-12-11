@@ -15,5 +15,21 @@ services:
       - ./vault_demo:/app/vault_demo
       - ./data:/app/data
       - ./credentials:/app/credentials:ro
+      # Valencia (Ingeniero) works on the repo checkout: branches, worktrees, tests and PRs.
       - ./:/app/repo
+      # The repo mount would otherwise expose secrets and live state to the coding agent and to
+      # anything it runs. Mask them: the app reads its config from the environment (env_file)
+      # and its state from /app/data, never through /app/repo. docker/masked only holds the
+      # .gitkeep that git tracks in data/ and credentials/, so the checkout stays clean.
+      - /dev/null:/app/repo/.env:ro
+      - ./docker/masked:/app/repo/credentials:ro
+      - ./docker/masked:/app/repo/data:ro
+      - ./docker/masked:/app/repo/vault_demo:ro
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped

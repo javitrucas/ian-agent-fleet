@@ -18,3 +18,4 @@ web/*.tsbuildinfo
 .impeccable/mocks/
 .impeccable/review/
 .impeccable/questions/
+evals/results/

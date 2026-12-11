@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from src.agents.calendar_agent import build_calendar_agent
 from src.agents.engineer import build_engineer_agent
@@ -20,18 +21,21 @@ from src.agents.trainer_agent import build_trainer_agent
 from src.config import Settings
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
+from src.core.background_jobs import LiveAgentTracker
+from src.core.budget import BudgetGuard
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
 from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
+from src.core.langfuse_export import LangfuseExporter
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_mock import MockLLMClient
 from src.core.llm_router import ResilientLLMRouter
 from src.core.media_staging import MediaStagingService
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
-from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing
+from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing, seed_weekly_review
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
 from src.core.vault_gardening import VaultGardenerService
 from src.interfaces.telegram_flashcards import flashcards_schedule_hook
@@ -82,6 +86,9 @@ class AppContainer:
     browser_service: BrowserService | None = None
     data_analysis_service: DataAnalysisService | None = None
     schedule_loop_owner: str = ""
+    # Background jobs that were still running when the previous process stopped.
+    interrupted_jobs: list[dict[str, Any]] = field(default_factory=list)
+    budget_guard: BudgetGuard | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -111,6 +118,9 @@ def build_app_container(settings: Settings) -> AppContainer:
     db = Database(settings.db_path)
 
     llm_client = build_llm_client(settings, db=db)
+    budget_guard = BudgetGuard(db, daily_budget_usd=settings.daily_budget_usd, timezone_name=settings.timezone)
+    if hasattr(llm_client, "budget_exceeded_fn"):
+        llm_client.budget_exceeded_fn = budget_guard.is_exceeded
     media_staging = MediaStagingService(settings.db_path.parent / "media_staging")
 
     vault_service = ObsidianVaultService(
@@ -337,12 +347,23 @@ def build_app_container(settings: Settings) -> AppContainer:
         web_search_service=web_search_service,
         context_snapshot=context_snapshot,
         media_staging=media_staging,
+        live_tracker=LiveAgentTracker(db=db),
     )
+    orchestrator.trace_exporter = LangfuseExporter.from_settings(settings)
+    interrupted_jobs = orchestrator.live_tracker.recover_interrupted_jobs()
+    if interrupted_jobs:
+        db.create_notification(
+            title="Tareas interrumpidas por un reinicio",
+            body=format_interrupted_jobs(interrupted_jobs)[:1200],
+            kind="system",
+            source_agent="orchestrator",
+        )
 
     tts_provider = build_tts_provider(settings)
 
     schedule_service.set_runner(make_orchestrator_runner(orchestrator, settings.timezone))
     migrate_morning_briefing(db, schedule_service)
+    seed_weekly_review(db, schedule_service)
     engineering_service.live_tracker = orchestrator.live_tracker
     engineering_service.notify_fn = _make_engineering_notifier(db, schedule_service)
 
@@ -411,7 +432,20 @@ def build_app_container(settings: Settings) -> AppContainer:
         flashcard_service=flashcard_service,
         browser_service=browser_service,
         data_analysis_service=data_analysis_service,
+        interrupted_jobs=interrupted_jobs,
+        budget_guard=budget_guard,
     )
+
+
+def format_interrupted_jobs(jobs: list[dict[str, Any]]) -> str:
+    """Human summary of background tasks lost to a restart, so the user can relaunch them."""
+    lines = ["El servicio se reinició mientras estas tareas corrían en segundo plano. No se relanzan solas "
+             "(pueden haber hecho parte del trabajo); pídemelas de nuevo si las necesitas:"]
+    for job in jobs[:10]:
+        lines.append(f"- {job.get('agent_name', '?')}: {str(job.get('task', ''))[:160]}")
+    if len(jobs) > 10:
+        lines.append(f"- … y {len(jobs) - 10} más")
+    return "\n".join(lines)
 
 
 def _make_engineering_notifier(db: Database, schedule_service: ScheduleService):
