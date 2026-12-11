@@ -31,21 +31,22 @@ MAX_TABLE_ROWS = 25
 
 # Reference palette (dataviz skill): categorical slots in fixed order, light + dark steps.
 PALETTE = {
+    # Same "Teatro" palette as the web app (web/src/components/artifacts/EChartsArtifact.tsx).
     "dark": {
-        "surface": "#191919",
-        "text": "#efefef",
-        "text2": "#9c9c9c",
-        "grid": "#333333",
-        "series": ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
-        "neutral": "#4a4a4a",
+        "surface": "#14121a",
+        "text": "#f6f1e7",
+        "text2": "#b9b0a2",
+        "grid": "#2a2733",
+        "series": ["#e89b48", "#df6c4f", "#e6ba73", "#63a389", "#8b7eb8", "#788496", "#c98aa8", "#5f8fa8"],
+        "neutral": "#4b4654",
     },
     "light": {
-        "surface": "#ffffff",
-        "text": "#191919",
-        "text2": "#666666",
-        "grid": "#e6e6e6",
-        "series": ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
-        "neutral": "#d0d0d0",
+        "surface": "#faf7f0",
+        "text": "#1c1917",
+        "text2": "#57534e",
+        "grid": "#e7e0d3",
+        "series": ["#c27422", "#c25338", "#b38333", "#2b7a5b", "#645896", "#57534e", "#a3557a", "#3f6f88"],
+        "neutral": "#cfc6b6",
     },
 }
 
@@ -149,7 +150,7 @@ def _setup_matplotlib(theme: str) -> dict[str, Any]:
 def _diverging_cmap(pal: dict[str, Any]) -> Any:
     from matplotlib.colors import LinearSegmentedColormap
 
-    return LinearSegmentedColormap.from_list("ian_div", [pal["series"][0], pal["neutral"], pal["series"][7]])
+    return LinearSegmentedColormap.from_list("ian_div", [pal["series"][4], pal["neutral"], pal["series"][0]])
 
 
 def _sequential_cmap(pal: dict[str, Any]) -> Any:
@@ -382,6 +383,7 @@ def a_profile(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]
         fig.suptitle("Distribución de las variables numéricas", x=0.01, ha="left", fontweight="bold", color=ctx["pal"]["text"])
         fig.tight_layout()
         ctx["figs"].capture(fig, "Distribución de las variables numéricas")
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -453,6 +455,7 @@ def a_correlation(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, 
         fig.suptitle("Pares más correlacionados", x=0.01, ha="left", fontweight="bold", color=ctx["pal"]["text"])
         fig.tight_layout()
         ctx["figs"].capture(fig, "Pares más correlacionados")
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -523,6 +526,7 @@ def a_pca(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     ax.set_ylabel(f"PC2 ({evr[1] * 100:.1f} %)")
     ax.set_title("PCA · biplot (observaciones y cargas)")
     ctx["figs"].capture(fig)
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -581,6 +585,7 @@ def a_clustering(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, A
         ax.set_ylabel("Silhouette")
         ax.set_title("Elección del número de grupos")
         ctx["figs"].capture(fig)
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -660,6 +665,7 @@ def a_regression(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, A
     fig.suptitle(f"Regresión sobre «{target}»", x=0.01, ha="left", fontweight="bold", color=pal["text"])
     fig.tight_layout()
     ctx["figs"].capture(fig, f"Regresión sobre «{target}»")
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -760,6 +766,7 @@ def a_timeseries(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, A
         ax.grid(axis="x", visible=False)
         ax.set_title(f"Media por día de la semana · {next(iter(out['series']))}")
         ctx["figs"].capture(fig)
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -807,6 +814,7 @@ def a_distribution(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str,
             ax2.set_title(f"{c} por {group}", fontsize=10)
     fig.tight_layout()
     ctx["figs"].capture(fig, "Distribuciones")
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -840,6 +848,7 @@ def a_compare_groups(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[st
     ax.grid(axis="y", visible=False)
     ax.set_title(f"{value} por {group}")
     ctx["figs"].capture(fig)
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return out
 
 
@@ -1014,6 +1023,7 @@ def a_chart(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
                          diag_kws={"color": series_colors[0]} if not hue else {})
         g.figure.suptitle(title or "Relaciones entre variables", x=0.01, ha="left", fontweight="bold", color=pal["text"])
         ctx["figs"].capture(g.figure, title or "Relaciones entre variables")
+        ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
         return {"kind": kind, "columns": cols}
     else:
         raise ValueError(f"Tipo de gráfica no soportado: {kind}")
@@ -1024,6 +1034,7 @@ def a_chart(df: Any, p: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     if p.get("ylabel"):
         ax.set_ylabel(p["ylabel"])
     ctx["figs"].capture(fig, title)
+    ctx["cache"] = {k: v for k, v in locals().items() if k not in {"ctx", "plt", "sns", "pd", "fig", "ax", "axes", "g"}}
     return {"kind": kind, "rows_plotted": int(len(data))}
 
 
@@ -1083,6 +1094,633 @@ ANALYSES: dict[str, Callable[[Any, dict[str, Any], dict[str, Any]], dict[str, An
 
 
 # --------------------------------------------------------------------------------------------
+# Native report (rendered by the web with ECharts + the app's "Teatro" theme)
+# --------------------------------------------------------------------------------------------
+# Colours are tokens resolved by the frontend for the active theme (light/dark):
+#   "$c0".."$c5" categorical slots · "$muted" · "$text" · "$surface" · "$diverging" · "$sequential"
+_GRID = {"left": 6, "right": 18, "top": 34, "bottom": 6, "containLabel": True}
+MAX_POINTS = 1500
+
+
+class NativeReport:
+    def __init__(self) -> None:
+        self.label = ""
+        self.subtitle = ""
+        self.kpis: list[dict[str, Any]] = []
+        self.charts: list[dict[str, Any]] = []
+        self.tables: list[dict[str, Any]] = []
+        self.notes: list[str] = []
+
+    def kpi(self, label: str, value: Any, unit: str = "", hint: str = "", tone: str = "") -> None:
+        if len(self.kpis) < 6:
+            self.kpis.append({"label": str(label)[:40], "value": _es(value) if not isinstance(value, str) else value[:40],
+                              "unit": str(unit or "")[:8], "hint": str(hint or "")[:60], "tone": tone})
+
+    def chart(self, title: str, option: dict[str, Any], height: int = 320) -> None:
+        if len(self.charts) < 6:
+            self.charts.append({"title": str(title)[:60] or "Gráfica", "option": option, "height": int(max(200, min(height, 640)))})
+
+    def table(self, title: str, columns: list[str], rows: list[list[Any]]) -> None:
+        if len(self.tables) < 3 and columns and rows:
+            self.tables.append({"title": str(title)[:60], "columns": [str(c)[:30] for c in columns],
+                                "rows": [[_cell(v) for v in r] for r in rows[:30]]})
+
+    def note(self, text: str) -> None:
+        if text and len(self.notes) < 3:
+            self.notes.append(str(text)[:240])
+
+    def empty(self) -> bool:
+        return not (self.charts or self.kpis or self.tables)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"label": self.label, "subtitle": self.subtitle, "kpis": self.kpis, "charts": self.charts,
+                "tables": self.tables, "notes": self.notes}
+
+
+def _num_or_none(v: Any, nd: int = 4) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(f) or math.isinf(f):
+        return None
+    return round(f, nd)
+
+
+def _es(v: Any, nd: int | None = None) -> str:
+    """Spanish number formatting for KPI/table cells (1.234,5)."""
+    f = _num_or_none(v, 6)
+    if f is None:
+        return "—" if v is None else str(v)[:40]
+    if nd is None:
+        a = abs(f)
+        nd = 0 if a >= 1000 or float(f).is_integer() else (1 if a >= 100 else (2 if a >= 1 else 3))
+    txt = f"{f:,.{nd}f}"
+    return txt.replace(",", "§").replace(".", ",").replace("§", ".")
+
+
+def _cell(v: Any) -> Any:
+    if isinstance(v, str):
+        return v[:60]
+    if v is None:
+        return "—"
+    if isinstance(v, bool):
+        return "sí" if v else "no"
+    f = _num_or_none(v, 6)
+    return _es(f) if f is not None else str(v)[:60]
+
+
+def _p_txt(pv: Any) -> str:
+    f = _num_or_none(pv, 6)
+    if f is None:
+        return "—"
+    return "< 0,001" if f < 0.001 else _es(f, 3)
+
+
+def _sample(n: int, cap: int = MAX_POINTS) -> Any:
+    import numpy as np
+
+    if n <= cap:
+        return np.arange(n)
+    return np.linspace(0, n - 1, cap).astype(int)
+
+
+def _hist_option(values: Any, unit_name: str = "", bins: int | None = None, kde: bool = False) -> dict[str, Any]:
+    import numpy as np
+
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v)]
+    if len(v) == 0:
+        return {}
+    nb = bins or int(min(24, max(6, round(math.sqrt(len(v))))))
+    counts, edges = np.histogram(v, bins=nb)
+    centers = (edges[:-1] + edges[1:]) / 2
+    labels = [_es(c) for c in centers]
+    series: list[dict[str, Any]] = [{
+        "type": "bar", "name": "Frecuencia", "data": [int(c) for c in counts], "barCategoryGap": "8%",
+        "itemStyle": {"color": "$c0", "borderRadius": [4, 4, 0, 0]},
+    }]
+    if kde and len(v) > 5 and np.std(v) > 0:
+        try:
+            from scipy.stats import gaussian_kde
+
+            dens = gaussian_kde(v)(centers) * len(v) * (edges[1] - edges[0])
+            series.append({"type": "line", "name": "Densidad", "data": [round(float(d), 2) for d in dens], "smooth": True,
+                           "symbol": "none", "lineStyle": {"width": 2, "color": "$c1"}, "z": 3})
+        except Exception:
+            pass
+    return {
+        "tooltip": {"trigger": "axis"},
+        "grid": _GRID,
+        "xAxis": {"type": "category", "data": labels, "name": unit_name, "nameLocation": "middle", "nameGap": 26,
+                  "axisLabel": {"hideOverlap": True}},
+        "yAxis": {"type": "value", "name": "nº", "minInterval": 1},
+        "series": series,
+    }
+
+
+def _boxplot_stats(values: Any) -> tuple[list[float], list[float]]:
+    import numpy as np
+
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v)]
+    if len(v) == 0:
+        return [0, 0, 0, 0, 0], []
+    q1, med, q3 = np.percentile(v, [25, 50, 75])
+    iqr = q3 - q1
+    lo = float(v[v >= q1 - 1.5 * iqr].min())
+    hi = float(v[v <= q3 + 1.5 * iqr].max())
+    outl = v[(v < lo) | (v > hi)]
+    return [round(lo, 3), round(float(q1), 3), round(float(med), 3), round(float(q3), 3), round(hi, 3)], [round(float(o), 3) for o in outl[:60]]
+
+
+def _box_option(groups: list[str], samples: list[Any], value_name: str, means: list[float] | None = None) -> dict[str, Any]:
+    stats_ = [_boxplot_stats(s) for s in samples]
+    series: list[dict[str, Any]] = [{
+        "type": "boxplot", "name": value_name, "data": [s[0] for s in stats_],
+        "itemStyle": {"color": "$c0soft", "borderColor": "$c0", "borderWidth": 1.5}, "boxWidth": ["30%", "55%"],
+    }]
+    outliers = [[o, i] for i, s in enumerate(stats_) for o in s[1]]
+    if outliers:
+        series.append({"type": "scatter", "name": "Atípicos", "data": outliers, "symbolSize": 6, "itemStyle": {"color": "$muted"}})
+    if means is not None:
+        series.append({"type": "scatter", "name": "Media", "data": [[round(float(m), 3), i] for i, m in enumerate(means)],
+                       "symbol": "diamond", "symbolSize": 11, "itemStyle": {"color": "$c1", "borderColor": "$surface", "borderWidth": 1.5}, "z": 4})
+    return {
+        "tooltip": {"trigger": "item"},
+        "grid": {**_GRID, "left": 10},
+        "xAxis": {"type": "value", "name": value_name, "nameLocation": "middle", "nameGap": 26, "scale": True},
+        "yAxis": {"type": "category", "data": groups, "inverse": True},
+        "series": series,
+    }
+
+
+def _scatter_option(x: Any, y: Any, x_name: str, y_name: str, trend: bool = True, groups: Any = None,
+                    group_name: str = "") -> dict[str, Any]:
+    import numpy as np
+
+    xs = np.asarray(x, dtype=float)
+    ys = np.asarray(y, dtype=float)
+    mask = np.isfinite(xs) & np.isfinite(ys)
+    series: list[dict[str, Any]] = []
+    if groups is not None:
+        g = np.asarray(groups)[mask]
+        xs_, ys_ = xs[mask], ys[mask]
+        cats = list(dict.fromkeys(g.tolist()))
+        for i, cat in enumerate(cats[:6]):
+            m = g == cat
+            idx = _sample(int(m.sum()), MAX_POINTS // max(1, len(cats)))
+            pts = np.c_[xs_[m], ys_[m]][idx]
+            series.append({"type": "scatter", "name": str(cat), "data": [[round(float(a), 4), round(float(b), 4)] for a, b in pts],
+                           "symbolSize": 7, "itemStyle": {"color": f"$c{i}", "opacity": 0.8, "borderColor": "$surface", "borderWidth": 0.6}})
+    else:
+        idx = _sample(int(mask.sum()))
+        pts = np.c_[xs[mask], ys[mask]][idx]
+        series.append({"type": "scatter", "name": y_name, "data": [[round(float(a), 4), round(float(b), 4)] for a, b in pts],
+                       "symbolSize": 7, "itemStyle": {"color": "$c0", "opacity": 0.75, "borderColor": "$surface", "borderWidth": 0.6}})
+    if trend and mask.sum() > 2 and np.ptp(xs[mask]) > 0:
+        m_, b_ = np.polyfit(xs[mask], ys[mask], 1)
+        x0, x1 = float(xs[mask].min()), float(xs[mask].max())
+        series.append({"type": "line", "name": "Tendencia", "data": [[round(x0, 4), round(m_ * x0 + b_, 4)], [round(x1, 4), round(m_ * x1 + b_, 4)]],
+                       "symbol": "none", "lineStyle": {"width": 2, "type": "dashed", "color": "$muted"}, "tooltip": {"show": False}, "z": 3})
+    opt: dict[str, Any] = {
+        "tooltip": {"trigger": "item"},
+        "grid": {**_GRID, "bottom": 22, "left": 14},
+        "xAxis": {"type": "value", "name": x_name, "nameLocation": "middle", "nameGap": 28, "scale": True},
+        "yAxis": {"type": "value", "name": y_name, "scale": True},
+        "series": series,
+    }
+    if groups is not None:
+        opt["legend"] = {"top": 0, "right": 0, "data": [s["name"] for s in series if s["type"] == "scatter"]}
+    return opt
+
+
+def _bar_option(labels: list[str], values: list[Any], horizontal: bool = False, name: str = "", signed: bool = False,
+                unit: str = "") -> dict[str, Any]:
+    data = []
+    for v in values:
+        f = _num_or_none(v, 4)
+        item: dict[str, Any] = {"value": f}
+        if signed and f is not None and f < 0:
+            item["itemStyle"] = {"color": "$c1"}
+        data.append(item)
+    cat_axis = {"type": "category", "data": [str(l)[:28] for l in labels], "axisLabel": {"hideOverlap": True}}
+    val_axis = {"type": "value", "name": name}
+    radius = [0, 4, 4, 0] if horizontal else [4, 4, 0, 0]
+    opt = {
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
+        "grid": _GRID,
+        "xAxis": val_axis if horizontal else cat_axis,
+        "yAxis": {**cat_axis, "inverse": True} if horizontal else val_axis,
+        "series": [{"type": "bar", "name": name or "valor", "data": data, "barMaxWidth": 34,
+                    "itemStyle": {"color": "$c0", "borderRadius": radius}}],
+    }
+    if unit:
+        opt["_unit"] = unit
+    return opt
+
+
+def n_profile(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    num = c["num"]
+    r.label = "Perfil del dataset"
+    r.kpi("Filas", len(df))
+    r.kpi("Columnas", df.shape[1])
+    missing = float(df.isna().mean().mean() * 100)
+    r.kpi("Celdas vacías", _es(missing, 1), "%", tone="warn" if missing > 5 else "")
+    r.kpi("Filas duplicadas", out.get("duplicated_rows", 0), tone="warn" if out.get("duplicated_rows") else "")
+    for col in list(num.columns)[:6]:
+        r.chart(str(col), _hist_option(num[col].dropna(), str(col), kde=True), 280)
+    if not num.empty:
+        rows = []
+        for col in num.columns[:12]:
+            s = num[col]
+            rows.append([str(col), s.mean(), s.median(), s.std(), s.min(), s.max(), f"{_es(s.isna().mean() * 100, 1)} %"])
+        r.table("Resumen numérico", ["Variable", "Media", "Mediana", "Desv.", "Mín", "Máx", "Vacías"], rows)
+    if out.get("missing_pct"):
+        worst = sorted(out["missing_pct"].items(), key=lambda kv: -kv[1])[:3]
+        r.note("Columnas con más vacíos: " + ", ".join(f"{k} ({_es(v, 1)} %)" for k, v in worst) + ".")
+
+
+def n_correlation(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    corr, num, pairs, method = c["corr"], c["num"], c["pairs"], c["method"]
+    r.label = "Correlaciones"
+    r.subtitle = {"pearson": "Pearson (lineal)", "spearman": "Spearman (por rangos)", "kendall": "Kendall"}[method]
+    cols = [str(x) for x in corr.columns]
+    valid = [x for x in pairs if x["r"] == x["r"]]
+    if valid:
+        top = valid[0]
+        r.kpi("Relación más fuerte", _es(top["r"], 2), hint=f"{top['a']} ↔ {top['b']}", tone="pos" if top["r"] > 0 else "neg")
+    sig = sum(1 for x in valid if x["p_value"] < 0.05)
+    r.kpi("Pares significativos", f"{sig}/{len(valid)}", hint="p < 0,05")
+    r.kpi("Variables", len(cols))
+    r.kpi("Observaciones", int(num.dropna().shape[0]))
+    xs, ys = cols[:-1], cols[1:]
+    data = []
+    for i, a in enumerate(xs):
+        for j, b in enumerate(ys):
+            if cols.index(a) < cols.index(b):
+                data.append([i, j, _num_or_none(corr.loc[a, b], 2)])
+    many = len(cols) > 7
+    r.chart("Matriz", {
+        "tooltip": {"position": "top"},
+        "grid": {"left": 6, "right": 10, "top": 10, "bottom": 52, "containLabel": True},
+        "xAxis": {"type": "category", "data": xs, "splitArea": {"show": False}, "axisLabel": {"rotate": 35 if many else 0, "interval": 0}},
+        "yAxis": {"type": "category", "data": ys, "inverse": True, "axisLabel": {"interval": 0}},
+        "visualMap": {"min": -1, "max": 1, "calculable": False, "orient": "horizontal", "left": "center", "bottom": 0,
+                      "itemWidth": 10, "itemHeight": 140, "inRange": {"color": "$diverging"}, "text": ["+1", "−1"]},
+        "series": [{"type": "heatmap", "name": f"r ({method})", "data": data,
+                    "label": {"show": len(cols) <= 10, "fontSize": 11},
+                    "itemStyle": {"borderColor": "$surface", "borderWidth": 3, "borderRadius": 6},
+                    "emphasis": {"itemStyle": {"borderColor": "$text", "borderWidth": 1}}}],
+    }, 110 + 38 * len(ys))
+    for pr in valid[:2]:
+        sub = num[[pr["a"], pr["b"]]].dropna()
+        r.chart(f"{pr['a']} vs {pr['b']}", _scatter_option(sub[pr["a"]], sub[pr["b"]], pr["a"], pr["b"]), 320)
+    r.table("Pares más relacionados", ["Variable A", "Variable B", "r", "p-valor", "n"],
+            [[x["a"], x["b"], _es(x["r"], 2), _p_txt(x["p_value"]), x["n"]] for x in valid[:10]])
+    r.note("Correlación no implica causalidad: indica que dos variables se mueven juntas, no que una cause la otra.")
+
+
+def n_pca(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    import numpy as np
+
+    evr, scores, loadings, num = c["evr"], c["scores"], c["loadings"], c["num"]
+    r.label = "PCA · componentes principales"
+    r.subtitle = f"{num.shape[1]} variables estandarizadas"
+    r.kpi("PC1", _es(evr[0] * 100, 1), "%", hint="varianza explicada")
+    r.kpi("PC2", _es(evr[1] * 100, 1), "%")
+    r.kpi("PC1 + PC2", _es((evr[0] + evr[1]) * 100, 1), "%")
+    r.kpi("Componentes para 80 %", out["components_for_80pct"])
+    color_by = p.get("color_by")
+    groups = None
+    if color_by and color_by in df.columns:
+        g = df.loc[num.index, color_by].astype(str)
+        keep = g.value_counts().index[:3].tolist()
+        groups = g.where(g.isin(keep), "Otros").values
+    opt = _scatter_option(scores[:, 0], scores[:, 1], f"PC1 · {_es(evr[0] * 100, 1)} %", f"PC2 · {_es(evr[1] * 100, 1)} %",
+                          trend=False, groups=groups, group_name=str(color_by or ""))
+    for s_ in opt["series"]:
+        if s_["name"] == "Otros":
+            s_["itemStyle"]["color"] = "$muted"
+    scale = float(np.abs(scores[:, :2]).max()) * 0.85
+    top_vars = (loadings[["PC1", "PC2"]] ** 2).sum(axis=1).sort_values(ascending=False).head(8).index
+    for var in top_vars:
+        lx, ly = float(loadings.loc[var, "PC1"]) * scale, float(loadings.loc[var, "PC2"]) * scale
+        opt["series"].append({"type": "line", "name": str(var), "data": [[0, 0], [round(lx, 3), round(ly, 3)]],
+                              "symbol": ["none", "arrow"], "symbolSize": 9, "lineStyle": {"width": 1.6, "color": "$text"},
+                              "itemStyle": {"color": "$text"}, "endLabel": {"show": True, "formatter": "{a}", "fontSize": 11},
+                              "tooltip": {"show": False}, "z": 5, "silent": True})
+    r.chart("Mapa (biplot)", opt, 400)
+    xs = [f"PC{i + 1}" for i in range(len(evr))]
+    r.chart("Varianza explicada", {
+        "tooltip": {"trigger": "axis"},
+        "grid": _GRID,
+        "legend": {"top": 0, "right": 0},
+        "xAxis": {"type": "category", "data": xs},
+        "yAxis": {"type": "value", "name": "%", "max": 100},
+        "series": [
+            {"type": "bar", "name": "Por componente", "data": [round(float(v) * 100, 1) for v in evr], "barMaxWidth": 38,
+             "itemStyle": {"color": "$c0", "borderRadius": [4, 4, 0, 0]},
+             "markLine": {"silent": True, "symbol": "none", "data": [{"yAxis": 80}], "lineStyle": {"type": "dashed", "color": "$muted"},
+                          "label": {"formatter": "80 %", "color": "$muted"}}},
+            {"type": "line", "name": "Acumulada", "data": [round(float(v) * 100, 1) for v in np.cumsum(evr)],
+             "symbolSize": 7, "lineStyle": {"width": 2.2, "color": "$c1"}, "itemStyle": {"color": "$c1"}},
+        ],
+    }, 300)
+    rows = [[str(v), _es(loadings.loc[v, "PC1"], 2), _es(loadings.loc[v, "PC2"], 2)] for v in top_vars]
+    r.table("Peso de cada variable (cargas)", ["Variable", "PC1", "PC2"], rows)
+    r.note("Las flechas indican hacia dónde «tira» cada variable; flechas en la misma dirección se mueven juntas.")
+
+
+def n_clustering(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    coords, labels, prof, sil, best_k = c["coords"], c["labels"], c["prof"], c["sil"], c["best_k"]
+    r.label = "Segmentos (k-means)"
+    r.kpi("Grupos", best_k)
+    if out.get("silhouette") is not None:
+        s = out["silhouette"]
+        r.kpi("Separación (silhouette)", _es(s, 2), hint="0 = solapados · 1 = muy separados", tone="pos" if s >= 0.5 else ("warn" if s < 0.25 else ""))
+    sizes = prof["n"].tolist()
+    r.kpi("Grupo mayor", max(sizes), hint=f"de {sum(sizes)} filas")
+    names = [f"Grupo {int(g) + 1}" for g in labels]
+    r.chart("Mapa de grupos", _scatter_option(coords[:, 0], coords[:, 1], "Componente 1", "Componente 2", trend=False, groups=names), 380)
+    if sil:
+        ks = list(sil)
+        r.chart("Elección de k", {
+            "tooltip": {"trigger": "axis"}, "grid": _GRID,
+            "xAxis": {"type": "category", "data": [str(k) for k in ks], "name": "k"},
+            "yAxis": {"type": "value", "name": "silhouette", "scale": True},
+            "series": [{"type": "line", "data": [round(sil[k], 3) for k in ks], "symbolSize": 8,
+                        "lineStyle": {"width": 2.2, "color": "$c0"}, "itemStyle": {"color": "$c0"},
+                        "markPoint": {"data": [{"coord": [str(best_k), round(sil[best_k], 3)], "value": f"k={best_k}"}],
+                                      "itemStyle": {"color": "$c1"}, "symbolSize": 44}}],
+        }, 280)
+    cols = [x for x in prof.columns if x != "n"][:6]
+    rows = [[f"Grupo {int(i) + 1}", int(prof.loc[i, "n"]), *[prof.loc[i, col] for col in cols]] for i in prof.index]
+    r.table("Perfil medio de cada grupo", ["Grupo", "n", *cols], rows)
+
+
+def n_regression(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    import numpy as np
+
+    y, pred, coef, target = c["y"], c["pred"], c["coef"], c["target"]
+    r.label = f"Regresión sobre «{target}»"
+    r.subtitle = "Mínimos cuadrados + bosque aleatorio" if "random_forest_cv_r2" in out else "Mínimos cuadrados"
+    r2 = out["r2"]
+    r.kpi("R²", _es(r2, 2), hint="parte de la variación explicada", tone="pos" if r2 >= 0.5 else ("warn" if r2 < 0.2 else ""))
+    r.kpi("R² ajustado", _es(out["adj_r2"], 2))
+    r.kpi("Error típico (RMSE)", _es(out["rmse"]))
+    r.kpi("Observaciones", out["n"])
+    if "random_forest_cv_r2" in out:
+        r.kpi("R² no lineal (CV)", _es(out["random_forest_cv_r2"], 2), hint="random forest, validación cruzada")
+    top = coef.head(10)
+    r.chart("Peso de cada variable", _bar_option([str(i) for i in top.index], top["std_coef"].tolist(), horizontal=True,
+                                                 name="coef. estandarizado", signed=True), 70 + 34 * len(top))
+    opt = _scatter_option(y, pred, f"{target} real", f"{target} predicho", trend=False)
+    lo, hi = float(min(np.min(y), np.min(pred))), float(max(np.max(y), np.max(pred)))
+    opt["series"].append({"type": "line", "name": "Predicción perfecta", "data": [[round(lo, 3), round(lo, 3)], [round(hi, 3), round(hi, 3)]],
+                          "symbol": "none", "lineStyle": {"type": "dashed", "color": "$muted", "width": 1.5}, "tooltip": {"show": False}})
+    r.chart("Real vs predicho", opt, 340)
+    imp = out.get("permutation_importance")
+    if imp is not None and hasattr(imp, "items") and len(imp):
+        items = list(imp.items())[:10]
+        r.chart("Importancia (no lineal)", _bar_option([k for k, _ in items], [v for _, v in items], horizontal=True,
+                                                       name="pérdida de R² al quitarla"), 70 + 34 * len(items))
+    r.table("Coeficientes", ["Variable", "Coef.", "Estandarizado", "p-valor"],
+            [[str(i), row["coef"], _es(row["std_coef"], 2), _p_txt(row["p_value"])] for i, row in coef.head(12).iterrows()])
+    weak = [str(i) for i, row in coef.iterrows() if row["p_value"] == row["p_value"] and row["p_value"] > 0.05]
+    if weak:
+        r.note("Sin efecto claro (p > 0,05): " + ", ".join(weak[:5]) + ".")
+
+
+def n_timeseries(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    import numpy as np
+
+    rs, window, freq, agg = c["rs"], c["window"], c["freq"], c["agg"]
+    freq_es = {"D": "día", "W": "semana", "MS": "mes", "QS": "trimestre", "YS": "año"}.get(freq, freq)
+    agg_es = {"sum": "total", "mean": "media", "median": "mediana", "max": "máximo", "min": "mínimo", "count": "nº"}.get(agg, agg)
+    r.label = "Serie temporal"
+    r.subtitle = f"{agg_es} por {freq_es} · media móvil de {window}"
+    series: list[dict[str, Any]] = []
+    single = len([col for col in rs.columns if rs[col].notna().any()]) == 1
+    n_points = 0
+    for i, col in enumerate(list(rs.columns)[:4]):
+        s = rs[col].dropna()
+        if s.empty:
+            continue
+        n_points = max(n_points, len(s))
+        ts_ = [d.strftime("%Y-%m-%d") for d in s.index]
+        info = out["series"].get(str(col), {})
+        color = f"$c{i}"
+        series.append({"type": "line", "name": str(col), "data": [[t, round(float(v), 3)] for t, v in zip(ts_, s.values)],
+                       "symbol": "none", "lineStyle": {"width": 1.3 if single else 2, "color": color, "opacity": 0.55 if single else 1},
+                       "itemStyle": {"color": color}})
+        if single:
+            roll = s.rolling(window, min_periods=max(1, window // 2)).mean()
+            series.append({"type": "line", "name": f"Media móvil ({window})", "smooth": True, "symbol": "none",
+                           "data": [[t, _num_or_none(v, 3)] for t, v in zip(ts_, roll.values)],
+                           "lineStyle": {"width": 2.6, "color": color}, "itemStyle": {"color": color}})
+            if len(s) > 2:
+                x = np.arange(len(s))
+                m_, b_ = np.polyfit(x, s.values, 1)
+                series.append({"type": "line", "name": "Tendencia", "symbol": "none", "tooltip": {"show": False},
+                               "data": [[ts_[0], round(float(b_), 3)], [ts_[-1], round(float(b_ + m_ * (len(s) - 1)), 3)]],
+                               "lineStyle": {"type": "dashed", "width": 1.6, "color": "$muted"}, "itemStyle": {"color": "$muted"}})
+        anomalies = info.get("anomalies") or []
+        if anomalies:
+            series.append({"type": "scatter", "name": "Anomalías", "symbolSize": 11, "z": 5,
+                           "data": [[a["date"], round(float(a["value"]), 3)] for a in anomalies],
+                           "itemStyle": {"color": "$c1", "borderColor": "$surface", "borderWidth": 2}})
+    opt: dict[str, Any] = {
+        "tooltip": {"trigger": "axis"},
+        "legend": {"top": 0, "right": 0, "type": "scroll"},
+        "grid": {**_GRID, "bottom": 44 if n_points > 60 else 6},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "scale": True},
+        "series": series,
+    }
+    if n_points > 60:
+        opt["dataZoom"] = [{"type": "inside"}, {"type": "slider", "height": 18, "bottom": 6, "brushSelect": False}]
+    r.chart("Evolución", opt, 340)
+    first_name, first = next(iter(out["series"].items()), (None, {}))
+    if first:
+        ch = first.get("change_pct")
+        if ch is not None:
+            r.kpi("Cambio inicio → fin", f"{'+' if ch > 0 else ''}{_es(ch, 1)}", "%", tone="pos" if ch > 0 else "neg")
+        r.kpi(f"Tendencia por {freq_es}", f"{'+' if first['trend_per_period'] > 0 else ''}{_es(first['trend_per_period'])}")
+        r.kpi("Anomalías", len(first.get("anomalies") or []), tone="warn" if first.get("anomalies") else "")
+        r.kpi("Máximo", _es(first["max"]["value"]), hint=first["max"]["date"])
+        wp = first.get("weekday_profile")
+        if wp:
+            r.chart("Por día de la semana", _bar_option(list(wp), list(wp.values()), name=str(first_name)), 280)
+        mp = first.get("month_profile")
+        if mp:
+            r.chart("Por mes", _bar_option([_MONTHS_ES[int(k) - 1] for k in mp], list(mp.values()), name=str(first_name)), 280)
+        if first.get("anomalies"):
+            r.table(f"Anomalías · {first_name}", ["Fecha", "Valor"], [[a["date"], a["value"]] for a in first["anomalies"]])
+
+
+def n_distribution(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    num, group = c["num"], c.get("group")
+    r.label = "Distribución"
+    first = next(iter(out.items()), (None, None))
+    if first[1]:
+        name, st = first
+        r.subtitle = str(name)
+        r.kpi("Media", _es(st["mean"]))
+        r.kpi("Mediana", _es(st["median"]))
+        r.kpi("Asimetría", _es(st["skew"], 2), hint="0 = simétrica")
+        r.kpi("Atípicos", st["outliers_iqr"], tone="warn" if st["outliers_iqr"] else "")
+        r.kpi("¿Normal?", "sí" if st["looks_normal"] else "no", hint=f"p = {_p_txt(st['normality_p'])}")
+    for col in list(num.columns)[:4]:
+        r.chart(str(col), _hist_option(num[col].dropna(), str(col), kde=True), 290)
+        if group and group in df.columns:
+            g = df[group].astype(str)
+            order = g.value_counts().index[:8].tolist()
+            samples = [num[col][g == o].dropna().values for o in order]
+            r.chart(f"{col} por {group}", _box_option(order, samples, str(col), [float(s.mean()) if len(s) else 0 for s in samples]),
+                    80 + 42 * len(order))
+    r.table("Estadísticos", ["Variable", "n", "Media", "Mediana", "Desv.", "P5", "P95", "Atípicos"],
+            [[k, v["n"], v["mean"], v["median"], v["std"], v["p5"], v["p95"], v["outliers_iqr"]] for k, v in out.items()])
+
+
+def n_compare_groups(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    sub, order, value, group, summary = c["sub"], c["order"], c["value"], c["group"], c["summary"]
+    r.label = f"{value} por {group}"
+    r.subtitle = "Comparación de grupos"
+    tests = out.get("tests") or {}
+    if "welch_t_p" in tests:
+        pv = tests["welch_t_p"]
+        r.kpi("¿Diferencia real?", "sí" if pv < 0.05 else "no", hint=f"t de Welch, p = {_p_txt(pv)}", tone="pos" if pv < 0.05 else "")
+        r.kpi("Tamaño del efecto", _es(abs(tests["cohens_d"]), 2), hint="d de Cohen (0,2 pequeño · 0,8 grande)")
+        r.kpi("Mann-Whitney", _p_txt(tests["mann_whitney_p"]), hint="p-valor sin suponer normalidad")
+    elif "anova_p" in tests:
+        pv = tests["anova_p"]
+        r.kpi("¿Diferencia real?", "sí" if pv < 0.05 else "no", hint=f"ANOVA, p = {_p_txt(pv)}", tone="pos" if pv < 0.05 else "")
+        r.kpi("Kruskal-Wallis", _p_txt(tests["kruskal_p"]), hint="p-valor sin suponer normalidad")
+    samples = [sub.loc[sub[group] == g, "v"].values for g in order]
+    means = [float(s.mean()) if len(s) else 0 for s in samples]
+    r.chart("Distribución por grupo", _box_option(order, samples, str(value), means), 90 + 46 * len(order))
+    r.chart("Media por grupo", _bar_option(order, means, horizontal=True, name=f"media de {value}"), 70 + 36 * len(order))
+    r.table("Resumen", ["Grupo", "n", "Media", "Mediana", "Desv."],
+            [[str(i), int(row["count"]), row["mean"], row["median"], row["std"]] for i, row in summary.iterrows()])
+    r.note("El rombo marca la media; la caja, el 50 % central de los valores.")
+
+
+def n_chart(df: Any, p: dict[str, Any], out: dict[str, Any], c: dict[str, Any], r: NativeReport) -> None:
+    import numpy as np
+    import pandas as pd
+
+    kind = c.get("kind")
+    if kind == "pairplot":
+        return
+    data, x, ys, hue, title = c["data"], c.get("x"), c.get("ys") or [], c.get("hue"), c.get("title") or ""
+    r.label = title or "Gráfica"
+    y0 = ys[0] if ys else None
+    is_time = bool(x) and pd.api.types.is_datetime64_any_dtype(data[x]) if x in getattr(data, "columns", []) else False
+
+    def xval(v: Any) -> Any:
+        if isinstance(v, pd.Timestamp):
+            return v.strftime("%Y-%m-%d")
+        return _num_or_none(v, 4) if isinstance(v, (int, float, np.number)) else str(v)
+
+    if kind in {"line", "area"}:
+        series = []
+        d = data.sort_values(x) if x else data
+        groups = [(str(g), sub) for g, sub in d.groupby(hue, observed=True)] if hue else [(str(col), d) for col in (ys or [])]
+        for i, (name, sub) in enumerate(groups[:8]):
+            col = y0 if hue else name
+            pts = [[xval(a), _num_or_none(b, 4)] for a, b in zip(sub[x] if x else sub.index, sub[col])]
+            s_ = {"type": "line", "name": name, "data": pts, "symbol": "none", "smooth": 0.25,
+                  "lineStyle": {"width": 2.2, "color": f"$c{i}"}, "itemStyle": {"color": f"$c{i}"}}
+            if kind == "area":
+                s_["areaStyle"] = {"opacity": 0.16}
+            series.append(s_)
+        opt = {"tooltip": {"trigger": "axis"}, "grid": _GRID, "legend": {"top": 0, "right": 0, "type": "scroll"} if len(series) > 1 else {"show": False},
+               "xAxis": {"type": "time" if is_time else ("category" if not x or data[x].dtype == object or str(data[x].dtype) in {"str", "category"} else "value"), "scale": True},
+               "yAxis": {"type": "value", "scale": True, "name": c.get("p", {}).get("ylabel") or (y0 or "")}, "series": series}
+        if any(len(s_["data"]) > 80 for s_ in series):
+            opt["dataZoom"] = [{"type": "inside"}]
+        r.chart(title or "Evolución", opt, 330)
+    elif kind in {"bar", "barh"}:
+        horizontal = kind == "barh"
+        if hue:
+            cats = list(dict.fromkeys(data[x].astype(str).tolist()))[:30]
+            series = []
+            for i, (g, sub) in enumerate(list(data.groupby(hue, observed=True))[:6]):
+                m = dict(zip(sub[x].astype(str), sub[y0]))
+                series.append({"type": "bar", "name": str(g), "data": [_num_or_none(m.get(k), 4) for k in cats], "barMaxWidth": 28,
+                               "itemStyle": {"color": f"$c{i}", "borderRadius": [0, 4, 4, 0] if horizontal else [4, 4, 0, 0]}})
+            cat_axis = {"type": "category", "data": cats}
+            opt = {"tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}}, "grid": _GRID, "legend": {"top": 0, "right": 0},
+                   "xAxis": {"type": "value"} if horizontal else cat_axis, "yAxis": {**cat_axis, "inverse": True} if horizontal else {"type": "value"},
+                   "series": series}
+        else:
+            d = data[[x, y0]].dropna().head(40)
+            opt = _bar_option(d[x].astype(str).tolist(), d[y0].tolist(), horizontal=horizontal, name=str(y0))
+        n = len(opt["series"][0]["data"]) if opt["series"] else 0
+        r.chart(title or str(y0), opt, (70 + 30 * n) if horizontal else 320)
+    elif kind == "scatter":
+        groups = data[hue].astype(str).values if hue else None
+        r.chart(title or f"{x} vs {y0}", _scatter_option(pd.to_numeric(data[x], errors="coerce"), data[y0], str(x), str(y0),
+                                                          trend=bool(c.get("p", {}).get("trendline", True)), groups=groups), 340)
+    elif kind == "pie":
+        d = data[[x, y0]].dropna().sort_values(y0, ascending=False)
+        if len(d) > 6:
+            d = pd.concat([d.iloc[:5], pd.DataFrame([{x: "Otros", y0: d.iloc[5:][y0].sum()}])])
+        items = [{"name": str(a), "value": _num_or_none(b, 3), "itemStyle": {"color": "$muted" if str(a) == "Otros" else f"$c{i}"}}
+                 for i, (a, b) in enumerate(zip(d[x], d[y0]))]
+        r.chart(title or str(y0), {"tooltip": {"trigger": "item", "formatter": "{b}: {c} ({d}%)"},
+                                   "legend": {"orient": "vertical", "right": 0, "top": "middle"},
+                                   "series": [{"type": "pie", "radius": ["46%", "74%"], "center": ["38%", "50%"], "data": items,
+                                               "itemStyle": {"borderColor": "$surface", "borderWidth": 3, "borderRadius": 6},
+                                               "label": {"formatter": "{d}%"}, "avoidLabelOverlap": True}]}, 320)
+    elif kind == "hist":
+        col = x or y0
+        r.chart(title or str(col), _hist_option(pd.to_numeric(data[col], errors="coerce").dropna(), str(col), kde=True), 300)
+    elif kind in {"box", "violin"}:
+        col = y0 or x
+        if x and y0:
+            g = data[x].astype(str)
+            order = g.value_counts().index[:10].tolist()
+            samples = [pd.to_numeric(data[y0], errors="coerce")[g == o].dropna().values for o in order]
+            r.chart(title or f"{y0} por {x}", _box_option(order, samples, str(y0), [float(s.mean()) if len(s) else 0 for s in samples]), 90 + 42 * len(order))
+        else:
+            v = pd.to_numeric(data[col], errors="coerce").dropna().values
+            r.chart(title or str(col), _box_option([str(col)], [v], str(col), [float(v.mean())]), 180)
+    elif kind == "heatmap":
+        mat = c.get("mat")
+        if mat is None:
+            return
+        rows_, cols_ = [str(i) for i in mat.index], [str(cc) for cc in mat.columns]
+        vals = [[j, i, _num_or_none(mat.iat[i, j], 2)] for i in range(len(rows_)) for j in range(len(cols_))]
+        finite = [v[2] for v in vals if v[2] is not None]
+        r.chart(title or "Mapa de calor", {
+            "tooltip": {"position": "top"},
+            "grid": {"left": 6, "right": 10, "top": 10, "bottom": 52, "containLabel": True},
+            "xAxis": {"type": "category", "data": cols_, "axisLabel": {"interval": 0}},
+            "yAxis": {"type": "category", "data": rows_, "inverse": True, "axisLabel": {"interval": 0}},
+            "visualMap": {"min": min(finite) if finite else 0, "max": max(finite) if finite else 1, "calculable": False,
+                          "orient": "horizontal", "left": "center", "bottom": 0, "itemWidth": 10, "itemHeight": 140,
+                          "inRange": {"color": "$sequential"}},
+            "series": [{"type": "heatmap", "data": vals, "label": {"show": len(vals) <= 120, "fontSize": 10},
+                        "itemStyle": {"borderColor": "$surface", "borderWidth": 2, "borderRadius": 5}}],
+        }, 90 + 32 * len(rows_))
+
+
+NATIVE: dict[str, Callable[..., None]] = {
+    "profile": n_profile,
+    "correlation": n_correlation,
+    "pca": n_pca,
+    "clustering": n_clustering,
+    "regression": n_regression,
+    "timeseries": n_timeseries,
+    "distribution": n_distribution,
+    "compare_groups": n_compare_groups,
+    "chart": n_chart,
+}
+
+
+# --------------------------------------------------------------------------------------------
 # User code
 # --------------------------------------------------------------------------------------------
 SAFE_BUILTINS = (
@@ -1107,6 +1745,41 @@ def _restricted_import(name: str, globals_: Any = None, locals_: Any = None, fro
     return __import__(name, globals_, locals_, fromlist, level)
 
 
+def _clean_option(option: Any) -> Any:
+    """JSON-safe ECharts option from model code (numpy/pandas values → python)."""
+    import numpy as np
+    import pandas as pd
+
+    if isinstance(option, dict):
+        return {str(k): _clean_option(v) for k, v in option.items()}
+    if isinstance(option, (list, tuple)):
+        return [_clean_option(v) for v in list(option)[:5000]]
+    if isinstance(option, np.ndarray):
+        return _clean_option(option.tolist())
+    if isinstance(option, (pd.Series, pd.Index)):
+        return _clean_option(option.tolist())
+    if isinstance(option, (pd.Timestamp,)):
+        return option.strftime("%Y-%m-%d")
+    if isinstance(option, (np.integer,)):
+        return int(option)
+    if isinstance(option, (float, np.floating)):
+        return _num_or_none(option, 6)
+    if isinstance(option, (str, int, bool)) or option is None:
+        return option
+    return str(option)
+
+
+def _report_table(report: NativeReport, title: str, data: Any, columns: list[str] | None = None) -> None:
+    import pandas as pd
+
+    if isinstance(data, pd.Series):
+        data = data.reset_index()
+    if isinstance(data, pd.DataFrame):
+        report.table(title, [str(c) for c in data.columns], data.head(30).values.tolist())
+    elif columns:
+        report.table(title, columns, [list(r) for r in data][:30])
+
+
 def run_user_code(code: str, dfs: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     import builtins
 
@@ -1127,11 +1800,20 @@ def run_user_code(code: str, dfs: dict[str, Any], ctx: dict[str, Any]) -> dict[s
         "PALETTE": ctx["pal"]["series"],
         "result": result,
         "show": lambda title="", fig=None: sink.capture(fig, title),
+        "echart": lambda option, title="", height=320: ctx["report"].chart(title, _clean_option(option), height),
+        "kpi": lambda label, value, unit="", hint="": ctx["report"].kpi(label, value, unit, hint),
+        "table": lambda title, data, columns=None: _report_table(ctx["report"], title, data, columns),
+        "note": lambda text: ctx["report"].note(text),
     }
     exec(compile(code, "<analisis>", "exec"), namespace)  # noqa: S102 - validated + jailed
     sink.flush_open()
     res = namespace.get("result", result)
     return res if isinstance(res, dict) else {"result": res}
+
+
+def _json_default(o: Any) -> Any:
+    f = _num_or_none(o, 6)
+    return f if f is not None else str(o)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1153,7 +1835,7 @@ def main() -> None:
             dfs[str(alias)] = pd.read_pickle(path)
         _disable_network()
         jailed = _drop_privileges([str(p) for p in job.get("protect") or []]) if job.get("jail", True) else False
-        ctx = {**mods, "pal": pal, "figs": FigureSink(mods["plt"])}
+        ctx = {**mods, "pal": pal, "figs": FigureSink(mods["plt"]), "report": NativeReport()}
         sys.stdout = captured
         if job.get("mode") == "code":
             result = run_user_code(str(job.get("code") or ""), dfs, ctx)
@@ -1166,11 +1848,28 @@ def main() -> None:
                 raise ValueError("No hay dataset cargado.")
             df = next(iter(dfs.values()))
             params, fixes = _resolve_column_params(df, dict(job.get("params") or {}))
+            ctx["cache"] = {}
             result = fn(df, params, ctx)
             if fixes and isinstance(result, dict):
                 result["columnas_interpretadas"] = fixes
+            native = NATIVE.get(name)
+            if native is not None:
+                try:
+                    native(df, params, result, ctx["cache"], ctx["report"])
+                except Exception as exc:  # native view is best effort; PNGs still exist
+                    ctx["report"] = NativeReport()
+                    ctx["native_error"] = f"{type(exc).__name__}: {exc}"
             ctx["figs"].flush_open()
-        payload = {"ok": True, "result": _clean(result), "figures": ctx["figs"].items, "jailed": jailed}
+        report = ctx["report"]
+        payload = {
+            "ok": True,
+            "result": _clean(result),
+            "figures": ctx["figs"].items,
+            "report": None if report.empty() else json.loads(json.dumps(report.to_dict(), default=_json_default)),
+            "jailed": jailed,
+        }
+        if ctx.get("native_error"):
+            payload["native_error"] = ctx["native_error"]
     except BaseException as exc:  # noqa: BLE001 - report everything to the parent
         tb = traceback.extract_tb(exc.__traceback__)
         where = next((f"línea {fr.lineno}" for fr in reversed(tb) if fr.filename == "<analisis>"), "")

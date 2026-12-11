@@ -73,6 +73,7 @@ _CONFIRMATION_AGENT: dict[str, str] = {
     "tool:delete_deck": "teacher",
     "tool:delete_schedule": "orchestrator",
 }
+from src.core.artifacts import public_artifact_dict
 from src.tools.graphics import current_artifacts_var
 from src.tools.web_search import WebSearchService
 
@@ -310,16 +311,7 @@ class OrchestratorService:
                     on_event(
                         {
                             "type": "artifact",
-                            "artifact": {
-                                "artifact_id": art.artifact_id,
-                                "title": art.title,
-                                "kind": art.kind,
-                                "summary": art.summary,
-                                "html": art.html,
-                                "svg": art.svg,
-                                "png_b64": art.png_b64,
-                                "spec": getattr(art, "spec", None),
-                            },
+                            "artifact": public_artifact_dict(art),
                         }
                     )
             return len(arts) - start_idx
@@ -1161,16 +1153,7 @@ class OrchestratorService:
                     on_event(
                         {
                             "type": "artifact",
-                            "artifact": {
-                                "artifact_id": art.artifact_id,
-                                "title": art.title,
-                                "kind": art.kind,
-                                "summary": art.summary,
-                                "html": art.html,
-                                "svg": art.svg,
-                                "png_b64": art.png_b64,
-                                "spec": getattr(art, "spec", None),
-                            },
+                            "artifact": public_artifact_dict(art),
                         }
                     )
             return len(collected_artifacts)
@@ -1706,16 +1689,7 @@ class OrchestratorService:
             summary=final_reply,
         )
         persisted_artifacts = [
-            {
-                "artifact_id": art.artifact_id,
-                "title": art.title,
-                "kind": art.kind,
-                "summary": art.summary,
-                "html": art.html,
-                "svg": art.svg,
-                "png_b64": art.png_b64,
-                "spec": getattr(art, "spec", None),
-            }
+            public_artifact_dict(art)
             for art in collected_artifacts
         ]
         self.db.add_message(

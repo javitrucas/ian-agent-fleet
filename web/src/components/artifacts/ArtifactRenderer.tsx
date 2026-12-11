@@ -7,6 +7,7 @@ const MermaidArtifact = lazy(() => import("./MermaidArtifact"));
 const HtmlWidgetArtifact = lazy(() => import("./HtmlWidgetArtifact"));
 const KpiGridArtifact = lazy(() => import("./KpiGridArtifact"));
 const CodeDiffArtifact = lazy(() => import("./CodeDiffArtifact"));
+const AnalysisArtifact = lazy(() => import("./AnalysisArtifact"));
 
 interface BoundaryState {
   hasError: boolean;
@@ -68,6 +69,9 @@ export const ArtifactRenderer: React.FC<ArtifactRendererProps> = ({
         {spec.type === "kpi_grid" && <KpiGridArtifact payload={spec.payload} />}
         {spec.type === "html_widget" && (
           <HtmlWidgetArtifact payload={spec.payload} title={spec.title} height={height} />
+        )}
+        {spec.type === "analysis" && (
+          <AnalysisArtifact payload={spec.payload} title={spec.title} height={height} />
         )}
         {spec.type === "code_diff" && (
           <CodeDiffArtifact payload={spec.payload} actions={spec.actions} />

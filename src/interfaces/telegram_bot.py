@@ -163,6 +163,19 @@ class TelegramBotAdapter:
         for art in artifacts:
             try:
                 spec = getattr(art, "spec", None) or {}
+                if isinstance(spec, dict) and spec.get("type") == "analysis":
+                    payload = spec.get("payload") or {}
+                    kpis = " · ".join(
+                        f"{k.get('label')}: {k.get('value')}{(' ' + k['unit']) if k.get('unit') else ''}"
+                        for k in (payload.get("kpis") or [])[:4]
+                    )
+                    caption = f"📊 {art.title}" + (f"\n{kpis}" if kpis else "")
+                    pngs = [p for p in [art.png_b64, *(payload.get("telegram_pngs") or [])] if p]
+                    for i, png in enumerate(pngs[:6]):
+                        bio = io.BytesIO(base64.b64decode(png))
+                        bio.name = f"{art.artifact_id}_{i}.png"
+                        await target_msg.reply_photo(photo=bio, caption=caption[:1000] if i == 0 else None)
+                    continue
                 if getattr(art, "kind", "") == "audio" and spec.get("audio_b64"):
                     bio = io.BytesIO(base64.b64decode(spec["audio_b64"]))
                     bio.name = f"{art.artifact_id}.mp3"

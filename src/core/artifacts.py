@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-ArtifactType = Literal["chart", "map", "mermaid", "kpi_grid", "html_widget", "code_diff"]
+ArtifactType = Literal["chart", "map", "mermaid", "kpi_grid", "html_widget", "code_diff", "analysis"]
 
 TEATRO_CHART_PALETTE: list[str] = [
     "#E89B48",  # Spotlight Amber
@@ -207,4 +207,28 @@ def build_map_payload(
         "mode": mode,
         "markers": markers,
         "elevation_profile": elevation_profile or [],
+    }
+
+
+def public_artifact_dict(art: Any) -> dict[str, Any]:
+    """Artifact as sent to the web / stored in chat history.
+
+    Native analysis cards (Natalia) are drawn by the browser from `spec.payload`, so their PNG
+    fallbacks (`png_b64`, `payload.telegram_pngs`) are only for Telegram and are dropped here.
+    """
+    spec = getattr(art, "spec", None)
+    png = getattr(art, "png_b64", None)
+    if isinstance(spec, dict) and spec.get("type") == "analysis":
+        payload = {k: v for k, v in (spec.get("payload") or {}).items() if k != "telegram_pngs"}
+        spec = {**spec, "payload": payload}
+        png = None
+    return {
+        "artifact_id": art.artifact_id,
+        "title": art.title,
+        "kind": art.kind,
+        "summary": art.summary,
+        "html": art.html,
+        "svg": art.svg,
+        "png_b64": png,
+        "spec": spec,
     }

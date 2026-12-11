@@ -42,7 +42,8 @@ export type ArtifactType =
   | "mermaid"
   | "kpi_grid"
   | "html_widget"
-  | "code_diff";
+  | "code_diff"
+  | "analysis";
 
 export interface ArtifactAction {
   id: string;
