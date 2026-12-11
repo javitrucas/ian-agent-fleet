@@ -37,6 +37,15 @@ _FORCE_ORCHESTRATOR_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Seguimientos cortos que dependen del turno anterior ("pregúntale", "hazlo", "¿y mañana?"): sin
+# historial no son charla, son continuar una acción. Van al orquestador completo, que ve el contexto.
+_FOLLOWUP_RE = re.compile(
+    r"^\s*[¿¡]?\s*(?:y\s+\S|preg[uú]nt[aá]le|preg[uú]nta(?:le)?\s+a|hazlo|haz\s?lo|dale|adelante|venga|sigue|contin[uú]a|"
+    r"int[eé]ntalo|otra\s+vez|rep[ií]telo|(?:s[ií]|vale|ok|okay|perfecto)[\s,.!]+(?:hazlo|dale|adelante|"
+    r"p[aá]sale|preg[uú]ntale|por\s+favor|venga))",
+    re.IGNORECASE,
+)
+
 _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "graphics",
@@ -56,7 +65,9 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "calendar",
         re.compile(
             r"\b(calendario|evento|eventos|reuni[oó]n|reuniones|agenda|cita|citas|disponibilidad|hueco|huecos|"
-            r"gmail|correo|correos|email|emails|claudia|tiempo|clima|lluvia|pron[oó]stico|ruta|tráfico|trafico|llegar\s+a)\b",
+            r"gmail|correo|correos|email|emails|claudia|tiempo|clima|lluvia|pron[oó]stico|rutas?|tráfico|trafico|llegar\s+a|"
+            r"mapas?|andando|caminando|a\s+pie|en\s+coche|en\s+bici(?:cleta)?|c[oó]mo\s+(?:llego|voy|ir)|"
+            r"cu[aá]nto\s+(?:se\s+)?tard[ao]|d[oó]nde\s+(?:est[aá]|estoy|queda)|cerca\s+de|ubicaci[oó]n|localizaci[oó]n)\b",
             re.IGNORECASE,
         ),
     ),
@@ -129,6 +140,9 @@ class FastPathRouter:
 
         if _GREETING_RE.match(clean):
             return RouteDecision("direct_chat", "orchestrator", 0.98, "greeting_or_smalltalk")
+
+        if _FOLLOWUP_RE.match(clean):
+            return RouteDecision("multi_agent", "orchestrator", 0.9, "followup_needs_context")
 
         if _FORCE_ORCHESTRATOR_RE.search(clean):
             return RouteDecision("multi_agent", "orchestrator", 0.95, "orchestrator_control_or_multi_connector")

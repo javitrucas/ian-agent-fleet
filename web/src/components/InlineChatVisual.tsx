@@ -3,6 +3,8 @@ import { Download, Maximize2 } from "lucide-react";
 import type { VisualArtifactItem } from "../types";
 import { useDocumentTheme } from "../hooks/useDocumentTheme";
 import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
+import { sanitizeSvg } from "../utils/sanitize";
+import { artifactAuthor } from "../utils/artifactAuthor";
 
 interface InlineChatVisualProps {
   artifact: VisualArtifactItem;
@@ -64,6 +66,13 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
   }, []);
 
   const themedHtml = withInjectedTheme(artifact.html, activeTheme);
+  // Gráficas y mapas se pintan de forma nativa (ECharts / MapLibre). Su SVG/PNG de servidor es solo
+  // un marcador de respaldo, así que no ofrecemos "SVG", "PNG" ni descarga HTML que no muestran nada
+  // útil (y la gráfica ya trae su propio botón PNG de alta resolución).
+  const nativeSpec = artifact.spec?.type === "chart" || artifact.spec?.type === "map";
+  const author = artifactAuthor(artifact);
+  const headerTitle =
+    viewMode === "svg" ? artifact.title : artifact.spec?.title || kindBadgeLabel(artifact.kind, artifact.spec?.type);
 
   const downloadPng = () => {
     if (!artifact.png_b64) return;
@@ -144,16 +153,13 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
               artifact.kind === "code" ? "bg-indigo-400" : "bg-rose-400"
             }`}
           />
-          <span className="text-[11px] font-medium text-slate-300 truncate">
-            {artifact.kind === "code" || artifact.spec?.type === "code_diff" ? "Valencia" : "Natalia"} ·{" "}
-            {viewMode === "svg"
-              ? artifact.title
-              : artifact.spec?.title || kindBadgeLabel(artifact.kind, artifact.spec?.type)}
+          <span className="text-[11px] font-medium text-slate-300 truncate" title={`${author} · ${headerTitle}`}>
+            {author} · {headerTitle}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {artifact.svg && artifact.html && (
+          {!nativeSpec && artifact.svg && artifact.html && (
             <div className="rounded-lg p-0.5 flex bg-white/[0.04] border border-white/8 text-[10.5px]">
               <button
                 type="button"
@@ -178,7 +184,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
             </div>
           )}
 
-          {artifact.png_b64 && (
+          {!nativeSpec && artifact.png_b64 && (
             <button
               type="button"
               onClick={downloadPng}
@@ -189,6 +195,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
               PNG
             </button>
           )}
+          {!nativeSpec && (
           <button
             type="button"
             onClick={downloadArtifact}
@@ -198,6 +205,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
+          )}
           <button
             type="button"
             onClick={() => onExpand(artifact)}
@@ -240,7 +248,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
         ) : (
           <div
             className="p-4 flex items-center justify-center overflow-x-auto [&_svg]:max-w-full [&_svg]:h-auto"
-            dangerouslySetInnerHTML={{ __html: artifact.svg }}
+            dangerouslySetInnerHTML={{ __html: sanitizeSvg(artifact.svg) }}
           />
         )}
       </div>

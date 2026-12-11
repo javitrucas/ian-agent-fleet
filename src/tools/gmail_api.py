@@ -16,7 +16,6 @@ from googleapiclient.errors import HttpError
 
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
-from src.tools.calendar_api import current_session_var
 from src.tools.google_auth import load_oauth_user_credentials
 
 GMAIL_SCOPES = (
@@ -363,14 +362,8 @@ class GmailService:
                 "body_preview": clean_body[:500],
                 "reply_to_message_id": reply_mid,
             }
-            conf_id: int | None = None
-            if self.db is not None:
-                conf_id = self.db.create_pending_confirmation(
-                    session_id=current_session_var.get(),
-                    action_type="send_email",
-                    payload=proposal,
-                    summary_text=f"Enviar correo a {clean_to} — Asunto: '{clean_subj}'",
-                )
+            # The pending confirmation row (with the full body) is created by the
+            # central gate in src/core/confirmations.py; only the user can approve it.
             out: dict[str, Any] = {
                 "status": "confirmation_required",
                 "proposed_email": proposal,
@@ -379,8 +372,6 @@ class GmailService:
                     "Muestra destinatario, asunto y borrador y espera su visto bueno."
                 ),
             }
-            if conf_id is not None:
-                out["confirmation_id"] = conf_id
             return out
 
         if self.use_mock:

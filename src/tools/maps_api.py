@@ -287,7 +287,7 @@ class MapsService:
             return payload
 
         try:
-            self._rate_limiter.wait()
+            self._limiter.wait()
             qs = urllib.parse.urlencode(
                 {
                     "format": "jsonv2",
@@ -642,9 +642,49 @@ class MapsService:
             "map_url": map_url,
         }
 
+    def get_user_current_location(self) -> dict[str, Any]:
+        """Ubicación actual del usuario según el GPS de su navegador (si la ha compartido en este chat)."""
+        from src.core.client_location import get_client_location
+        from src.tools.calendar_api import current_session_var
+
+        loc = get_client_location(current_session_var.get() or "")
+        if loc is None:
+            return {
+                "status": "unavailable",
+                "message": (
+                    "No tengo la ubicación del dispositivo: el usuario no la ha compartido (o ha caducado). "
+                    "Dile que no puedes saber dónde está sin su permiso y que, si quiere, la comparta desde la web "
+                    "(el navegador le pedirá permiso al preguntar por su ubicación) o que te diga la ciudad o dirección. "
+                    "No supongas la ubicación por la zona horaria ni por datos antiguos."
+                ),
+            }
+        place = self.reverse_geocode(loc.latitude, loc.longitude)
+        out: dict[str, Any] = {
+            "status": "ok",
+            "source": "gps_navegador",
+            "latitude": round(loc.latitude, 5),
+            "longitude": round(loc.longitude, 5),
+            "accuracy_m": round(loc.accuracy_m) if loc.accuracy_m is not None else None,
+        }
+        if place.get("status") == "ok":
+            out["place"] = place.get("short_location") or place.get("display_name")
+            out["display_name"] = place.get("display_name")
+            out["osm_url"] = place.get("osm_url")
+        return out
+
     def build_tools(self) -> list[ToolSpec]:
         """Return ToolSpecs for geocoding, place search, and OSRM route calculation."""
         return [
+            ToolSpec(
+                name="get_user_current_location",
+                description=(
+                    "Devuelve dónde está AHORA el usuario (barrio/ciudad y coordenadas) a partir del GPS de su "
+                    "navegador, si lo ha compartido. Úsala para '¿dónde estoy?', 'cerca de mí', 'desde aquí'. "
+                    "Si devuelve `unavailable`, no inventes ni deduzcas la ubicación."
+                ),
+                parameters={"type": "object", "properties": {}},
+                func=self.get_user_current_location,
+            ),
             ToolSpec(
                 name="geocode_place",
                 description=(

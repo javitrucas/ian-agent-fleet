@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
+from src.core.vault_provenance import ORIGIN_REQUESTED, append_list_items, stamp_new_note
 from src.tools.obsidian import _parse_frontmatter, _render_markdown
 
 logger = logging.getLogger(__name__)
@@ -63,10 +64,13 @@ class ReminderNotificationService:
             pre_commit = self.vault_service._git_backup_before_write(f"init {REMINDERS_NOTE_PATH}")
             _ = pre_commit
             meta = {
+                "title": "Recordatorios",
+                "created": today,
                 "tags": ["recordatorios", "agenda"],
                 "updated": today,
                 "summary": "Lista maestra de recordatorios y avisos sincronizados con la agenda.",
             }
+            stamp_new_note(meta, origin=ORIGIN_REQUESTED, author="librarian")
             body = "# Recordatorios\n\n## Pendientes\n"
             target.write_text(_render_markdown(meta, body), encoding="utf-8")
             self.vault_service._git_commit_if_dirty(f"librarian: init {REMINDERS_NOTE_PATH}")
@@ -92,7 +96,7 @@ class ReminderNotificationService:
         if notes.strip():
             details.append(notes.strip())
         line = f"- [ ] **{title.strip()}** — {' · '.join(details)}"
-        new_body = f"{body.rstrip()}\n{line}\n"
+        new_body, _added = append_list_items(body, "Pendientes", [line])
         target.write_text(_render_markdown(meta, new_body), encoding="utf-8")
         self.vault_service._git_commit_if_dirty(f"librarian: add reminder #{reminder_id}")
         return rel
@@ -105,13 +109,12 @@ class ReminderNotificationService:
         meta, body = _parse_frontmatter(raw)
         lines = body.splitlines()
         changed = False
+        # Match by id only: matching by title substring ticked unrelated reminders
+        # ("Llamar" also completed "Llamar al banco").
         id_marker = f"(#{reminder_id})"
-        title_lower = title.strip().lower()
         updated_lines: list[str] = []
         for line in lines:
-            if line.lstrip().startswith("- [ ]") and (
-                id_marker in line or (title_lower and title_lower in line.lower())
-            ):
+            if line.lstrip().startswith("- [ ]") and id_marker in line:
                 updated_lines.append(line.replace("- [ ]", "- [x]", 1))
                 changed = True
             else:
@@ -260,7 +263,10 @@ class ReminderNotificationService:
         if self.calendar_service is not None and getattr(self.calendar_service, "calendars", None):
             personal_cal_id = self.calendar_service.calendars[0]["id"]
             try:
-                upcoming = self.calendar_service.list_events(
+                # Google Calendar is a blocking HTTP call: run it off the event loop so a slow
+                # API doesn't freeze Telegram polling and the web server every 45 s.
+                upcoming = await asyncio.to_thread(
+                    self.calendar_service.list_events,
                     start_iso=(now - timedelta(minutes=2)).isoformat(),
                     end_iso=(now + timedelta(minutes=20)).isoformat(),
                     max_results=20,

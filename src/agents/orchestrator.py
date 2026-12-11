@@ -55,11 +55,39 @@ from src.core.interfaces import (
 from src.core.memory import PreferenceMemoryStore
 from src.core.parallel import run_parallel_sync
 from src.core.tracing import TurnTracer
+from src.core.confirmations import READ_ONLY_TOOLS, execute_generic_confirmation, is_generic_action
 from src.tools.calendar_api import CalendarService, current_session_var
+
+# Which agent "owns" each confirmation type (for logs and the avatar that answers).
+_CONFIRMATION_AGENT: dict[str, str] = {
+    "tool:send_email": "calendar",
+    "tool:create_activity": "trainer",
+    **{
+        f"tool:{n}": "engineer"
+        for n in (
+            "create_feature_branch",
+            "apply_code_edit",
+            "commit_feature_branch",
+            "merge_feature_to_main",
+            "run_antigravity_task",
+            "create_github_pr",
+        )
+    },
+}
 from src.tools.graphics import current_artifacts_var
 from src.tools.web_search import WebSearchService
 
 logger = logging.getLogger(__name__)
+
+_ESCALATE_MARKER = "[[ESCALAR]]"
+_DIRECT_CHAT_GUARD = (
+    "MODO RESPUESTA DIRECTA (este turno): NO tienes herramientas ni puedes delegar en ningún agente. "
+    "Si para responder bien hacen falta datos reales (agenda, correo, tiempo, ubicación, mapas, finanzas, "
+    "notas, memoria, entrenos, música, código), ejecutar o delegar algo, o el mensaje continúa una petición "
+    f"anterior que requiere actuar (p. ej. 'pregúntale', 'hazlo', '¿y mañana?'), responde ÚNICAMENTE con "
+    f"{_ESCALATE_MARKER} y nada más. Nunca digas que vas a preguntar o consultar a otro agente: o respondes "
+    "tú con lo que ya sabes, o escalas."
+)
 
 _CONFIRM_RE = re.compile(r"^(s[ií]|confirmo|confirmar|adelante|ok|vale|de acuerdo|hazlo|acepto)[\s!.]*$", re.IGNORECASE)
 _CANCEL_RE = re.compile(r"^(no|cancela|cancelar|anula|anular|olv[ií]dalo|mejor no)[\s!.]*$", re.IGNORECASE)
@@ -192,7 +220,8 @@ class OrchestratorService:
             "   - Consulta y gestiona todos los calendarios (`Nuestra Calendario` por defecto y `Principal`), incluyendo eventos multi-día.\n"
             "   - Lee y busca correos en **Gmail** (`search_emails`, `read_email`) y redacta/envía respuestas (`send_email` pidiendo confirmación previa).\n"
             "   - Busca información y páginas web actualizadas (`web_search`, `read_web_page`), consulta **meteorología** (Open-Meteo) "
-            "y calcula **rutas/tiempos de viaje y lugares** (`geocode_place`, `search_places`, `calculate_route` en coche, a pie o bici vía OSM/OSRM).\n"
+            "y calcula **rutas/tiempos de viaje y lugares** (`geocode_place`, `search_places`, `calculate_route` en coche, a pie o bici vía OSM/OSRM). "
+            "También sabe **dónde está ahora el usuario** si ha compartido el GPS del navegador (`get_user_current_location`).\n"
             "3. `delegate_to_finance` (**Jaime · Economista**, Google Sheets solo lectura):\n"
             "   - Analiza gastos, ingresos y ahorro (`summarize_expenses`, `read_expense_rows`) separando Consumo vs Inversión y Fijos vs Variables.\n"
             "   - Compara meses o vs media histórica (`compare_periods`), detecta anomalías/suscripciones (`detect_anomalies_and_recurring`) "
@@ -573,7 +602,7 @@ class OrchestratorService:
             if not norm_target:
                 return {
                     "status": "error",
-                    "message": f"Agente desconocido: '{agent_id}'. Usa orchestrator/ian, calendar/claudia, librarian/aitor, finance/jaime, engineer/valencia, graphics/natalia, memory/maia, engineer_sdk o all.",
+                    "message": f"Agente desconocido: '{agent_id}'. Usa orchestrator/ian, calendar/claudia, librarian/aitor, finance/jaime, engineer/valencia, graphics/natalia, memory/maia, music/sofia, trainer/matias, engineer_sdk o all.",
                 }
             resolved_model = resolve_model_alias(model_id) if (model_id or "").strip() else ""
             has_thinking = bool((thinking_level or "").strip())
@@ -695,17 +724,6 @@ class OrchestratorService:
                 "engineer": "engineer",
             }
             seen_tool_names: set[str] = set()
-            read_safe_blocks = {
-                "create_event",
-                "update_event",
-                "delete_event",
-                "quick_reschedule",
-                "create_note",
-                "update_note",
-                "delete_note",
-                "save_preference",
-                "forget_preference",
-            }
             for dom in req_domains:
                 if dom in {"web", "search"} and self.web_search_service is not None:
                     for t in self.web_search_service.build_tools():
@@ -718,7 +736,7 @@ class OrchestratorService:
                 if spec is None:
                     continue
                 for t in spec.tools:
-                    if t.name in seen_tool_names or t.name in read_safe_blocks:
+                    if t.name in seen_tool_names or t.name not in READ_ONLY_TOOLS:
                         continue
                     seen_tool_names.add(t.name)
                     domain_tools.append(t)
@@ -787,11 +805,11 @@ class OrchestratorService:
             tools.append(
                 ToolSpec(
                     name="delegate_to_trainer",
-                    description="Delega en Matías (Entrenador) consultas, análisis y registro de entrenamientos en Strava.",
+                    description="Delega en Matías (Entrenador): entrenamientos y salud de Garmin Connect, notas de Gimnasio en Obsidian, meteo para entrenar y registro manual en Strava.",
                     parameters={
                         "type": "object",
                         "properties": {
-                            "task": {"type": "string", "description": "Instrucción deportiva o de Strava para Matías."},
+                            "task": {"type": "string", "description": "Instrucción deportiva (Garmin, gimnasio, Strava) para Matías."},
                             "run_in_background": {"type": "boolean", "description": "Opcional: ejecutar en segundo plano sin bloquear."},
                         },
                         "required": ["task"],
@@ -831,7 +849,7 @@ class OrchestratorService:
                         name="set_agent_model",
                         description=(
                             "Cambia en vivo (y persiste en BD) el modelo y/o el thinking level de Ian o de cualquier agente de la flota "
-                            "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `engineer_sdk` o `all`)."
+                            "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `music`, `trainer`, `engineer_sdk` o `all`)."
                         ),
                         parameters={
                             "type": "object",
@@ -893,7 +911,19 @@ class OrchestratorService:
         """Execute or cancel a pending confirmation (callable from Telegram buttons or text)."""
         turn_id = uuid.uuid4().hex[:12]
         pending_out: list[PendingConfirmationInfo] = []
-        if approve:
+        row_now = self.db.get_pending_confirmation(confirmation_id, session_id=session_id)
+        generic = bool(row_now and is_generic_action(str(row_now["action_type"])))
+        if approve and generic:
+            if row_now["status"] != "pending":
+                result = {"status": "already_resolved", "message": f"La solicitud ya estaba en estado '{row_now['status']}'."}
+            else:
+                result = execute_generic_confirmation(self.db, row_now)
+            status = result.get("status", "ok")
+            if status in {"error", "already_resolved", "not_found", "confirmation_required", "auth_required"}:
+                reply = f"⚠️ No se pudo ejecutar la acción confirmada: {result.get('message', status)}"
+            else:
+                reply = f"✅ Acción confirmada y ejecutada ({status}):\n```json\n{json.dumps(result, ensure_ascii=False, indent=2, default=str)[:3000]}\n```"
+        elif approve:
             result = self.calendar_service.execute_pending_confirmation(
                 confirmation_id, session_id=session_id, allow_overlap=allow_overlap
             )
@@ -921,17 +951,18 @@ class OrchestratorService:
             result = self.calendar_service.cancel_pending_confirmation(confirmation_id, session_id=session_id)
             reply = f"❌ Acción cancelada: {result.get('summary_text', result.get('message', ''))}"
 
+        agent_for_log = _CONFIRMATION_AGENT.get(str(row_now["action_type"]) if row_now else "", "calendar")
         self.db.log_tool_call(
             session_id=session_id,
             turn_id=turn_id,
-            agent_name="calendar",
+            agent_name=agent_for_log,
             tool_name="resolve_confirmation",
             arguments={"confirmation_id": confirmation_id, "approve": approve, "allow_overlap": allow_overlap},
             result_preview=reply[:500],
             status=result.get("status", "ok"),
         )
-        self.db.add_message(session_id, "assistant", reply)
-        return AgentExecutionResult(reply=reply, agents_used=["calendar"], pending_confirmations=pending_out)
+        self.db.add_message(session_id, "assistant", reply, agent_id=agent_for_log)
+        return AgentExecutionResult(reply=reply, agents_used=[agent_for_log], pending_confirmations=pending_out)
 
     def handle_user_message(
         self,
@@ -1102,14 +1133,35 @@ class OrchestratorService:
                 llm_t0 = time.perf_counter()
                 gen_kw: dict[str, Any] = {
                     "model": active_orch_model,
-                    "system_instruction": cached_orch_prompt,
+                    "system_instruction": f"{cached_orch_prompt}\n\n{_DIRECT_CHAT_GUARD}",
                     "messages": messages,
                     "tools": None,
                     "max_output_tokens": self.settings.max_output_tokens,
                     "thinking_budget": orch_budget,
                 }
+                # Retenemos el inicio del stream hasta saber si el modelo pide escalar: así el
+                # marcador nunca llega a pantalla.
+                direct_buf: list[str] = []
+                direct_state = {"flushed": False, "escalate": False}
+
+                def _direct_token(delta: str) -> None:
+                    if direct_state["escalate"]:
+                        return
+                    if direct_state["flushed"]:
+                        _emit_orch_token(delta)
+                        return
+                    direct_buf.append(delta)
+                    head = "".join(direct_buf).lstrip()
+                    if head.startswith(_ESCALATE_MARKER[: len(head)]) and len(head) < len(_ESCALATE_MARKER):
+                        return  # aún podría ser el marcador
+                    if head.startswith(_ESCALATE_MARKER):
+                        direct_state["escalate"] = True
+                        return
+                    direct_state["flushed"] = True
+                    _emit_orch_token("".join(direct_buf))
+
                 if on_event is not None:
-                    gen_kw["on_token"] = _emit_orch_token
+                    gen_kw["on_token"] = _direct_token
                 try:
                     turn_res = self.llm_client.generate(**gen_kw)
                 except TypeError:
@@ -1131,8 +1183,18 @@ class OrchestratorService:
                 )
                 orch_in += turn_res.input_tokens
                 orch_out += turn_res.output_tokens
-                final_reply = turn_res.text or "Listo."
-                handled_fast_path = True
+                if _ESCALATE_MARKER in (turn_res.text or "") or direct_state["escalate"]:
+                    # Sin herramientas no puede responder bien (datos reales, delegar, continuar una
+                    # petición previa): seguimos por el camino completo del orquestador.
+                    logger.info("direct_chat escalado al orquestador completo: %r", cleaned_text[:80])
+                    tracer.route_kind = "multi_agent"
+                    if on_event is not None:
+                        on_event({"type": "status", "phase": "routing", "agent": "orchestrator", "detail": "Coordinando con el equipo..."})
+                else:
+                    if on_event is not None and not direct_state["flushed"] and direct_buf:
+                        _emit_orch_token("".join(direct_buf))
+                    final_reply = turn_res.text or "Listo."
+                    handled_fast_path = True
 
             # Fast-Path 2: single_agent (direct specialist streaming, bypasses Orchestrator LLM double-toll)
             elif route.route_kind == "single_agent" and route.target_agent in self.specialists:
@@ -1576,6 +1638,8 @@ class OrchestratorService:
             "assistant",
             final_reply,
             visual_artifacts=persisted_artifacts or None,
+            # Misma regla que la web en directo (`primary_agent`): firma el último especialista.
+            agent_id=next((a for a in reversed(collected_agents) if a != "orchestrator"), "orchestrator"),
         )
 
         pressure_fn = getattr(self.llm_client, "is_under_quota_pressure", None)

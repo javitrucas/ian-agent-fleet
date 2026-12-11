@@ -13,6 +13,9 @@ from src.factory import build_app_container
 from src.tools.obsidian import ObsidianVaultService, _parse_frontmatter
 
 
+HYROX_FILLER = "Hyrox combina carrera y estaciones de fuerza resistencia: trineo, remo, burpees y wall balls para la carrera hyrox.\n" * 2
+
+
 def _make_settings(tmp_path: Path) -> Settings:
     return Settings(
         telegram_bot_token="test-token",
@@ -47,7 +50,6 @@ def test_sleep_cycle_idempotent_consolidation_and_daily_note(tmp_path: Path) -> 
     db = container.db
     vault = container.vault_service
 
-    # Seed active project note and conversation cues
     vault.create_note(
         folder="01_Proyectos",
         title="Homelab Proxmox",
@@ -55,32 +57,56 @@ def test_sleep_cycle_idempotent_consolidation_and_daily_note(tmp_path: Path) -> 
         tags=["homelab", "servidor"],
         force_new=True,
     )
-    db.add_message("web:default", "user", "Prefiero resúmenes ejecutivos cortos en Homelab Proxmox")
-    db.add_message("web:default", "assistant", "Entendido, usaré resúmenes ejecutivos.")
+    personal_daily = vault.vault_path / "03_Diario" / "2026-12-10.md"
+    personal_daily.write_text("# 10 dic\n\nHoy escribí yo esto.\n", encoding="utf-8")
+    db.add_message("web:default", "user", "Recuerda que entreno Hyrox los martes y jueves")
+    db.add_message("web:default", "user", "Hoy he avanzado con Homelab Proxmox")
+    db.add_message("web:default", "assistant", "Genial.")
     db.add_message("web:default", "user", "hola")  # noise should be skipped
+    with db._lock, db._conn:
+        db._conn.execute("UPDATE messages SET created_at = '2026-12-10T10:00:00+00:00'")
 
     gardener = container.gardener_service
     assert gardener is not None
 
     first = gardener.run_sleep_cycle(target_date="2026-12-10", force=False)
     assert first["status"] == "ok"
-    assert first["daily_path"] == "03_Diario/2026-12-10.md"
-    assert first["preferences_saved"] >= 1
-    assert "Homelab Proxmox" in first["projects_linked"]
+    # The nightly summary is agent content: it lives in `_ian/`, not in the user's diary.
+    assert first["daily_path"] == "_ian/Diario/2026-12-10.md"
+    assert first["preferences_saved"] == 0  # raw chat is never stored as a preference
+    assert first["facts_saved"] == 1
+    assert first["projects_linked"] == ["Homelab Proxmox"]
 
-    daily = vault.read_note("03_Diario/2026-12-10.md")
-    assert "> [!summary]" in daily["content"]
+    daily = vault.read_note("_ian/Diario/2026-12-10.md")
+    assert daily["origin"] == "agente"
+    assert daily["frontmatter"]["origen"] == "agente"
     assert "| Dimensión | Resumen del día |" in daily["content"]
     assert "[[Homelab Proxmox]]" in daily["content"]
-    assert daily["frontmatter"]["title"]
-    assert daily["frontmatter"]["area"] == "03_Diario"
+    assert "[[2026-12-10]]" in daily["content"]
+    # The user's own diary is untouched.
+    assert personal_daily.read_text(encoding="utf-8") == "# 10 dic\n\nHoy escribí yo esto.\n"
+    project = vault.read_note("01_Proyectos/Homelab Proxmox.md")
+    assert "Sleep Cycle" not in project["content"]
 
-    # Idempotency check: second call for same date skips cleanly
     second = gardener.run_sleep_cycle(target_date="2026-12-10", force=False)
     assert second["status"] == "already_completed"
+    # Forced re-runs regenerate the same agent note instead of duplicating sections.
+    gardener.run_sleep_cycle(target_date="2026-12-10", force=True)
+    again = vault.read_note("_ian/Diario/2026-12-10.md")
+    assert again["content"].count("| Dimensión | Resumen del día |") == 1
 
     notifs = db.list_notifications()["notifications"]
     assert any(n["kind"] == "sleep_cycle" for n in notifs)
+
+
+def test_sleep_cycle_quiet_day_does_not_reuse_old_messages(tmp_path: Path) -> None:
+    container = build_app_container(_make_settings(tmp_path))
+    container.db.add_message("web:default", "user", "Recuerda que vivo en Valencia desde hace años")
+    res = container.gardener_service.run_sleep_cycle(target_date="2020-01-01", force=True)
+    assert res["status"] == "ok"
+    assert res["facts_saved"] == 0
+    note = container.vault_service.read_note(res["daily_path"])
+    assert "Valencia" not in note["content"]
 
 
 def test_vault_gardening_normalizes_links_orphans_and_builds_mocs(tmp_path: Path) -> None:
@@ -89,44 +115,58 @@ def test_vault_gardening_normalizes_links_orphans_and_builds_mocs(tmp_path: Path
     vault.initialize_vault()
     memory = PreferenceMemoryStore(db=db, vault_service=vault)
 
-    # Create two semantically related orphan notes without complete frontmatter
     orphan_a = vault.vault_path / "Gimnasio" / "Plan Hyrox.md"
     orphan_a.parent.mkdir(parents=True, exist_ok=True)
-    orphan_a.write_text("# Plan Hyrox\n\nEntreno carrera 8 km y trineo hyrox fuerza resistencia.\n", encoding="utf-8")
-
+    orphan_a.write_text("# Plan Hyrox\n\nEntreno carrera 8 km y trineo hyrox fuerza resistencia.\n" + HYROX_FILLER, encoding="utf-8")
     orphan_b = vault.vault_path / "Gimnasio" / "Nutricion Hyrox.md"
-    orphan_b.write_text("# Nutricion Hyrox\n\nCarbohidratos e hidratación para carrera hyrox resistencia fuerza.\n", encoding="utf-8")
+    orphan_b.write_text("# Nutricion Hyrox\n\nCarbohidratos e hidratación para carrera hyrox resistencia fuerza.\n" + HYROX_FILLER, encoding="utf-8")
+    unrelated = vault.vault_path / "Recetas" / "Bizcocho.md"
+    unrelated.parent.mkdir(parents=True, exist_ok=True)
+    unrelated.write_text("# Bizcocho\n\nHarina, huevos, azúcar y limón al horno. " + "Receta de la abuela con yogur y aceite. " * 4 + "\n", encoding="utf-8")
 
     gardener = VaultGardenerService(db=db, vault_service=vault, memory_store=memory)
     res = gardener.run_vault_gardening(force=False, max_links_per_run=6)
     assert res["status"] == "ok"
     assert res["normalized_count"] >= 2
-    assert res["links_created"] >= 1
+    assert res["links_created"] == 1
     assert set(res["mocs_updated"]) == {
-        "MOCs/Finanzas.md",
-        "MOCs/Deporte.md",
-        "MOCs/Proyectos.md",
-        "MOCs/Personal.md",
+        "_ian/MOCs/Finanzas.md",
+        "_ian/MOCs/Deporte.md",
+        "_ian/MOCs/Proyectos.md",
+        "_ian/MOCs/Personal.md",
     }
 
-    # Verify original content preserved & frontmatter enriched
     raw_a = orphan_a.read_text(encoding="utf-8")
     meta_a, body_a = _parse_frontmatter(raw_a)
-    for req_key in ("title", "created", "updated", "tags", "area", "status", "summary"):
-        assert req_key in meta_a
-    assert "Entreno carrera 8 km y trineo hyrox fuerza resistencia." in body_a
-    assert "[[Nutricion Hyrox]]" in body_a
+    # Personal notes only gain the provenance field; no invented title/area/status/summary.
+    assert meta_a == {"origen": "personal"}
+    # The user's text is intact; the relation lives only inside the managed [!ian] block.
+    assert body_a.startswith("# Plan Hyrox\n\nEntreno carrera 8 km y trineo hyrox fuerza resistencia.\n" + HYROX_FILLER)
+    assert "%% ian:enlaces %%" in body_a and "[[Nutricion Hyrox]]" in body_a
+    assert "## Notas relacionadas" not in body_a
+    assert "[[Bizcocho]]" not in body_a  # below threshold: no meaningless relation
 
-    # Verify MOCs contain callout, table, wikilinks & Mermaid flowchart
-    deporte_moc = vault.read_note("MOCs/Deporte.md")
-    assert "> [!summary]" in deporte_moc["content"]
-    assert "| Nota | Carpeta | Tags | Actualizada |" in deporte_moc["content"]
-    assert "```mermaid" in deporte_moc["content"]
+    graph = vault.get_notes_graph(include_agent_zone=False)
+    kinds = {(e["source"], e["target"]): e for e in graph["edges"]}
+    pair = tuple(sorted(["Gimnasio/Plan Hyrox.md", "Gimnasio/Nutricion Hyrox.md"]))
+    assert kinds[pair]["kind"] == "agente"
+    assert kinds[pair]["reason"]
+
+    deporte_moc = vault.read_note("_ian/MOCs/Deporte.md")
+    assert deporte_moc["origin"] == "agente"
+    assert "| Nota | Carpeta | Origen | Actualizada |" in deporte_moc["content"]
     assert "[[Plan Hyrox]]" in deporte_moc["content"]
 
-    # Weekly idempotency check
     again = gardener.run_vault_gardening(force=False)
     assert again["status"] == "already_completed"
+
+    # Rejecting the relation removes it and it is never re-created.
+    rej = vault.reject_agent_link("Gimnasio/Plan Hyrox.md", "Gimnasio/Nutricion Hyrox.md")
+    assert rej["status"] == "rejected"
+    assert "[[Nutricion Hyrox]]" not in orphan_a.read_text(encoding="utf-8")
+    redo = gardener.run_vault_gardening(force=True)
+    assert redo["links_created"] == 0
+    assert "[[Nutricion Hyrox]]" not in orphan_a.read_text(encoding="utf-8")
 
 
 def test_librarian_has_gardening_tool_and_autonomy_triggers(tmp_path: Path) -> None:
@@ -141,3 +181,34 @@ def test_librarian_has_gardening_tool_and_autonomy_triggers(tmp_path: Path) -> N
     res = asyncio.run(container.autonomy_engine.trigger("gardening", force=True))
     assert res["status"] == "ok"
     assert res["results"]["vault_gardening"]["status"] == "ok"
+
+
+def test_sleep_cycle_uses_local_day_bounds_and_previous_day(tmp_path: Path, monkeypatch) -> None:
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+
+    container = build_app_container(_make_settings(tmp_path))
+    gardener = container.gardener_service
+    gardener.timezone_name = "Europe/Madrid"
+
+    # Madrid is UTC+1 in December: local day 2026-12-10 == [2026-12-09T23:00Z, 2026-12-10T23:00Z)
+    start, end = gardener._local_day_utc_bounds("2026-12-10")
+    assert start.startswith("2026-12-09T23:00:00") and end.startswith("2026-12-10T23:00:00")
+
+    with container.db._lock, container.db._conn:
+        for ts, txt in [
+            ("2026-12-09T23:30:00+00:00", "dentro: 00:30 local del 10"),
+            ("2026-12-10T22:59:00+00:00", "dentro: 23:59 local del 10"),
+            ("2026-12-10T23:30:00+00:00", "fuera: ya es día 11 local"),
+        ]:
+            container.db._conn.execute(
+                "INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                ("s", "user", txt, ts),
+            )
+    msgs = [m["content"] for m in gardener._recent_day_messages("2026-12-10")]
+    assert msgs == ["dentro: 00:30 local del 10", "dentro: 23:59 local del 10"]
+
+    # Running at 03:00 local on the 11th must summarise the 10th.
+    monkeypatch.setattr(gardener, "_local_now", lambda: _dt(2026, 12, 11, 3, 0, tzinfo=ZoneInfo("Europe/Madrid")))
+    res = gardener.run_sleep_cycle(force=True)
+    assert res.get("date") == "2026-12-10"

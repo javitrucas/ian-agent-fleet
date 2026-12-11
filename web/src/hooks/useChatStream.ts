@@ -8,6 +8,8 @@ import type {
   VisualArtifactItem,
 } from "../types";
 import { ROLE_PROFILES, type SubagentOrbItem } from "../components/IanFace";
+import { formatDuration, humanStatusDetail, humanToolLabel } from "../utils/toolLabels";
+import { getClientLocation, mentionsLocation } from "../utils/clientLocation";
 
 interface UseChatStreamOptions {
   activeSessionRef: React.MutableRefObject<string>;
@@ -91,15 +93,26 @@ export function useChatStream({
 
       const seenSpecialists: string[] = [];
       const capturedSteps: LiveStepItem[] = [
-        { id: "init", label: "Ian analizando ruta rápida", agent: "orchestrator", status: "active" },
+        { id: "init", label: "Ian decide quién se encarga", agent: "orchestrator", status: "active" },
       ];
       setProcessSteps([...capturedSteps]);
 
       let accText = "";
       const accArtifacts: VisualArtifactItem[] = [];
+      // Conversation this turn belongs to: if the user switches conversation mid-stream,
+      // the reply must not be appended to the newly opened one.
+      const sessionAtStart = activeSessionRef.current;
+      const stillSameSession = () => activeSessionRef.current === sessionAtStart;
+      let gotDone = false;
+      let gotAudio = false;
+      let ttsPending = false;
+      let doneText = "";
+      let doneAgents: string[] = [];
       const callStepMap = new Map<string, string>();
 
       try {
+        // Solo si el mensaje habla de ubicación (el navegador pide permiso la primera vez).
+        const clientLocation = mentionsLocation(clean) ? await getClientLocation() : null;
         const response = await fetch("/api/chat/stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -108,6 +121,7 @@ export function useChatStream({
             message: clean,
             session_id: activeSessionRef.current,
             speak: null,
+            client_location: clientLocation,
           }),
         });
         if (!response.ok || !response.body) {
@@ -144,7 +158,7 @@ export function useChatStream({
               } else {
                 setAvatarState("thinking");
               }
-              if (detail) setActiveToolLabel(detail);
+              if (detail) setActiveToolLabel(humanStatusDetail(detail));
             } else if (evType === "agent_batch" && Array.isArray(payload.agents)) {
               for (const a of payload.agents) {
                 if (!seenSpecialists.includes(a)) seenSpecialists.push(a);
@@ -180,7 +194,7 @@ export function useChatStream({
               const tool = String(payload.tool || "");
               const callId = String(payload.call_id || `${tool}-${Date.now()}`);
               const prof = ROLE_PROFILES[ag as keyof typeof ROLE_PROFILES];
-              const toolText = `${prof ? prof.name : ag}: ${tool}`;
+              const toolText = `${prof ? prof.name : ag} · ${humanToolLabel(tool)}`;
               setAvatarState("working");
               setActiveToolLabel(toolText);
               const stepId = `tool-${callId}`;
@@ -202,7 +216,7 @@ export function useChatStream({
               for (let i = capturedSteps.length - 1; i >= 0; i--) {
                 if ((targetId && capturedSteps[i].id === targetId) || (!targetId && capturedSteps[i].status === "active")) {
                   capturedSteps[i].status = ok ? "done" : "error";
-                  if (dur > 0) capturedSteps[i].label = `${capturedSteps[i].label} (${dur}ms)`;
+                  if (dur > 0) capturedSteps[i].label = `${capturedSteps[i].label} · ${formatDuration(dur)}`;
                   break;
                 }
               }
@@ -269,6 +283,7 @@ export function useChatStream({
             } else if (evType === "tts_start") {
               setActiveToolLabel("Sintetizando audio…");
             } else if (evType === "done") {
+              gotDone = true;
               setActiveToolLabel(null);
               setSseSubagents([]);
               setStreamingContent("");
@@ -286,8 +301,11 @@ export function useChatStream({
               const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
               const primaryAgent = String(payload.primary_agent || "orchestrator");
               const finalText = String(payload.reply || accText || "");
+              ttsPending = Boolean(payload.tts_pending);
+              doneText = finalText;
+              doneAgents = usedAgents;
 
-              setMessages((prev) => [
+              if (stillSameSession()) setMessages((prev) => [
                 ...prev,
                 {
                   id: String(payload.message_id || `tmp-a-${Date.now()}`),
@@ -312,7 +330,12 @@ export function useChatStream({
               fetchConversations();
               refreshOpenDrawer();
             } else if (evType === "reply_audio") {
+              gotAudio = true;
               setActiveToolLabel(null);
+              if (!stillSameSession()) {
+                playReplyVoice(doneText, null, null, doneAgents);
+                continue;
+              }
               const usedAgents: string[] = Array.isArray(payload.agents_used) ? payload.agents_used : [];
               let latestReply = "";
               setMessages((prev) => {
@@ -333,6 +356,16 @@ export function useChatStream({
               throw new Error(String(payload.message || "Error interno procesando la petición."));
             }
           }
+        }
+
+        if (!gotDone) {
+          // The stream closed without a final event (proxy timeout, server restart…).
+          throw new Error("La conexión se cortó antes de terminar la respuesta. Reintenta.");
+        }
+        if (ttsPending && !gotAudio) {
+          // Voice synthesis failed or returned nothing: don't leave the chat locked in "thinking".
+          setActiveToolLabel(null);
+          playReplyVoice(doneText, null, null, doneAgents);
         }
       } catch (err) {
         if ((err as Error).name === "AbortError") return;

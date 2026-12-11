@@ -620,8 +620,12 @@ class CalendarService:
             try:
                 item = service.events().get(calendarId=cal["id"], eventId=event_id).execute()
                 return self._normalize_google_event(item, cal), cal
-            except Exception:
-                continue
+            except HttpError as exc:
+                # The event lives in another calendar (or doesn't exist): keep looking.
+                # Auth/quota/server errors must surface instead of looking like "not found".
+                if getattr(exc.resp, "status", None) in (404, 410):
+                    continue
+                raise
         return None, None
 
     def update_event(

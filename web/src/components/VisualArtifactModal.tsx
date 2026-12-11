@@ -4,6 +4,8 @@ import type { VisualArtifactItem } from "../types";
 import { useDocumentTheme } from "../hooks/useDocumentTheme";
 import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
 import { ModalShell } from "./uiMotion";
+import { sanitizeSvg } from "../utils/sanitize";
+import { artifactAuthorWithRole } from "../utils/artifactAuthor";
 
 interface VisualArtifactModalProps {
   artifact: VisualArtifactItem | null;
@@ -75,7 +77,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                   {artifact.title}
                 </h2>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/30 shrink-0">
-                  Natalia · Grafista
+                  {artifactAuthorWithRole(artifact)}
                 </span>
               </div>
               {artifact.summary && <p className="text-xs text-slate-400 mt-0.5 truncate">{artifact.summary}</p>}
@@ -174,7 +176,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
             ) : (
               <div
                 className="p-6 flex items-center justify-center min-h-[380px]"
-                dangerouslySetInnerHTML={{ __html: artifact.svg }}
+                dangerouslySetInnerHTML={{ __html: sanitizeSvg(artifact.svg) }}
               />
             )}
           </div>

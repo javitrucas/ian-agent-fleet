@@ -181,7 +181,7 @@ class TelegramBotAdapter:
             "• 📚 *Bibliotecario (Obsidian):* buscar, sintetizar, crear y actualizar notas con backup Git.\n"
             "• 📅 *Calendario:* ver eventos, comprobar huecos, agendar y editar/borrar con confirmación.\n"
             "• 💰 *Finanzas:* consultar y resumir gastos (solo lectura).\n"
-            "• 🧠 *Memoria:* aprende tus preferencias en `02_Areas/Preferencias_Agentes.md`.\n"
+            "• 🧠 *Memoria:* aprende tus preferencias en `_ian/Sistema/Preferencias_Agentes.md`.\n"
             "• 🛠️ *Ingeniero:* responde sobre el código, arquitectura y últimas actualizaciones del repo.\n\n"
             "Comandos: /help, /status, /memoria, /aprender, /voz, /clear"
         )
@@ -252,7 +252,7 @@ class TelegramBotAdapter:
                 "Dime tus preferencias hablando normal o usa /aprender para revisar el chat reciente.",
             )
             return
-        lines = ["🧠 Preferencias activas aprendidas (sincronizadas en `02_Areas/Preferencias_Agentes.md`):"]
+        lines = ["🧠 Preferencias activas aprendidas (sincronizadas en `_ian/Sistema/Preferencias_Agentes.md`):"]
         for p in prefs:
             lines.append(f"• [{p['scope']}:{p['pref_key']}] {p['rule_text']}")
         await self._send_reply(update, "\n".join(lines))

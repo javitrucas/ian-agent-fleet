@@ -51,5 +51,7 @@ def run_parallel_sync(callables: list[Callable[[], T]]) -> list[T | BaseExceptio
     import concurrent.futures
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-        fut = ex.submit(lambda: asyncio.run(gather_callables_async(callables)))
+        # Propagate contextvars (e.g. current session id) into the helper thread.
+        ctx = contextvars.copy_context()
+        fut = ex.submit(ctx.run, lambda: asyncio.run(gather_callables_async(callables)))
         return fut.result()

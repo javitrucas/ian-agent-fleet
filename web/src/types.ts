@@ -418,11 +418,17 @@ export interface CalendarResponse {
   pending_confirmation?: PendingConfirmation | null;
 }
 
+/** Who wrote a note: the user, an agent on request, or an agent autonomously (`_ian/`). */
+export type NoteOrigin = "personal" | "pedido" | "agente";
+
 export interface NoteMetaItem {
   path: string;
+  title?: string;
   tags: string[];
   updated: string;
   summary: string;
+  origin?: NoteOrigin;
+  author?: string;
 }
 
 export interface NotesListResponse {
@@ -435,6 +441,8 @@ export interface NotesListResponse {
 export interface NoteDetailResponse {
   status: string;
   path: string;
+  origin?: NoteOrigin;
+  author?: string;
   frontmatter: Record<string, unknown>;
   content: string;
 }
@@ -447,14 +455,19 @@ export interface NoteGraphNode {
   updated: string;
   summary: string;
   degree: number;
+  origin?: NoteOrigin;
+  author?: string;
 }
 
 export interface NoteGraphEdge {
   source: string;
   target: string;
-  kind: "tag" | "wikilink";
-  shared_tags: string[];
+  /** `wikilink` = written by a person (or on request); `agente` = automatic, reviewable. */
+  kind: "wikilink" | "agente" | "tag";
   weight: number;
+  reason?: string;
+  score?: number;
+  shared_tags?: string[];
 }
 
 export interface NotesGraphResponse {
@@ -462,6 +475,36 @@ export interface NotesGraphResponse {
   nodes: NoteGraphNode[];
   edges: NoteGraphEdge[];
   tags: Array<{ tag: string; count: number }>;
+}
+
+export interface NoteRelationCard {
+  path: string | null;
+  title: string;
+  origin?: NoteOrigin;
+  summary?: string;
+  reason?: string;
+  score?: number;
+  missing?: boolean;
+}
+
+export interface NoteRelationsResponse {
+  status: string;
+  path: string;
+  origin: NoteOrigin;
+  outgoing: NoteRelationCard[];
+  backlinks: NoteRelationCard[];
+  agent_links: NoteRelationCard[];
+  unlinked_mentions: NoteRelationCard[];
+  suggestions: NoteRelationCard[];
+}
+
+export interface NoteHistoryEntry {
+  sha: string;
+  author: string;
+  date: string;
+  subject: string;
+  origin: NoteOrigin;
+  agent: string;
 }
 
 export interface SankeyNode {
@@ -514,6 +557,9 @@ export interface FinancesDashboardResponse {
     hist_avg_income: number;
     hist_avg_consumption: number;
     hist_avg_daily: number;
+    elapsed_days?: number;
+    days_in_month?: number;
+    hist_consumption_to_date?: number;
   };
   sankey: {
     nodes: SankeyNode[];

@@ -132,6 +132,19 @@ class Database:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS note_links (
+                    source TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'agente',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    reason TEXT NOT NULL DEFAULT '',
+                    score REAL NOT NULL DEFAULT 0,
+                    created_by TEXT NOT NULL DEFAULT 'librarian',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (source, target)
+                );
+
                 CREATE TABLE IF NOT EXISTS note_embeddings (
                     path TEXT PRIMARY KEY,
                     content_hash TEXT NOT NULL,
@@ -241,6 +254,8 @@ class Database:
             }
             if "artifacts_json" not in existing_msg_cols:
                 self._conn.execute("ALTER TABLE messages ADD COLUMN artifacts_json TEXT NOT NULL DEFAULT '[]'")
+            if "agent_id" not in existing_msg_cols:
+                self._conn.execute("ALTER TABLE messages ADD COLUMN agent_id TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -253,13 +268,15 @@ class Database:
         content: str,
         *,
         visual_artifacts: list[dict[str, Any]] | None = None,
+        agent_id: str | None = None,
     ) -> int:
         artifacts_payload = json.dumps(visual_artifacts or [], ensure_ascii=False)
         now = _utc_now_iso()
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO messages (session_id, role, content, artifacts_json, created_at) VALUES (?, ?, ?, ?, ?)",
-                (session_id, role, content, artifacts_payload, now),
+                "INSERT INTO messages (session_id, role, content, artifacts_json, created_at, agent_id) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (session_id, role, content, artifacts_payload, now, agent_id),
             )
             if session_id.startswith("web:"):
                 existing = self._conn.execute(
@@ -834,7 +851,7 @@ class Database:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, role, content, artifacts_json, created_at
+                SELECT id, role, content, artifacts_json, created_at, agent_id
                 FROM messages
                 WHERE session_id = ?
                 ORDER BY id DESC
@@ -851,6 +868,8 @@ class Database:
                 item["visual_artifacts"] = parsed if isinstance(parsed, list) else []
             except Exception:
                 item["visual_artifacts"] = []
+            if not item.get("agent_id"):
+                item.pop("agent_id", None)
             chronological.append(item)
         cutoff = max(0, len(chronological) - max(0, active_limit))
         for idx, item in enumerate(chronological):
@@ -1075,6 +1094,76 @@ class Database:
             except (json.JSONDecodeError, TypeError, ValueError):
                 continue
         return out
+
+    def prune_note_embeddings(self, keep_paths: set[str]) -> int:
+        """Drop cached vectors of notes that no longer exist (renamed/deleted)."""
+        with self._lock, self._conn:
+            rows = self._conn.execute("SELECT path FROM note_embeddings").fetchall()
+            stale = [str(r["path"]) for r in rows if str(r["path"]) not in keep_paths]
+            for path in stale:
+                self._conn.execute("DELETE FROM note_embeddings WHERE path = ?", (path,))
+        return len(stale)
+
+    # --- Agent note links (auto-relations with review) ---
+
+    @staticmethod
+    def _link_pair(a: str, b: str) -> tuple[str, str]:
+        return (a, b) if a <= b else (b, a)
+
+    def get_note_link(self, a: str, b: str) -> dict[str, Any] | None:
+        src, dst = self._link_pair(a, b)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM note_links WHERE source = ? AND target = ?", (src, dst)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_note_link(
+        self, a: str, b: str, *, status: str, reason: str = "", score: float = 0.0,
+        kind: str = "agente", created_by: str = "librarian",
+    ) -> None:
+        src, dst = self._link_pair(a, b)
+        now = _utc_now_iso()
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO note_links (source, target, kind, status, reason, score, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source, target) DO UPDATE SET
+                    kind = excluded.kind,
+                    status = excluded.status,
+                    reason = CASE WHEN excluded.reason != '' THEN excluded.reason ELSE note_links.reason END,
+                    score = CASE WHEN excluded.score > 0 THEN excluded.score ELSE note_links.score END,
+                    updated_at = excluded.updated_at
+                """,
+                (src, dst, kind, status, reason, float(score), created_by, now, now),
+            )
+
+    def list_note_links(self, path: str = "", status: str = "") -> list[dict[str, Any]]:
+        query = "SELECT * FROM note_links WHERE 1=1"
+        params: list[Any] = []
+        if path:
+            query += " AND (source = ? OR target = ?)"
+            params.extend([path, path])
+        if status:
+            query += " AND status = ?"
+            params.append(status)
+        query += " ORDER BY score DESC"
+        with self._lock:
+            rows = self._conn.execute(query, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def rename_note_links(self, old_path: str, new_path: str) -> None:
+        for row in self.list_note_links(old_path):
+            other = row["target"] if row["source"] == old_path else row["source"]
+            with self._lock, self._conn:
+                self._conn.execute(
+                    "DELETE FROM note_links WHERE source = ? AND target = ?", (row["source"], row["target"])
+                )
+            self.upsert_note_link(
+                new_path, other, status=row["status"], reason=row["reason"], score=row["score"],
+                kind=row["kind"], created_by=row["created_by"],
+            )
 
     def upsert_note_embedding(self, path: str, content_hash: str, vector: list[float]) -> None:
         with self._lock, self._conn:

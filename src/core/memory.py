@@ -10,11 +10,14 @@ from typing import Any, Callable
 from src.core.database import Database
 from src.core.embeddings import cosine_similarity, local_semantic_vector
 from src.core.interfaces import ToolSpec
+from src.core.vault_provenance import AGENT_ZONE, ORIGIN_AGENT, current_origin, stamp_new_note
 from src.tools.obsidian import ObsidianVaultService, _render_markdown, _slugify
 
 logger = logging.getLogger(__name__)
 
-PREFERENCES_NOTE_PATH = "02_Areas/Preferencias_Agentes.md"
+# Agent-generated memory lives in the agent zone, never among the user's own notes.
+PREFERENCES_NOTE_PATH = f"{AGENT_ZONE}/Sistema/Preferencias_Agentes.md"
+MEMORY_NOTES_DIR = f"{AGENT_ZONE}/Memoria"
 VALID_SCOPES = ("global", "orchestrator", "calendar", "finance", "librarian", "engineer", "graphics", "memory")
 VALID_FACT_CATEGORIES = ("perfil", "rutina", "objetivo", "salud", "gusto", "contexto")
 
@@ -83,7 +86,7 @@ class PreferenceMemoryStore:
             self._sync_to_obsidian(commit=False)
 
     def _sync_to_obsidian(self, *, commit: bool = True) -> str | None:
-        """Render Letta-style Core Blocks + Bi-Temporal Facts into `02_Areas/Preferencias_Agentes.md`."""
+        """Render Letta-style Core Blocks + Bi-Temporal Facts into `_ian/Sistema/Preferencias_Agentes.md`."""
         active_prefs = self.db.get_active_preferences()
         all_prefs = self.db.list_all_preferences(limit=50)
         active_facts = self.db.list_semantic_memories(status="active", limit=60)
@@ -91,10 +94,12 @@ class PreferenceMemoryStore:
         today = date.today().isoformat()
 
         meta = {
+            "title": "Preferencias y memoria de los agentes",
             "tags": ["memoria", "preferencias", "aprendizaje"],
             "updated": today,
             "summary": "Core Blocks de preferencias, hechos personales bi-temporales e historial evolutivo.",
         }
+        stamp_new_note(meta, origin=ORIGIN_AGENT, author="memory", sources=["sqlite:learned_preferences", "sqlite:semantic_memories"])
 
         lines = [
             "# Preferencias y Memoria Dinámica de los Agentes",
@@ -152,7 +157,9 @@ class PreferenceMemoryStore:
         target.write_text(_render_markdown(meta, "\n".join(lines)), encoding="utf-8")
 
         if commit:
-            return self.vault_service._git_commit_if_dirty(f"memory: sync {PREFERENCES_NOTE_PATH}")
+            return self.vault_service._git_commit_if_dirty(
+                f"memory: sync {PREFERENCES_NOTE_PATH}", origin=ORIGIN_AGENT, author="memory"
+            )
         return None
 
     def _write_atomic_obsidian_memory(
@@ -164,9 +171,9 @@ class PreferenceMemoryStore:
         details: str,
         tags: list[str],
     ) -> str:
-        """Create or update an atomic Zettelkasten note under `Memoria/` with Git backup."""
+        """Create or update an atomic Zettelkasten note under `_ian/Memoria/` with Git backup."""
         slug = _slugify(fact_key.replace("_", " ").title())
-        rel = f"Memoria/{slug}.md"
+        rel = f"{MEMORY_NOTES_DIR}/{slug}.md"
         target = self.vault_service._resolve_safe_path(rel)
         today = date.today().isoformat()
         clean_tags = sorted(set(["memoria", category.lower(), *(t.lower() for t in tags if t.strip())]))
@@ -179,12 +186,16 @@ class PreferenceMemoryStore:
             body_parts.extend(["", "## Detalles", "", details.strip()])
 
         meta = {
+            "title": summary.strip()[:90],
             "tags": clean_tags,
             "updated": today,
             "summary": summary.strip(),
         }
+        # "pedido" when the user said "recuerda que…" in chat; "agente" when inferred.
+        origin = current_origin()
+        stamp_new_note(meta, origin=origin, author="memory", confidence=0.9 if origin != ORIGIN_AGENT else 0.6)
         target.write_text(_render_markdown(meta, "\n".join(body_parts)), encoding="utf-8")
-        self.vault_service._git_commit_if_dirty(f"memory: atomic note {rel}")
+        self.vault_service._git_commit_if_dirty(f"memory: atomic note {rel}", author="memory")
         return rel
 
     def save_preference(
@@ -481,7 +492,7 @@ class PreferenceMemoryStore:
                 name="save_fact_memory",
                 description=(
                     "Guarda un hecho personal, hábito, rutina u objetivo duradero como recuerdo atómico Zettelkasten "
-                    "con vigencia temporal y nota propia en Obsidian (`Memoria/<clave>.md`)."
+                    "con vigencia temporal y nota propia en Obsidian (`_ian/Memoria/<clave>.md`)."
                 ),
                 parameters={
                     "type": "object",

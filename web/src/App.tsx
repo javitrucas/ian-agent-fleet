@@ -6,6 +6,7 @@ import {
   BookOpen,
   Calendar,
   Check,
+  AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -356,6 +357,7 @@ export function App() {
   const financesAbortRef = useRef<AbortController | null>(null);
 
   const liveCallRef = useRef<LiveCallController | null>(null);
+  const callStartingRef = useRef(false);
   const callBusySendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [pendingMediaFile, setPendingMediaFile] = useState<File | null>(null);
@@ -617,16 +619,12 @@ export function App() {
         return;
       }
 
-      if (runtimeSettings?.voice_reply_policy === "always") {
-        setAvatarState("speaking");
-        const durationMs = Math.min(4500, Math.max(1200, replyText.length * 22));
-        speakingTimeoutRef.current = window.setTimeout(finish, durationMs);
-      } else {
-        setAvatarState("speaking");
-        speakingTimeoutRef.current = window.setTimeout(finish, 1800);
-      }
+      // Sin audio no hay voz que reproducir: antes se simulaba "Hablando" (con botón "Cortar voz")
+      // durante 1,8-4,5 s aunque no sonara nada. Volvemos directamente al reposo.
+      void replyText;
+      finish();
     },
-    [runtimeSettings?.voice_reply_policy, stopAudioPlayback],
+    [stopAudioPlayback],
   );
 
   // Drawer data fetchers with abort guards
@@ -859,10 +857,14 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: activeSessionRef.current, approve, allow_overlap: allowOverlap }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(String(data?.detail || `No se pudo resolver la confirmación (HTTP ${res.status}).`));
+      }
       setPendingConfs(data.pending_confirmations || []);
       await fetchChatHistory();
-      playReplyVoice(data.reply, null, null, ["calendar"]);
+      const confAgents: string[] = Array.isArray(data.agents_used) && data.agents_used.length ? data.agents_used : ["calendar"];
+      playReplyVoice(String(data.reply || ""), null, null, confAgents);
       if (openDrawerRef.current === "calendar") fetchCalendar();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Error resolviendo confirmación");
@@ -1085,7 +1087,10 @@ export function App() {
   useEffect(() => {
     if (!callActive || !liveCallRef.current) return;
     liveCallRef.current.setPaused(
-      callBusySendingRef.current || avatarState === "thinking" || avatarState === "speaking",
+      callBusySendingRef.current ||
+        avatarState === "thinking" ||
+        avatarState === "working" ||
+        avatarState === "speaking",
     );
   }, [avatarState, callActive]);
 
@@ -1094,6 +1099,9 @@ export function App() {
       hangUpCall();
       return;
     }
+    // Ignore repeated clicks while the mic permission prompt is open.
+    if (callStartingRef.current) return;
+    callStartingRef.current = true;
     stopAudioPlayback(false);
     setErrorMsg(null);
     setCallHint(null);
@@ -1138,10 +1146,13 @@ export function App() {
       setCallActive(true);
       setAvatarState("listening");
     } catch {
+      controller.stop();
       callActiveRef.current = false;
       liveCallRef.current = null;
       setErrorMsg("No se pudo acceder al micrófono. Revisa los permisos del navegador.");
       setAvatarState("error");
+    } finally {
+      callStartingRef.current = false;
     }
   };
 
@@ -1573,6 +1584,13 @@ export function App() {
                       </span>
                     </div>
 
+                    {thinkingElapsedSec >= 20 && (
+                      <p className="text-[11px] text-slate-400">
+                        Está tardando más de lo normal: el modelo de IA puede estar saturado y estoy reintentando
+                        con otro. Sigue trabajando.
+                      </p>
+                    )}
+
                     {processSteps.length > 0 && (
                       <div className="space-y-1.5">
                         {processSteps.map((st) => {
@@ -1588,6 +1606,8 @@ export function App() {
                                     className="w-1.5 h-1.5 rounded-full animate-ping shrink-0"
                                     style={{ backgroundColor: prof.color }}
                                   />
+                                ) : st.status === "error" ? (
+                                  <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-label="Falló" />
                                 ) : (
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                                 )}
@@ -1831,7 +1851,7 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder="Escríbele a Ian o pulsa el teléfono…"
+                  placeholder="Escríbele a Ian…"
                   className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
@@ -1931,11 +1951,22 @@ export function App() {
           onRefresh={() => fetchCalendar(calendarView, calendarAnchor)}
           onResolveConfirmation={handleResolveConfirmation}
           onQuickCreateEvent={async (payload) => {
-            await fetch("/api/calendar/events", {
+            const res = await fetch("/api/calendar/events", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ ...payload, session_id: activeSessionRef.current }),
             });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data?.status !== "created") {
+              const conflicts = Array.isArray(data?.conflicts)
+                ? data.conflicts.map((c: { title?: string }) => c.title || "?").join(", ")
+                : "";
+              throw new Error(
+                data?.status === "conflict_detected"
+                  ? `Se solapa con: ${conflicts || "otro evento"}. Cambia la hora o pídeselo a Claudia.`
+                  : String(data?.message || data?.detail || "No se pudo crear el evento."),
+              );
+            }
             await fetchCalendar(calendarView, calendarAnchor);
           }}
           onAskClaudiaDelete={(ev: CalendarEventItem) => {

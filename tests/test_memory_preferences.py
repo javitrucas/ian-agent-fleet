@@ -90,7 +90,7 @@ def test_hybrid_bitemporal_facts_reinforcement_and_antinoise(tmp_path: Path) -> 
             tags=["hyrox", "entreno"],
         )
         assert f1["status"] == "saved"
-        assert f1["obsidian_note"].startswith("Memoria/")
+        assert f1["obsidian_note"].startswith("_ian/Memoria/")
         assert (vault.vault_path / f1["obsidian_note"]).is_file()
 
         # Hybrid search + contextual prompt injection finds the fact

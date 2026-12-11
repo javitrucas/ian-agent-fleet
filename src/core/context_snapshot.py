@@ -123,14 +123,24 @@ class ContextSnapshotService:
         res = self.calendar_service.list_events(now.isoformat(), end.isoformat(), max_results=12)
         events = res.get("events") or []
         upcoming: list[str] = []
+        day_names = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
         for ev in events[:3]:
             title = str(ev.get("title") or "Evento").strip()[:36]
             start_raw = str(ev.get("start") or "")
-            hm = start_raw[11:16] if len(start_raw) >= 16 and "T" in start_raw else start_raw[:10]
-            upcoming.append(f"{hm} {title}".strip())
+            # Always include the day: a bare "18:30" makes the model assume it's today.
+            try:
+                start_dt = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+                if start_dt.tzinfo is not None:
+                    start_dt = start_dt.astimezone(tz)
+                day_label = f"{day_names[start_dt.weekday()]} {start_dt.day:02d}/{start_dt.month:02d}"
+                when = f"{day_label} {start_dt.strftime('%H:%M')}" if "T" in start_raw else f"{day_label} (todo el día)"
+            except ValueError:
+                when = start_raw[:16]
+            upcoming.append(f"{when} {title}".strip())
         if not upcoming:
             return "Agenda (72h): despejada"
-        return "Agenda próxima: " + " | ".join(upcoming)
+        more = " (+ más; usa list_events para el detalle)" if len(events) > 3 else ""
+        return "Agenda próxima (extracto 72h): " + " | ".join(upcoming) + more
 
     def _fetch_fitness_slice(self) -> str:
         pieces: list[str] = []

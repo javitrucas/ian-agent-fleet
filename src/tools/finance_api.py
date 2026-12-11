@@ -100,18 +100,26 @@ class FinanceService:
         self.credentials_path = credentials_path
         self.token_path = token_path
         self._service: Any = None
+        self._thread_local = threading.local()
         self._cache_lock = threading.Lock()
         self._rows_cache: list[dict[str, Any]] | None = None
         self._rows_cache_ts: float = 0.0
         self._cache_ttl_sec: float = 20.0
 
     def _get_api_service(self) -> Any:
-        if self._service is None:
+        # googleapiclient/httplib2 is not thread-safe: sharing one client between the web
+        # request threads and the context snapshot caused `SSLError: RECORD_LAYER_FAILURE`.
+        # Keep one client per thread (same pattern as CalendarService).
+        if self._service is not None:  # injected in tests
+            return self._service
+        svc = getattr(self._thread_local, "service", None)
+        if svc is None:
             creds = load_google_credentials(
                 self.credentials_path, self.token_path, SHEETS_READONLY_SCOPES
             )
-            self._service = build("sheets", "v4", credentials=creds, cache_discovery=False)
-        return self._service
+            svc = build("sheets", "v4", credentials=creds, cache_discovery=False)
+            self._thread_local.service = svc
+        return svc
 
     def get_sheet_metadata(self) -> dict[str, Any]:
         """Read spreadsheet title, sheet names, and access mode (strictly readonly)."""
@@ -799,7 +807,7 @@ def _compute_dashboard_analytics(all_rows: list[dict[str, Any]], selected_month:
         elapsed_days = days_in_month
 
     daily_avg = round(cur_cons / elapsed_days, 2)
-    hist_avg_daily = round(hist_avg_consumption / 30.0, 2)
+    hist_avg_daily = round(hist_avg_consumption / days_in_month, 2)
     net_savings = round(cur_inc - cur_cons, 2)
     savings_rate_pct = round((net_savings / cur_inc) * 100, 1) if cur_inc > 0 else 0.0
 
@@ -814,7 +822,10 @@ def _compute_dashboard_analytics(all_rows: list[dict[str, Any]], selected_month:
         macro_totals[_classify_macro_group(cat)] += val
 
     liquid_surplus = max(0.0, round(cur_inc - (cur_cons + cur_inv), 2))
-    sankey_nodes: list[dict[str, Any]] = [{"id": "Ingresos", "label": "Ingresos", "column": 0}]
+    # Sin ingresos registrados (p. ej. la nómina aún no ha llegado) el origen del flujo es el propio
+    # gasto: etiquetarlo "Ingresos (141 €)" contradecía el KPI de ingresos = 0 €.
+    source_label = "Ingresos" if cur_inc > 0 else "Gasto del mes"
+    sankey_nodes: list[dict[str, Any]] = [{"id": "Ingresos", "label": source_label, "column": 0}]
     sankey_links: list[dict[str, Any]] = []
 
     macro_order = ["Gastos Fijos", "Gastos Variables", "Inversión y Ahorro"]
@@ -952,6 +963,15 @@ def _compute_dashboard_analytics(all_rows: list[dict[str, Any]], selected_month:
             "hist_avg_income": hist_avg_income,
             "hist_avg_consumption": hist_avg_consumption,
             "hist_avg_daily": hist_avg_daily,
+            # Comparación justa en mes en curso: lo gastado hasta hoy frente a lo que solías llevar
+            # gastado a ese mismo día (no frente a un mes histórico completo).
+            "elapsed_days": elapsed_days,
+            "days_in_month": days_in_month,
+            "hist_consumption_to_date": (
+                daily_timeline[min(elapsed_days, len(daily_timeline)) - 1]["hist_avg_cumulative"]
+                if daily_timeline
+                else 0.0
+            ),
         },
         "sankey": {"nodes": sankey_nodes, "links": sankey_links},
         "daily_timeline": daily_timeline,

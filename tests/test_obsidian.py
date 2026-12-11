@@ -57,8 +57,8 @@ def test_pre_edit_git_backup_captures_manual_user_changes(tmp_path: Path) -> Non
     assert res["pre_edit_backup_commit"] is not None
 
     commits = _git_log_messages(vault)
-    assert any(msg.startswith("backup: pre-edit snapshot") for msg in commits)
-    assert any(msg.startswith("librarian: create 01_Proyectos/") for msg in commits)
+    assert any(msg.startswith("backup: cambios manuales") for msg in commits)
+    assert any(msg.startswith("ian: crear 01_Proyectos/") for msg in commits)
 
 
 def test_create_note_blocks_duplicate_in_projects_or_areas(tmp_path: Path) -> None:
@@ -146,10 +146,11 @@ def test_notes_graph_links_shared_tags_and_wikilinks(tmp_path: Path) -> None:
     assert wiki_pair in edge_kinds
     assert edge_kinds[wiki_pair]["kind"] == "wikilink"
 
-    # Shared tag 'roadmap' between Proyecto Atlas and Idea Presupuesto
+    # Sharing a tag no longer creates an edge (that produced an unreadable hairball);
+    # tags stay on the nodes for filtering and colouring.
     tag_pair = tuple(sorted([p1, p2]))
-    assert tag_pair in edge_kinds
-    assert "roadmap" in edge_kinds[tag_pair]["shared_tags"]
+    assert tag_pair not in edge_kinds
+    assert "roadmap" in next(n for n in graph["nodes"] if n["id"] == p2)["tags"]
 
 
 def test_dynamic_folders_tags_move_and_two_stage_semantic_linking(tmp_path: Path) -> None:
@@ -315,3 +316,18 @@ def test_upsert_note_creates_and_updates_atomically(tmp_path: Path) -> None:
     assert set(note["frontmatter"]["tags"]) == {"mcp", "arquitectura", "vinted"}
 
 
+
+
+def test_upsert_never_merges_into_note_from_another_folder(tmp_path: Path) -> None:
+    vault = tmp_path / "vault_demo"
+    svc = ObsidianVaultService(vault_path=vault)
+    svc.initialize_vault()
+    svc.create_note(folder="01_Proyectos", title="Rutina proyecto pierna fuerza",
+                    content="Plan del proyecto de rutina de pierna y fuerza.", force_new=True)
+
+    res = svc.upsert_note(folder="Gimnasio", title="Rutina pierna fuerza", content="Sentadilla 3x5")
+
+    assert res["status"] == "created"
+    assert str(res.get("path", "")).startswith("Gimnasio/")
+    project = svc.read_note("01_Proyectos/Rutina proyecto pierna fuerza.md")
+    assert "Sentadilla 3x5" not in project["content"]

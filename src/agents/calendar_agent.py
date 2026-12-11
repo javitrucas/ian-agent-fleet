@@ -40,6 +40,9 @@ def build_calendar_agent(
             "9. MAPAS Y RUTAS: si necesita saber dónde está un sitio, buscar locales cerca de un punto o calcular cuánto tarda "
             "en coche/a pie/en bici (`calculate_route`) para planificar la hora de salida antes de una cita, usa `geocode_place`, "
             "`search_places` y `calculate_route`.\n"
+            "- Para '¿dónde estoy?', 'cerca de mí' o rutas 'desde aquí' usa `get_user_current_location` (GPS del navegador "
+            "del usuario). Si devuelve `unavailable`, dilo con claridad y pide la ciudad o que comparta la ubicación; "
+            "NUNCA deduzcas dónde está por la zona horaria, el calendario ni datos antiguos.\n"
             if maps_service is not None
             else ""
         )

@@ -60,6 +60,9 @@ async def _run_services(settings: Settings) -> None:
                         text=msg_text,
                     )
 
+            if container.autonomy_engine is not None:
+                container.autonomy_engine.default_telegram_send_fn = _send_proactive_tg
+
             async def _on_monitor_tick() -> None:
                 if container.autonomy_engine is not None:
                     await container.autonomy_engine.run_tick(telegram_send_fn=_send_proactive_tg)

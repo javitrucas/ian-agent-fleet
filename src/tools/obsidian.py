@@ -16,6 +16,25 @@ import yaml
 from src.core.embeddings import cosine_similarity, local_semantic_vector
 from src.core.interfaces import ToolSpec
 from src.core.media_staging import MediaStagingService
+from src.core.vault_provenance import (
+    AGENT_ZONE,
+    ORIGIN_AGENT,
+    ORIGIN_PERSONAL,
+    ORIGIN_REQUESTED,
+    append_list_items,
+    append_to_managed_block,
+    extract_managed_blocks,
+    author_display,
+    current_author,
+    current_origin,
+    is_agent_zone,
+    note_origin,
+    read_managed_block,
+    stamp_edit,
+    stamp_new_note,
+    strip_managed_blocks,
+    write_managed_block,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +69,39 @@ summary: "{{summary}}"
 {{content}}
 """
 
+# Embedding signature: bump when the model/dimension/input recipe changes so cached
+# vectors are recomputed instead of being compared across incompatible spaces.
+EMBED_SIGNATURE = "gemini-embedding-001:768:v2"
+LOCAL_VECTOR_DIM = 96
+# Cosine thresholds per vector family. Measured on a real vault with gemini-embedding-001
+# (768-d, SEMANTIC_SIMILARITY): similarities are compressed — the median pair sits ~0.77 and
+# genuinely related notes ~0.83–0.89 — so 0.82 is the floor; the hashing fallback is sparser.
+AUTO_LINK_MIN_SIMILARITY = {"model": 0.82, "local": 0.6}
+# Near-empty notes (templates, stubs) all look alike to an embedding model: never auto-link them.
+AUTO_LINK_MIN_WORDS = 15
+AUTO_LINK_EXCLUDED_FOLDERS = ("Papelera", "Trash", "Archivo", "_templates", "_assets")
+# A candidate must also stand out from the note's typical similarity (mean + k·std), which
+# filters "everything looks a bit alike" vaults where a fixed threshold alone links hubs.
+AUTO_LINK_OUTLIER_K = 1.5
+AUTO_LINK_MAX_PER_NOTE = 4
+
+WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
+INLINE_TAG_RE = re.compile(r"(?:^|\s)#([A-Za-z_áéíóúñÁÉÍÓÚÑ][A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]*)")
+
 _STOPWORDS = {
     "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al",
     "en", "con", "por", "para", "sobre", "sobre", "nota", "notas", "proyecto",
     "area", "área", "crea", "crear", "nueva", "nuevo", "añade", "añadir", "que",
     "como", "mis", "mi", "tu", "sus", "sobre", "hoy", "the", "and", "for",
+}
+
+
+# Words that say nothing about *why* two notes are related.
+_EXPLAIN_STOPWORDS = {
+    "antes", "después", "despues", "nunca", "siempre", "mejor", "cada", "desde", "hasta", "entre", "porque",
+    "también", "tambien", "todos", "todas", "tiene", "tengo", "hacer", "puede", "primero", "semana", "semanas",
+    "mañana", "manana", "noche", "pendiente", "pendientes", "cosas", "parte", "veces", "mucho", "poco", "menos",
+    "ahora", "luego", "bien", "tres", "dos", "días", "dias", "minutos", "horas", "medio", "nota", "notas",
 }
 
 
@@ -83,8 +130,36 @@ def _parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
 
 
 def _render_markdown(meta: dict[str, Any], body: str) -> str:
+    if not meta:
+        # Notes the user wrote without frontmatter stay without frontmatter.
+        return f"{body.rstrip()}\n"
     dumped = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False).strip()
     return f"---\n{dumped}\n---\n\n{body.rstrip()}\n"
+
+
+def _title_key(text: str) -> str:
+    """Normalized title used for exact entity matching (case/accents/separators-insensitive)."""
+    import unicodedata
+
+    cleaned = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii")
+    cleaned = re.sub(r"[_\-.]+", " ", cleaned.lower())
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", "", cleaned)).strip()
+
+
+def _note_tags(meta: dict[str, Any], body: str) -> list[str]:
+    fm_tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
+    clean_body = re.sub(r"```.*?```", " ", strip_managed_blocks(body), flags=re.DOTALL)
+    body_tags = [m.group(1).strip().lower() for m in INLINE_TAG_RE.finditer(clean_body)]
+    return sorted(set(fm_tags) | set(body_tags))
+
+
+def _split_links(body: str) -> tuple[list[str], list[str]]:
+    """Return (human wikilinks, agent wikilinks) — agent links live in the `ian:enlaces` block."""
+    agent_lines = read_managed_block(body, "enlaces")
+    agent = [m.group(1).strip() for ln in agent_lines for m in WIKILINK_RE.finditer(ln)]
+    human_body = strip_managed_blocks(body)
+    human = [m.group(1).strip() for m in WIKILINK_RE.finditer(human_body)]
+    return human, agent
 
 
 def _tokenize(text: str) -> list[str]:
@@ -172,10 +247,16 @@ class ObsidianVaultService:
         db: Any | None = None,
         embed_fn: Callable[[str], list[float]] | None = None,
         media_staging: MediaStagingService | None = None,
+        agent_git_name: str = "Ian (agente)",
+        agent_git_email: str = "ian-agente@local",
+        auto_link_min_similarity: float | None = None,
     ) -> None:
         self.vault_path = Path(vault_path).resolve()
         self.git_user_name = git_user_name
         self.git_user_email = git_user_email
+        self.agent_git_name = agent_git_name
+        self.agent_git_email = agent_git_email
+        self.auto_link_min_similarity = auto_link_min_similarity
         self.db = db
         self.embed_fn = embed_fn
         self.media_staging = media_staging
@@ -245,20 +326,37 @@ class ObsidianVaultService:
 
         return {"vault_path": str(self.vault_path), "was_empty": was_empty, "git_initialized": git_initialized}
 
-    def _git_commit_if_dirty(self, message: str) -> str | None:
-        """Run `git add . && git commit` inside the vault whenever there are pending changes."""
+    def _git_commit_if_dirty(self, message: str, *, origin: str | None = None, author: str | None = None) -> str | None:
+        """Commit pending vault changes with provenance.
+
+        * ``agente``: authored by the bot identity (``Ian (agente)``) so `git log --author`
+          separates autonomous changes from the user's history.
+        * ``pedido``: committer identity, plus trailers naming the agent that wrote it.
+        * ``personal``: plain snapshot of the user's own manual edits.
+        Every commit carries an ``Origen:`` trailer (``git log --format=%(trailers)``).
+        """
         self._ensure_git_identity()
         self._run_git("add", ".", check=True)
         status = self._run_git("status", "--porcelain", check=True)
         if not status.stdout.strip():
             return None
-        self._run_git("commit", "-m", message, check=True)
+        origin = origin or current_origin()
+        author = author or current_author()
+        trailers = [f"Origen: {origin}"]
+        if origin != ORIGIN_PERSONAL:
+            trailers.append(f"Agente: {author_display(author)}")
+        args = ["commit", "-m", message, "-m", "\n".join(trailers)]
+        if origin == ORIGIN_AGENT:
+            args.extend(["--author", f"{self.agent_git_name} <{self.agent_git_email}>"])
+        self._run_git(*args, check=True)
         rev = self._run_git("rev-parse", "--short", "HEAD", check=False)
         return rev.stdout.strip() or "committed"
 
     def _git_backup_before_write(self, action_label: str) -> str | None:
-        """Mandatory pre-edit backup commit inside `/app/vault_demo`."""
-        return self._git_commit_if_dirty(f"backup: pre-edit snapshot ({action_label})")
+        """Snapshot any manual (user) edits before an agent writes, attributed to the user."""
+        return self._git_commit_if_dirty(
+            f"backup: cambios manuales antes de {action_label}", origin=ORIGIN_PERSONAL
+        )
 
     def _resolve_safe_path(self, relative_path: str) -> Path:
         clean_rel = relative_path.strip().lstrip("/\\")
@@ -312,9 +410,12 @@ class ObsidianVaultService:
             notes.append(
                 {
                     "path": rel,
+                    "title": str(meta.get("title") or path.stem.replace("_", " ")),
                     "tags": meta.get("tags", []),
                     "updated": str(meta.get("updated", "")),
                     "summary": str(meta.get("summary", "")),
+                    "origin": note_origin(meta, rel),
+                    "author": str(meta.get("autor") or ""),
                 }
             )
         return {
@@ -326,17 +427,13 @@ class ObsidianVaultService:
 
     def list_tags(self) -> dict[str, Any]:
         """Aggregate YAML and inline #tags across all notes in the vault."""
-        inline_tag_re = re.compile(r"(?:^|\s)#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)")
         tag_map: dict[str, list[str]] = {}
         for path in self._iter_markdown_files():
             rel = path.relative_to(self.vault_path).as_posix()
             if rel.startswith("_templates/"):
                 continue
-            raw_text = path.read_text(encoding="utf-8", errors="replace")
-            meta, body = _parse_frontmatter(raw_text)
-            fm_tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
-            body_tags = [m.group(1).strip().lower() for m in inline_tag_re.finditer(body)]
-            for tag in sorted(set(fm_tags) | set(body_tags)):
+            meta, body = _parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+            for tag in _note_tags(meta, body):
                 tag_map.setdefault(tag, []).append(rel)
 
         sorted_tags = [
@@ -345,94 +442,120 @@ class ObsidianVaultService:
         ]
         return {"total_tags": len(sorted_tags), "tags": sorted_tags}
 
-    def get_notes_graph(self, folder: str = "") -> dict[str, Any]:
-        """Build an Obsidian-style graph linking notes by shared tags and [[wikilinks]]."""
-        folders = [folder] if folder.strip() else None
-        wikilink_re = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
-        inline_tag_re = re.compile(r"(?:^|\s)#([A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]+)")
+    def _resolve_link_target(
+        self, key: str, source_rel: str, index: dict[str, list[str]]
+    ) -> str | None:
+        """Resolve a wikilink like Obsidian: exact path, else same-folder stem, else shortest path."""
+        k = key.strip().lower().removesuffix(".md")
+        candidates = index.get(k) or index.get(_title_key(k)) or []
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
+        src_folder = source_rel.rsplit("/", 1)[0] if "/" in source_rel else ""
+        same = [c for c in candidates if (c.rsplit("/", 1)[0] if "/" in c else "") == src_folder]
+        return (same or sorted(candidates, key=lambda c: (c.count("/"), c)))[0]
 
-        raw_nodes: list[dict[str, Any]] = []
-        stem_to_id: dict[str, str] = {}
-        links_by_note: dict[str, list[str]] = {}
-        tag_counts: dict[str, int] = {}
-
+    def _scan_vault(self, folders: list[str] | None = None) -> list[dict[str, Any]]:
+        notes: list[dict[str, Any]] = []
         for path in self._iter_markdown_files(folders):
             rel = path.relative_to(self.vault_path).as_posix()
             if rel.startswith("_templates/"):
                 continue
             raw_text = path.read_text(encoding="utf-8", errors="replace")
             meta, body = _parse_frontmatter(raw_text)
+            human, agent = _split_links(body)
+            notes.append({"path": path, "rel": rel, "meta": meta, "body": body, "human": human, "agent": agent})
+        return notes
 
-            fm_tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
-            body_tags = [m.group(1).strip().lower() for m in inline_tag_re.finditer(body)]
-            merged_tags = sorted(set(fm_tags) | set(body_tags))
-            for t in merged_tags:
+    @staticmethod
+    def _build_link_index(rels: list[str]) -> dict[str, list[str]]:
+        index: dict[str, list[str]] = {}
+        for rel in rels:
+            stem = Path(rel).stem
+            for key in {stem.strip().lower(), _title_key(stem), rel.lower().removesuffix(".md")}:
+                index.setdefault(key, [])
+                if rel not in index[key]:
+                    index[key].append(rel)
+        return index
+
+    def get_notes_graph(self, folder: str = "", include_agent_zone: bool = True) -> dict[str, Any]:
+        """Build the vault graph from explicit links only (no tag-pair hairball).
+
+        Edge kinds: ``wikilink`` (written by a person or on request, solid) and ``agente``
+        (auto-relations inside the managed `[!ian]` block, dashed and reviewable).
+        """
+        scanned = self._scan_vault([folder] if folder.strip() else None)
+        if not include_agent_zone:
+            scanned = [n for n in scanned if not is_agent_zone(n["rel"])]
+        # Resolve against the whole vault so links into other folders still count.
+        all_rels = [n["rel"] for n in scanned] if not folder.strip() else [
+            p.relative_to(self.vault_path).as_posix() for p in self._iter_markdown_files()
+        ]
+        index = self._build_link_index(all_rels)
+        present = {n["rel"] for n in scanned}
+
+        raw_nodes: list[dict[str, Any]] = []
+        tag_counts: dict[str, int] = {}
+        for n in scanned:
+            meta, rel = n["meta"], n["rel"]
+            tags = _note_tags(meta, n["body"])
+            for t in tags:
                 tag_counts[t] = tag_counts.get(t, 0) + 1
-
-            top_folder = rel.split("/")[0] if "/" in rel else "(raíz)"
-            title = path.stem.replace("_", " ")
+            parts = rel.split("/")
+            top_folder = parts[0] if len(parts) > 1 else "(raíz)"
+            if top_folder == AGENT_ZONE and len(parts) > 2:
+                top_folder = f"{AGENT_ZONE}/{parts[1]}"
             raw_nodes.append(
                 {
                     "id": rel,
-                    "title": title,
+                    "title": str(meta.get("title") or n["path"].stem.replace("_", " ")),
                     "folder": top_folder,
-                    "tags": merged_tags,
+                    "tags": tags,
                     "updated": str(meta.get("updated", "")),
                     "summary": str(meta.get("summary", "")),
+                    "origin": note_origin(meta, rel),
+                    "author": str(meta.get("autor") or ""),
                     "degree": 0,
                 }
             )
-            stem_to_id[path.stem.strip().lower()] = rel
-            stem_to_id[title.strip().lower()] = rel
-            stem_to_id[rel.lower()] = rel
-            links_by_note[rel] = [m.group(1).strip().lower() for m in wikilink_re.finditer(body)]
 
         edges: list[dict[str, Any]] = []
-        seen_pairs: set[tuple[str, str]] = set()
+        seen: dict[tuple[str, str], dict[str, Any]] = {}
         degree_map: dict[str, int] = {n["id"]: 0 for n in raw_nodes}
+        reasons: dict[tuple[str, str], dict[str, Any]] = {}
+        if self.db is not None and hasattr(self.db, "list_note_links"):
+            try:
+                for row in self.db.list_note_links(status="active"):
+                    reasons[(row["source"], row["target"])] = row
+            except Exception:
+                reasons = {}
 
-        # 1. Wikilink edges
-        for node in raw_nodes:
-            src = node["id"]
-            for target_key in links_by_note.get(src, []):
-                dst = stem_to_id.get(target_key) or stem_to_id.get(f"{target_key}.md")
-                if not dst or dst == src:
-                    continue
-                pair = (min(src, dst), max(src, dst))
-                if pair in seen_pairs:
-                    continue
-                seen_pairs.add(pair)
-                shared = sorted(set(node["tags"]) & set(next(n["tags"] for n in raw_nodes if n["id"] == dst)))
-                edges.append({"source": pair[0], "target": pair[1], "kind": "wikilink", "shared_tags": shared, "weight": 2})
-                degree_map[pair[0]] += 1
-                degree_map[pair[1]] += 1
-
-        # 2. Shared-tag edges
-        for i in range(len(raw_nodes)):
-            a = raw_nodes[i]
-            tags_a = set(a["tags"])
-            if not tags_a:
-                continue
-            for j in range(i + 1, len(raw_nodes)):
-                b = raw_nodes[j]
-                shared = sorted(tags_a & set(b["tags"]))
-                if not shared:
-                    continue
-                pair = (min(a["id"], b["id"]), max(a["id"], b["id"]))
-                if pair in seen_pairs:
-                    continue
-                seen_pairs.add(pair)
-                edges.append(
-                    {
-                        "source": pair[0],
-                        "target": pair[1],
-                        "kind": "tag",
-                        "shared_tags": shared,
-                        "weight": len(shared),
-                    }
-                )
-                degree_map[pair[0]] += 1
-                degree_map[pair[1]] += 1
+        for n in scanned:
+            src = n["rel"]
+            # Links written inside an autonomous note (MOCs, nightly summaries) are agent edges too.
+            body_kind = "agente" if note_origin(n["meta"], src) == ORIGIN_AGENT else "wikilink"
+            for kind, keys in ((body_kind, n["human"]), ("agente", n["agent"])):
+                for key in keys:
+                    dst = self._resolve_link_target(key, src, index)
+                    if not dst or dst == src or dst not in present:
+                        continue
+                    pair = (min(src, dst), max(src, dst))
+                    existing = seen.get(pair)
+                    if existing is not None:
+                        # A human link always wins over an agent suggestion for the same pair.
+                        if kind == "wikilink" and existing["kind"] == "agente":
+                            existing["kind"] = "wikilink"
+                            existing["weight"] = 2
+                        continue
+                    edge = {"source": pair[0], "target": pair[1], "kind": kind, "weight": 2 if kind == "wikilink" else 1}
+                    if kind == "agente" and pair in reasons:
+                        edge["reason"] = reasons[pair].get("reason", "")
+                        edge["score"] = round(float(reasons[pair].get("score") or 0), 3)
+                    seen[pair] = edge
+                    edges.append(edge)
+                    degree_map[pair[0]] += 1
+                    degree_map[pair[1]] += 1
 
         for node in raw_nodes:
             node["degree"] = degree_map.get(node["id"], 0)
@@ -484,6 +607,7 @@ class ObsidianVaultService:
                     {
                         "path": rel,
                         "title": path.stem,
+                        "origin": note_origin(meta, rel),
                         "tags": meta.get("tags", []),
                         "updated": str(meta.get("updated", "")),
                         "summary": str(meta.get("summary", "")),
@@ -502,12 +626,42 @@ class ObsidianVaultService:
             return {"status": "not_found", "path": relative_path}
         raw = path.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(raw)
+        rel = path.relative_to(self.vault_path).as_posix()
         return {
             "status": "ok",
-            "path": path.relative_to(self.vault_path).as_posix(),
+            "path": rel,
+            "origin": note_origin(meta, rel),
+            "author": str(meta.get("autor") or ""),
             "frontmatter": meta,
             "content": body,
         }
+
+    def _find_entity(self, title: str, folder: str = "", *, include_agent_zone: bool = False) -> list[str]:
+        """Exact entity match: same normalized title or alias anywhere in the vault.
+
+        Same-folder hits come first. This is the deterministic half of the
+        ADD/UPDATE/NOOP decision; fuzzy/semantic hits are only *suggested* to the LLM.
+        """
+        key = _title_key(title)
+        if not key:
+            return []
+        hits: list[str] = []
+        for path in self._iter_markdown_files():
+            rel = path.relative_to(self.vault_path).as_posix()
+            if rel.startswith("_templates/") or (is_agent_zone(rel) and not include_agent_zone):
+                continue
+            if _title_key(path.stem) == key:
+                hits.append(rel)
+                continue
+            head = path.read_text(encoding="utf-8", errors="replace")[:1500]
+            if "aliases" not in head and "title" not in head:
+                continue
+            meta, _ = _parse_frontmatter(head if head.count("---") >= 2 else "")
+            names = [meta.get("title") or ""] + list(meta.get("aliases") or [])
+            if any(_title_key(str(n)) == key for n in names if n):
+                hits.append(rel)
+        hits.sort(key=lambda r: (0 if r.rsplit("/", 1)[0] == folder else 1, r))
+        return hits
 
     def create_note(
         self,
@@ -517,8 +671,14 @@ class ObsidianVaultService:
         tags: list[str] | None = None,
         summary: str = "",
         force_new: bool = False,
+        confidence: float | None = None,
+        sources: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Create a new note from `_templates/nota_base.md` in any valid folder after checking duplicates."""
+        """Create a new note from `_templates/nota_base.md` after an entity/duplicate check.
+
+        Provenance comes from the writing context: chat tool calls are ``pedido`` (user's
+        folders); background jobs are ``agente`` and are always redirected into `_ian/`.
+        """
         try:
             folder_clean = _sanitize_folder_path(folder)
         except ValueError as exc:
@@ -530,25 +690,53 @@ class ObsidianVaultService:
                 "message": "Debes indicar una carpeta destino (ej: '00_Inbox', 'Recetas', 'Gimnasio', 'Ideas', '01_Proyectos', '02_Areas', '03_Diario').",
             }
 
-        # Mandatory rule: search 01_Proyectos, 02_Areas, and target folder before creating
+        origin = current_origin()
+        author = current_author()
+        if origin == ORIGIN_AGENT and not is_agent_zone(folder_clean):
+            folder_clean = f"{AGENT_ZONE}/{folder_clean}"
+        elif origin != ORIGIN_AGENT and is_agent_zone(folder_clean):
+            return {
+                "status": "error",
+                "message": f"La carpeta {AGENT_ZONE}/ es la zona automática de Ian; guarda lo que pide el usuario en sus carpetas.",
+            }
+
         if not force_new:
+            exact = self._find_entity(title, folder_clean, include_agent_zone=origin == ORIGIN_AGENT)
+            if exact:
+                return {
+                    "status": "existing_note_found",
+                    "decision_hint": "UPDATE",
+                    "match_type": "titulo_exacto",
+                    "matches": [{"path": r, "title": Path(r).stem} for r in exact[:5]],
+                    "message": (
+                        "Ya existe una nota con ese título. Actualízala con `append_or_edit_note` "
+                        "(o `upsert_note`), usando mode='append_to_list' si es una lista."
+                    ),
+                }
             topic_query = " ".join([title, *(tags or [])]).strip()
             search_folders = list(dict.fromkeys(["01_Proyectos", "02_Areas", folder_clean]))
             existing = self.search_notes(topic_query, folders=search_folders)
-            strong_matches = [m for m in existing["matches"] if m["score"] >= 4]
+            title_tokens = set(_tokenize(title))
+            strong_matches = []
+            for m in existing["matches"]:
+                overlap = len(title_tokens & set(_tokenize(Path(m["path"]).stem))) / max(1, len(title_tokens))
+                if m["score"] >= 8 and overlap >= 0.6:
+                    strong_matches.append({**m, "title_overlap": round(overlap, 2)})
             if strong_matches:
                 return {
                     "status": "existing_note_found",
+                    "decision_hint": "UPDATE_OR_ADD",
+                    "match_type": "tema_parecido",
                     "matches": strong_matches[:5],
                     "message": (
-                        "Ya existe una nota relacionada en el vault. "
-                        "Usa `append_or_edit_note` para actualizarla añadiendo una sección con fecha "
-                        "en lugar de duplicarla (o indica force_new=true solo si es un tema distinto)."
+                        "Hay notas con un título muy parecido. Si es el mismo tema, actualiza esa nota "
+                        "(append_or_edit_note); si es un tema distinto, repite con force_new=true."
                     ),
                 }
 
         today = date.today().isoformat()
-        filename = f"{today}.md" if folder_clean == "03_Diario" and not re.match(r"^\d{4}-\d{2}-\d{2}$", title.strip()) else f"{_slugify(title)}.md"
+        is_daily = folder_clean.split("/")[-1] == "03_Diario"
+        filename = f"{today}.md" if is_daily and not re.match(r"^\d{4}-\d{2}-\d{2}$", title.strip()) else f"{_slugify(title)}.md"
         target = self._resolve_safe_path(f"{folder_clean}/{filename}")
         if target.exists():
             return {
@@ -557,20 +745,23 @@ class ObsidianVaultService:
                 "message": "El archivo ya existe; usa `append_or_edit_note` para añadir una sección con fecha.",
             }
 
-        pre_commit = self._git_backup_before_write(f"create {folder_clean}/{filename}")
+        pre_commit = self._git_backup_before_write(f"crear {folder_clean}/{filename}")
 
         template_path = self.vault_path / BASE_TEMPLATE_REL
         template_raw = template_path.read_text(encoding="utf-8") if template_path.exists() else BASE_TEMPLATE_CONTENT
         meta, body_tpl = _parse_frontmatter(template_raw)
-        clean_tags = [str(t).strip().lower() for t in (tags or []) if str(t).strip()]
+        # Template placeholders must never leak into frontmatter values (`created: '{{date}}'`).
+        meta = {k: v for k, v in meta.items() if not (isinstance(v, str) and "{{" in v)}
+        clean_tags = _normalize_tags(tags)
         clean_title_str = title.strip()
         meta["title"] = clean_title_str
-        meta.setdefault("created", today)
-        meta["tags"] = list(dict.fromkeys(clean_tags))
+        meta["created"] = today
         meta["updated"] = today
-        meta["area"] = folder_clean.split("/", 1)[0]
+        meta["tags"] = clean_tags
+        meta["area"] = folder_clean.split("/", 1)[0] if not is_agent_zone(folder_clean) else folder_clean.split("/")[1]
         meta.setdefault("status", "activo")
         meta["summary"] = summary or f"Nota sobre {clean_title_str}"
+        stamp_new_note(meta, origin=origin, author=author, confidence=confidence, sources=sources)
 
         cleaned_content = content.strip()
         heading_line = f"# {title.strip()}"
@@ -587,13 +778,14 @@ class ObsidianVaultService:
         target.write_text(_render_markdown(meta, rendered_body), encoding="utf-8")
 
         rel = target.relative_to(self.vault_path).as_posix()
-        post_commit = self._git_commit_if_dirty(f"librarian: create {rel}")
+        post_commit = self._git_commit_if_dirty(f"{author}: crear {rel}")
         self._refresh_note_embedding(rel)
 
         return {
             "status": "created",
             "path": rel,
             "folder": folder_clean,
+            "origin": origin,
             "pre_edit_backup_commit": pre_commit,
             "commit": post_commit,
         }
@@ -607,47 +799,92 @@ class ObsidianVaultService:
         tags: list[str] | None = None,
         summary: str | None = None,
     ) -> dict[str, Any]:
-        """Update an existing note (default: append a dated section `## YYYY-MM-DD`) after Git backup."""
+        """Update an existing note after a Git backup.
+
+        Modes: ``append_dated_section`` (``## AAAA-MM-DD — título``), ``append_to_list``
+        (insert items into the list under ``## section_title`` without duplicates) and
+        ``replace_body``. Autonomous writers never touch the user's text: in personal or
+        requested notes they only append inside the managed ``[!ian]`` block.
+        """
         target = self._resolve_safe_path(relative_path)
         if not target.exists() or not target.is_file():
             return {"status": "not_found", "path": relative_path}
 
-        pre_commit = self._git_backup_before_write(f"edit {relative_path}")
-
+        rel = target.relative_to(self.vault_path).as_posix()
         raw = target.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(raw)
         today = date.today().isoformat()
+        origin = current_origin()
+        author = current_author()
+        owner = note_origin(meta, rel)
+        content = section_content.strip()
+
+        if content and content in body and mode != "replace_body":
+            return {"status": "noop", "path": rel, "message": "Ese contenido ya estaba en la nota; no se ha duplicado."}
+
+        if origin == ORIGIN_AGENT and owner != ORIGIN_AGENT:
+            heading = f"**{today}" + (f" — {section_title.strip()}" if section_title.strip() else "") + "**"
+            new_body = append_to_managed_block(body, "registro", [heading, *content.splitlines()])
+            pre_commit = self._git_backup_before_write(f"anotar en {rel}")
+            target.write_text(_render_markdown(meta, new_body), encoding="utf-8")
+            post_commit = self._git_commit_if_dirty(f"{author}: anotación automática en {rel}")
+            return {
+                "status": "updated",
+                "path": rel,
+                "mode": "managed_block",
+                "message": "Nota personal: Ian solo ha escrito dentro de su bloque [!ian].",
+                "pre_edit_backup_commit": pre_commit,
+                "commit": post_commit,
+            }
+
+        added_items: list[str] | None = None
+        if mode == "replace_body":
+            # Keep agent-managed blocks (relations/log) when the body is rewritten.
+            blocks = extract_managed_blocks(body)
+            new_body = strip_managed_blocks(content).rstrip()
+            if blocks:
+                new_body = f"{new_body}\n\n" + "\n\n".join(blocks) + "\n"
+        elif mode == "append_to_list":
+            items = [ln for ln in content.splitlines() if ln.strip()]
+            new_body, added_items = append_list_items(body, section_title, items)
+            if not added_items:
+                return {"status": "noop", "path": rel, "message": "Todos esos elementos ya estaban en la lista."}
+        else:
+            heading = f"## {today}" + (f" — {section_title.strip()}" if section_title.strip() else "")
+            human = strip_managed_blocks(body).rstrip()
+            blocks = extract_managed_blocks(body)
+            new_body = f"{human}\n\n{heading}\n\n{content}"
+            if blocks:
+                new_body = f"{new_body}\n\n" + "\n\n".join(blocks) + "\n"
 
         existing_tags = _normalize_tags(meta.get("tags") or [])
-        if tags:
-            for cleaned_tag in _normalize_tags(tags):
-                if cleaned_tag not in existing_tags:
-                    existing_tags.append(cleaned_tag)
-        meta["tags"] = existing_tags
+        for cleaned_tag in _normalize_tags(tags):
+            if cleaned_tag not in existing_tags:
+                existing_tags.append(cleaned_tag)
+        if existing_tags or "tags" in meta:
+            meta["tags"] = existing_tags
         meta["updated"] = today
         if summary:
             meta["summary"] = summary
-        elif "summary" not in meta:
-            meta["summary"] = ""
+        if owner != ORIGIN_AGENT or origin != ORIGIN_AGENT:
+            stamp_edit(meta, rel_path=rel, author=author)
 
-        if mode == "replace_body":
-            new_body = section_content.strip()
-        else:
-            heading = f"## {today}" + (f" — {section_title.strip()}" if section_title.strip() else "")
-            new_body = f"{body.rstrip()}\n\n{heading}\n\n{section_content.strip()}"
-
+        pre_commit = self._git_backup_before_write(f"editar {rel}")
         target.write_text(_render_markdown(meta, new_body), encoding="utf-8")
-        rel = target.relative_to(self.vault_path).as_posix()
-        post_commit = self._git_commit_if_dirty(f"librarian: update {rel}")
+        post_commit = self._git_commit_if_dirty(f"{author}: actualizar {rel}")
         self._refresh_note_embedding(rel)
 
-        return {
+        result: dict[str, Any] = {
             "status": "updated",
             "path": rel,
+            "mode": mode,
             "updated": today,
             "pre_edit_backup_commit": pre_commit,
             "commit": post_commit,
         }
+        if added_items is not None:
+            result["items_added"] = added_items
+        return result
 
     def organize_or_move_note(
         self,
@@ -677,11 +914,21 @@ class ObsidianVaultService:
             }
 
         old_rel = src.relative_to(self.vault_path).as_posix()
-        pre_commit = self._git_backup_before_write(f"move {old_rel} -> {folder_clean}")
+        if is_agent_zone(folder_clean) != is_agent_zone(old_rel) and current_origin() != ORIGIN_AGENT:
+            return {
+                "status": "error",
+                "message": f"No se mueven notas entre tu zona y la zona automática {AGENT_ZONE}/ desde el chat.",
+            }
+        pre_commit = self._git_backup_before_write(f"mover {old_rel}")
         dst.parent.mkdir(parents=True, exist_ok=True)
         src.rename(dst)
         new_rel = dst.relative_to(self.vault_path).as_posix()
-        post_commit = self._git_commit_if_dirty(f"librarian: move {old_rel} -> {new_rel}")
+        post_commit = self._git_commit_if_dirty(f"{current_author()}: mover {old_rel} -> {new_rel}")
+        if self.db is not None and hasattr(self.db, "rename_note_links"):
+            try:
+                self.db.rename_note_links(old_rel, new_rel)
+            except Exception as exc:
+                logger.debug("Could not rename note links for %s: %s", old_rel, exc)
         self._refresh_note_embedding(new_rel)
 
         return {
@@ -703,28 +950,40 @@ class ObsidianVaultService:
                 logger.warning("embed_fn failed; falling back to local semantic vector: %s", exc)
         return local_semantic_vector(text)
 
+    @staticmethod
+    def _embedding_hash(raw_text: str) -> str:
+        return hashlib.sha256(f"{EMBED_SIGNATURE}\n{raw_text}".encode("utf-8", errors="replace")).hexdigest()
+
     def _get_note_embedding(
         self,
         rel_path: str,
         raw_text: str,
         cached_map: dict[str, tuple[str, list[float]]] | None = None,
+        *,
+        allow_compute: bool = True,
     ) -> list[float]:
-        content_hash = hashlib.sha256(raw_text.encode("utf-8", errors="replace")).hexdigest()
+        content_hash = self._embedding_hash(raw_text)
         if cached_map and rel_path in cached_map:
             old_hash, old_vec = cached_map[rel_path]
             if old_hash == content_hash and old_vec:
                 return old_vec
+        if not allow_compute:
+            return []
         meta, body = _parse_frontmatter(raw_text)
         tags_text = " ".join(str(t) for t in (meta.get("tags") or []))
         summary_text = str(meta.get("summary") or "")
-        stem = Path(rel_path).stem
-        embed_input = f"Titulo: {stem}\nTags: {tags_text}\nResumen: {summary_text}\n\n{body[:3000]}"
-        vec = self._compute_embedding(embed_input)
+        title = str(meta.get("title") or Path(rel_path).stem.replace("_", " "))
+        # Agent-managed blocks (relations, logs) must not pull similar notes together.
+        human_body = strip_managed_blocks(body)
+        embed_input = f"Titulo: {title}\nTags: {tags_text}\nResumen: {summary_text}\n\n{human_body[:3000]}"
+        vec = [round(x, 5) for x in self._compute_embedding(embed_input)]
         if self.db is not None and hasattr(self.db, "upsert_note_embedding"):
             try:
                 self.db.upsert_note_embedding(rel_path, content_hash, vec)
             except Exception as exc:
                 logger.debug("Could not cache note embedding for %s: %s", rel_path, exc)
+        if cached_map is not None:
+            cached_map[rel_path] = (content_hash, vec)
         return vec
 
     def _refresh_note_embedding(self, rel_path: str) -> None:
@@ -738,26 +997,36 @@ class ObsidianVaultService:
         except Exception:
             pass
 
+    def _load_embedding_cache(self) -> dict[str, tuple[str, list[float]]]:
+        if self.db is not None and hasattr(self.db, "get_note_embeddings_map"):
+            try:
+                return self.db.get_note_embeddings_map()
+            except Exception as exc:
+                logger.debug("Failed loading cached embeddings: %s", exc)
+        return {}
+
+    def _min_similarity(self, vec: list[float]) -> float:
+        if self.auto_link_min_similarity is not None:
+            return float(self.auto_link_min_similarity)
+        family = "local" if len(vec) == LOCAL_VECTOR_DIM else "model"
+        return AUTO_LINK_MIN_SIMILARITY[family]
+
     def find_semantic_candidates(
         self,
         note_path: str = "",
         query: str = "",
         top_k: int = 5,
+        *,
+        allow_compute: bool = True,
+        include_agent_zone: bool = False,
     ) -> dict[str, Any]:
         """Stage 1 of Semantic Linking: rank candidate notes by embedding cosine similarity."""
         if not note_path.strip() and not query.strip():
             return {"status": "error", "message": "Indica `note_path` o `query` para buscar candidatas semánticas."}
 
-        cached_map: dict[str, tuple[str, list[float]]] = {}
-        if self.db is not None and hasattr(self.db, "get_note_embeddings_map"):
-            try:
-                cached_map = self.db.get_note_embeddings_map()
-            except Exception as exc:
-                logger.debug("Failed loading cached embeddings: %s", exc)
-
+        cached_map = self._load_embedding_cache()
         source_rel = ""
         source_links: set[str] = set()
-        wikilink_re = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
 
         if note_path.strip():
             src_path = self._resolve_safe_path(note_path)
@@ -766,48 +1035,92 @@ class ObsidianVaultService:
             source_rel = src_path.relative_to(self.vault_path).as_posix()
             src_raw = src_path.read_text(encoding="utf-8", errors="replace")
             _, src_body = _parse_frontmatter(src_raw)
-            source_links = {m.group(1).strip().lower() for m in wikilink_re.finditer(src_body)}
-            query_vec = self._get_note_embedding(source_rel, src_raw, cached_map)
+            human, agent = _split_links(src_body)
+            source_links = {k.lower() for k in [*human, *agent]}
+            query_vec = self._get_note_embedding(source_rel, src_raw, cached_map, allow_compute=allow_compute)
         else:
             query_vec = self._compute_embedding(query.strip())
+        if not query_vec:
+            return {"status": "ok", "source_note": source_rel or None, "candidates": [], "threshold": None}
 
         candidates: list[dict[str, Any]] = []
+        live_paths: set[str] = set()
         for path in self._iter_markdown_files():
             rel = path.relative_to(self.vault_path).as_posix()
+            live_paths.add(rel)
             if rel.startswith("_templates/") or rel == source_rel:
                 continue
+            if is_agent_zone(rel) and not include_agent_zone:
+                continue
             raw_text = path.read_text(encoding="utf-8", errors="replace")
+            vec = self._get_note_embedding(rel, raw_text, cached_map, allow_compute=allow_compute)
+            if not vec or len(vec) != len(query_vec):
+                continue
             meta, body = _parse_frontmatter(raw_text)
-            vec = self._get_note_embedding(rel, raw_text, cached_map)
             sim = cosine_similarity(query_vec, vec)
             stem_lower = path.stem.strip().lower()
-            already_linked = stem_lower in source_links or rel.lower() in source_links
+            # Linked in either direction counts (A→B is already a connection for B).
+            if source_rel:
+                back_links = {k.lower() for k in [*_split_links(body)[0], *_split_links(body)[1]]}
+                src_stem = Path(source_rel).stem.lower()
+                if src_stem in back_links or source_rel.lower().removesuffix(".md") in back_links:
+                    source_links.add(stem_lower)
             candidates.append(
                 {
                     "path": rel,
-                    "title": path.stem.replace("_", " "),
+                    "title": str(meta.get("title") or path.stem.replace("_", " ")),
                     "folder": rel.split("/")[0] if "/" in rel else "(raíz)",
-                    "tags": meta.get("tags", []),
+                    "origin": note_origin(meta, rel),
+                    "tags": _normalize_tags(meta.get("tags") or []),
                     "summary": str(meta.get("summary", "")),
                     "similarity": round(sim, 4),
-                    "already_linked": already_linked,
-                    "excerpt": body.strip()[:260],
+                    "already_linked": stem_lower in source_links or rel.lower().removesuffix(".md") in source_links,
+                    "excerpt": strip_managed_blocks(body).strip()[:260],
                 }
             )
 
+        if allow_compute and self.db is not None and hasattr(self.db, "prune_note_embeddings"):
+            try:
+                self.db.prune_note_embeddings(live_paths)
+            except Exception:
+                pass
+
         candidates.sort(key=lambda item: item["similarity"], reverse=True)
         limited = candidates[: max(1, min(int(top_k or 5), 15))]
+        sims = [c["similarity"] for c in candidates]
+        mean = sum(sims) / len(sims) if sims else 0.0
+        std = (sum((x - mean) ** 2 for x in sims) / len(sims)) ** 0.5 if sims else 0.0
         return {
             "status": "ok",
             "source_note": source_rel or None,
             "query": query or None,
+            "threshold": round(self._min_similarity(query_vec), 3),
+            "baseline": round(mean, 4),
+            "outlier_cut": round(mean + AUTO_LINK_OUTLIER_K * std, 4) if len(sims) >= 4 else None,
             "candidates": limited,
             "instruction": (
                 "ETAPA 2 OBLIGATORIA: Antes de crear cualquier enlace, llama a `read_note` sobre "
                 "la nota origen y sobre las candidatas prometedoras, evalúa si existe relación conceptual "
-                "real y solo entonces llama a `link_notes`."
+                "real y solo entonces llama a `link_notes`. Ignora candidatas por debajo de `threshold`."
             ),
         }
+
+    @staticmethod
+    def _add_related_link(body: str, link_stem: str, reason: str) -> tuple[str, bool]:
+        """Add `- [[stem]] — reason` under `## Notas relacionadas` (human-visible section)."""
+        human = strip_managed_blocks(body)
+        if f"[[{link_stem}]]".lower() in human.lower():
+            return body, False
+        bullet = f"- [[{link_stem}]]" + (f" — {reason.strip()}" if reason.strip() else "")
+        heading = re.search(r"^## Notas relacionadas[ \t]*$", body, flags=re.MULTILINE | re.IGNORECASE)
+        if heading:
+            insert_at = heading.end()
+            return body[:insert_at] + "\n" + bullet + body[insert_at:], True
+        blocks = extract_managed_blocks(body)
+        new_body = f"{human.rstrip()}\n\n## Notas relacionadas\n\n{bullet}\n"
+        if blocks:
+            new_body += "\n" + "\n\n".join(blocks) + "\n"
+        return new_body, True
 
     def link_notes(
         self,
@@ -816,8 +1129,14 @@ class ObsidianVaultService:
         reason: str = "",
         shared_tags: list[str] | None = None,
         bidirectional: bool = True,
+        score: float = 0.0,
     ) -> dict[str, Any]:
-        """Stage 2 of Semantic Linking: persist verified [[wikilinks]] and shared tags between two notes."""
+        """Stage 2 of Semantic Linking.
+
+        On request (chat) it writes a normal `[[wikilink]]` under `## Notas relacionadas`.
+        Autonomous callers get a reviewable agent relation instead (managed `[!ian]` block +
+        `note_links` row); relations the user rejected are never re-created.
+        """
         src = self._resolve_safe_path(source_path)
         dst = self._resolve_safe_path(target_path)
         if not src.exists() or not src.is_file():
@@ -829,46 +1148,50 @@ class ObsidianVaultService:
 
         src_rel = src.relative_to(self.vault_path).as_posix()
         dst_rel = dst.relative_to(self.vault_path).as_posix()
-        pre_commit = self._git_backup_before_write(f"link {src_rel} <-> {dst_rel}")
+        if current_origin() == ORIGIN_AGENT:
+            return self.add_agent_link(src_rel, dst_rel, reason=reason, score=score)
+
+        pre_commit = self._git_backup_before_write(f"enlazar {src_rel} <-> {dst_rel}")
         today = date.today().isoformat()
         clean_shared = _normalize_tags(shared_tags)
 
         def _inject_link(note_file: Path, link_stem: str) -> bool:
             raw = note_file.read_text(encoding="utf-8", errors="replace")
             meta, body = _parse_frontmatter(raw)
-            changed = False
-
             existing_tags = _normalize_tags(meta.get("tags") or [])
+            tags_changed = False
             for tag in clean_shared:
                 if tag not in existing_tags:
                     existing_tags.append(tag)
-                    changed = True
+                    tags_changed = True
+            body, link_changed = self._add_related_link(body, link_stem, reason)
+            if not (tags_changed or link_changed):
+                return False
             meta["tags"] = existing_tags
             meta["updated"] = today
-
-            link_token = f"[[{link_stem}]]"
-            if link_token.lower() not in body.lower():
-                bullet = f"- {link_token}" + (f" — {reason.strip()}" if reason.strip() else "")
-                if "## Notas relacionadas" in body:
-                    pattern = re.compile(r"(## Notas relacionadas\s*\n)", re.IGNORECASE)
-                    body = pattern.sub(rf"\1{bullet}\n", body, count=1)
-                else:
-                    body = f"{body.rstrip()}\n\n## Notas relacionadas\n\n{bullet}\n"
-                changed = True
-
-            if changed:
-                note_file.write_text(_render_markdown(meta, body), encoding="utf-8")
-            return changed
+            note_file.write_text(_render_markdown(meta, body), encoding="utf-8")
+            return True
 
         src_updated = _inject_link(src, dst.stem)
         dst_updated = _inject_link(dst, src.stem) if bidirectional else False
-        post_commit = self._git_commit_if_dirty(f"librarian: link {src_rel} <-> {dst_rel}")
+        post_commit = self._git_commit_if_dirty(f"{current_author()}: enlazar {src_rel} <-> {dst_rel}")
+        if self.db is not None and hasattr(self.db, "get_note_link"):
+            # A link the user asked for supersedes any pending agent suggestion for the pair.
+            try:
+                if self.db.get_note_link(src_rel, dst_rel):
+                    self.db.upsert_note_link(src_rel, dst_rel, status="accepted", kind="pedido")
+                    for rel_path in (src_rel, dst_rel):
+                        self._render_agent_links(rel_path)
+                    self._git_commit_if_dirty(f"{current_author()}: limpiar sugerencia ya enlazada")
+            except Exception as exc:
+                logger.debug("Could not reconcile agent link: %s", exc)
         self._refresh_note_embedding(src_rel)
         if bidirectional:
             self._refresh_note_embedding(dst_rel)
 
         return {
             "status": "linked",
+            "kind": "wikilink",
             "source_path": src_rel,
             "target_path": dst_rel,
             "bidirectional": bidirectional,
@@ -879,6 +1202,272 @@ class ObsidianVaultService:
             "commit": post_commit,
         }
 
+    # ------------------------------------------------------------------
+    # Agent relations: automatic, explained, capped and reviewable
+    # ------------------------------------------------------------------
+
+    def _render_agent_links(self, rel_path: str) -> bool:
+        """Re-render the `ian:enlaces` block of a note from the active `note_links` rows."""
+        target = self._resolve_safe_path(rel_path)
+        if not target.exists() or self.db is None:
+            return False
+        raw = target.read_text(encoding="utf-8", errors="replace")
+        meta, body = _parse_frontmatter(raw)
+        human_links = {k.lower() for k in _split_links(body)[0]}
+        lines: list[str] = []
+        for row in self.db.list_note_links(rel_path, status="active"):
+            other = row["target"] if row["source"] == rel_path else row["source"]
+            other_stem = Path(other).stem
+            if other_stem.lower() in human_links or not (self.vault_path / other).exists():
+                continue
+            pct = f"{round(float(row.get('score') or 0) * 100)}%"
+            reason = str(row.get("reason") or "relación temática").strip()
+            lines.append(f"- [[{other_stem}]] — {reason} · {pct}")
+        new_body = write_managed_block(body, "enlaces", lines)
+        if new_body.strip() == body.strip():
+            return False
+        target.write_text(_render_markdown(meta, new_body), encoding="utf-8")
+        return True
+
+    def _linkable(self, rel_path: str) -> bool:
+        if is_agent_zone(rel_path) or rel_path.split("/", 1)[0] in AUTO_LINK_EXCLUDED_FOLDERS:
+            return False
+        try:
+            _, body = _parse_frontmatter((self.vault_path / rel_path).read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            return False
+        return len(re.findall(r"\w+", strip_managed_blocks(body))) >= AUTO_LINK_MIN_WORDS
+
+    def _explain_relation(self, a_rel: str, b_rel: str) -> str:
+        """Human reason for an automatic relation, from the strongest evidence available:
+        a note both already link to, shared tags, shared title words, then shared key terms."""
+        texts, tags, titles, links = [], [], [], []
+        for rel in (a_rel, b_rel):
+            meta, body = _parse_frontmatter((self.vault_path / rel).read_text(encoding="utf-8", errors="replace"))
+            human = strip_managed_blocks(body)
+            tags.append(set(_normalize_tags(meta.get("tags") or [])))
+            titles.append(set(_tokenize(str(meta.get("title") or Path(rel).stem))))
+            links.append({k.strip().lower() for k in _split_links(body)[0]})
+            texts.append(f"{meta.get('title') or Path(rel).stem} {meta.get('summary') or ''} {human[:1500]}")
+        common_links = sorted(links[0] & links[1])
+        if common_links:
+            return f"Las dos enlazan a [[{common_links[0]}]]" if len(common_links) == 1 else (
+                "Las dos enlazan a " + ", ".join(f"[[{c}]]" for c in common_links[:2])
+            )
+        shared_tags = sorted((tags[0] & tags[1]) - {"diario", "nota", "moc", "indice", "memoria", "area"})
+        if shared_tags:
+            return "Comparten " + ", ".join(f"#{t}" for t in shared_tags[:3])
+        toks = [_tokenize(t) for t in texts]
+        title_hits = sorted(
+            t for t in ((titles[0] | titles[1]) & set(toks[0]) & set(toks[1])) - _EXPLAIN_STOPWORDS if not t.isdigit()
+        )
+        counts_a: dict[str, int] = {}
+        for tok in toks[0]:
+            if len(tok) >= 5 and not tok.isdigit() and tok not in _EXPLAIN_STOPWORDS:
+                counts_a[tok] = counts_a.get(tok, 0) + 1
+        common = title_hits + sorted((t for t in counts_a if t in set(toks[1]) and t not in title_hits), key=lambda t: -counts_a[t])
+        if common:
+            return "Hablan de " + ", ".join(common[:3])
+        return "Contenido muy parecido"
+
+    def add_agent_link(self, a_rel: str, b_rel: str, *, reason: str = "", score: float = 0.0) -> dict[str, Any]:
+        if self.db is None or not hasattr(self.db, "upsert_note_link"):
+            return {"status": "error", "message": "Sin base de datos para registrar relaciones."}
+        existing = self.db.get_note_link(a_rel, b_rel)
+        if existing and existing.get("status") == "rejected":
+            return {"status": "skipped_rejected", "source_path": a_rel, "target_path": b_rel}
+        if existing and existing.get("status") in {"active", "accepted"}:
+            return {"status": "already_linked", "source_path": a_rel, "target_path": b_rel}
+        for rel in (a_rel, b_rel):
+            if len(self.db.list_note_links(rel, status="active")) >= AUTO_LINK_MAX_PER_NOTE:
+                return {"status": "skipped_cap", "path": rel, "max_per_note": AUTO_LINK_MAX_PER_NOTE}
+        pre_commit = self._git_backup_before_write(f"relacionar {a_rel} <-> {b_rel}")
+        self.db.upsert_note_link(
+            a_rel, b_rel, status="active", reason=(reason or self._explain_relation(a_rel, b_rel))[:160],
+            score=score, kind="agente", created_by=current_author(),
+        )
+        changed = [self._render_agent_links(a_rel), self._render_agent_links(b_rel)]
+        commit = self._git_commit_if_dirty(f"{current_author()}: relación sugerida {a_rel} <-> {b_rel}", origin=ORIGIN_AGENT)
+        return {
+            "status": "linked",
+            "kind": "agente",
+            "source_path": a_rel,
+            "target_path": b_rel,
+            "source_updated": changed[0],
+            "target_updated": changed[1],
+            "pre_edit_backup_commit": pre_commit,
+            "commit": commit,
+        }
+
+    def auto_link_note(self, rel_path: str, *, max_new: int = 2) -> dict[str, Any]:
+        """Create up to `max_new` explained agent relations for a note above the model threshold.
+
+        A candidate qualifies only if it clears the threshold, is not already linked, was
+        never rejected, and the note is also among the candidate's own top-5 (mutual kNN),
+        which removes most hub/noise links before they reach the graph.
+        """
+        if not self._linkable(rel_path):
+            return {"status": "skipped", "path": rel_path, "created": [], "reason": "nota demasiado corta o en carpeta excluida"}
+        res = self.find_semantic_candidates(note_path=rel_path, top_k=6)
+        if res.get("status") != "ok":
+            return {"status": res.get("status"), "created": []}
+        threshold = float(res.get("threshold") or 1.0)
+        cut = max(threshold, float(res.get("outlier_cut") or 0.0))
+        created: list[dict[str, Any]] = []
+        for cand in res.get("candidates") or []:
+            if len(created) >= max_new:
+                break
+            if cand["already_linked"] or float(cand["similarity"]) < cut:
+                continue
+            if not self._linkable(cand["path"]):
+                continue
+            back = self.find_semantic_candidates(note_path=cand["path"], top_k=5)
+            if rel_path not in {c["path"] for c in back.get("candidates") or []}:
+                continue
+            out = self.add_agent_link(rel_path, cand["path"], score=float(cand["similarity"]))
+            if out.get("status") == "linked":
+                created.append({"target": cand["path"], "score": cand["similarity"]})
+        return {"status": "ok", "path": rel_path, "threshold": cut, "created": created}
+
+    def reject_agent_link(self, a_rel: str, b_rel: str) -> dict[str, Any]:
+        """User review: drop an automatic relation and remember it so it is never re-created."""
+        if self.db is None:
+            return {"status": "error", "message": "Sin base de datos."}
+        a_rel = self._resolve_safe_path(a_rel).relative_to(self.vault_path).as_posix()
+        b_rel = self._resolve_safe_path(b_rel).relative_to(self.vault_path).as_posix()
+        self._git_backup_before_write(f"descartar relación {a_rel} <-> {b_rel}")
+        self.db.upsert_note_link(a_rel, b_rel, status="rejected", kind="agente")
+        for rel in (a_rel, b_rel):
+            self._render_agent_links(rel)
+        commit = self._git_commit_if_dirty(f"usuario: descarta relación {a_rel} <-> {b_rel}", origin=ORIGIN_PERSONAL)
+        return {"status": "rejected", "source_path": a_rel, "target_path": b_rel, "commit": commit}
+
+    def accept_agent_link(self, a_rel: str, b_rel: str) -> dict[str, Any]:
+        """User review: promote an automatic relation to a normal wikilink in both notes."""
+        if self.db is None:
+            return {"status": "error", "message": "Sin base de datos."}
+        a_rel = self._resolve_safe_path(a_rel).relative_to(self.vault_path).as_posix()
+        b_rel = self._resolve_safe_path(b_rel).relative_to(self.vault_path).as_posix()
+        row = self.db.get_note_link(a_rel, b_rel) or {}
+        reason = str(row.get("reason") or "")
+        self._git_backup_before_write(f"aceptar relación {a_rel} <-> {b_rel}")
+        self.db.upsert_note_link(a_rel, b_rel, status="accepted", kind="agente")
+        for rel, other in ((a_rel, b_rel), (b_rel, a_rel)):
+            path = self.vault_path / rel
+            meta, body = _parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+            body, changed = self._add_related_link(body, Path(other).stem, reason)
+            if changed:
+                path.write_text(_render_markdown(meta, body), encoding="utf-8")
+            self._render_agent_links(rel)
+        commit = self._git_commit_if_dirty(f"usuario: acepta relación {a_rel} <-> {b_rel}", origin=ORIGIN_PERSONAL)
+        return {"status": "accepted", "source_path": a_rel, "target_path": b_rel, "commit": commit}
+
+    def get_note_relations(self, rel_path: str) -> dict[str, Any]:
+        """Everything the context panel needs: outgoing links, backlinks, agent relations,
+        unlinked mentions and cached-only semantic suggestions (no embedding API calls)."""
+        target = self._resolve_safe_path(rel_path)
+        if not target.exists() or not target.is_file():
+            return {"status": "not_found", "path": rel_path}
+        rel = target.relative_to(self.vault_path).as_posix()
+        scanned = self._scan_vault()
+        index = self._build_link_index([n["rel"] for n in scanned])
+        by_rel = {n["rel"]: n for n in scanned}
+
+        def _card(path: str, **extra: Any) -> dict[str, Any]:
+            n = by_rel.get(path)
+            meta = n["meta"] if n else {}
+            return {
+                "path": path,
+                "title": str(meta.get("title") or Path(path).stem.replace("_", " ")),
+                "origin": note_origin(meta, path),
+                "summary": str(meta.get("summary") or ""),
+                **extra,
+            }
+
+        me = by_rel[rel]
+        outgoing: list[dict[str, Any]] = []
+        for key in dict.fromkeys(me["human"]):
+            dst = self._resolve_link_target(key, rel, index)
+            outgoing.append(_card(dst) if dst else {"path": None, "title": key, "missing": True})
+
+        backlinks: list[dict[str, Any]] = []
+        mentions: list[dict[str, Any]] = []
+        my_title = str(me["meta"].get("title") or target.stem.replace("_", " "))
+        mention_re = re.compile(rf"(?<![\[\w]){re.escape(my_title)}(?![\w\]])", re.IGNORECASE) if len(my_title) >= 4 else None
+        for n in scanned:
+            if n["rel"] == rel:
+                continue
+            if any(self._resolve_link_target(k, n["rel"], index) == rel for k in n["human"]):
+                backlinks.append(_card(n["rel"]))
+            elif mention_re and mention_re.search(strip_managed_blocks(n["body"])):
+                mentions.append(_card(n["rel"]))
+
+        agent_links: list[dict[str, Any]] = []
+        if self.db is not None and hasattr(self.db, "list_note_links"):
+            for row in self.db.list_note_links(rel, status="active"):
+                other = row["target"] if row["source"] == rel else row["source"]
+                if other in by_rel:
+                    agent_links.append(_card(other, reason=row.get("reason", ""), score=round(float(row.get("score") or 0), 3)))
+
+        suggestions: list[dict[str, Any]] = []
+        try:
+            cand = self.find_semantic_candidates(note_path=rel, top_k=8, allow_compute=False)
+            linked = {c["path"] for c in [*outgoing, *backlinks, *agent_links] if c.get("path")}
+            rejected = set()
+            if self.db is not None and hasattr(self.db, "list_note_links"):
+                for row in self.db.list_note_links(rel, status="rejected"):
+                    rejected.add(row["target"] if row["source"] == rel else row["source"])
+            # Slightly below the auto-link floor: "worth a look", still never template noise.
+            thr = max(float(cand.get("threshold") or 1.0) - 0.02, float(cand.get("outlier_cut") or 0.0) - 0.02)
+            for c in cand.get("candidates") or []:
+                if c["path"] in linked or c["path"] in rejected or float(c["similarity"]) < thr:
+                    continue
+                if not self._linkable(c["path"]):
+                    continue
+                suggestions.append(_card(c["path"], score=c["similarity"]))
+                if len(suggestions) >= 4:
+                    break
+        except Exception as exc:
+            logger.debug("Suggestions unavailable for %s: %s", rel, exc)
+
+        return {
+            "status": "ok",
+            "path": rel,
+            "origin": note_origin(me["meta"], rel),
+            "outgoing": outgoing,
+            "backlinks": backlinks,
+            "agent_links": agent_links,
+            "unlinked_mentions": mentions[:8],
+            "suggestions": suggestions,
+        }
+
+    def suggest_link(self, a_rel: str, b_rel: str) -> dict[str, Any]:
+        """User accepted a suggestion from the panel: write it as a normal wikilink."""
+        return self.link_notes(a_rel, b_rel, reason="", bidirectional=True)
+
+    def note_history(self, rel_path: str, limit: int = 12) -> dict[str, Any]:
+        """Git history of a note with provenance (author + `Origen:` trailer)."""
+        target = self._resolve_safe_path(rel_path)
+        rel = target.relative_to(self.vault_path).as_posix()
+        fmt = "%h%x1f%an%x1f%aI%x1f%s%x1f%(trailers:key=Origen,valueonly,separator=)%x1f%(trailers:key=Agente,valueonly,separator=)%x1e"
+        res = self._run_git("log", f"-n{int(limit)}", "--follow", f"--format={fmt}", "--", rel, check=False)
+        entries = []
+        for chunk in res.stdout.split("\x1e"):
+            parts = chunk.strip("\n").split("\x1f")
+            if len(parts) < 6:
+                continue
+            sha, author, when, subject, origin, agent = [p.strip() for p in parts[:6]]
+            if not origin:
+                # Commits from before provenance trailers existed.
+                if author == self.agent_git_name:
+                    origin = ORIGIN_AGENT
+                elif author == self.git_user_name and not subject.startswith("backup:"):
+                    origin = ORIGIN_REQUESTED
+                else:
+                    origin = ORIGIN_PERSONAL  # the user's own commits (Obsidian Git, laptop…)
+            entries.append({"sha": sha, "author": author, "date": when, "subject": subject, "origin": origin, "agent": agent})
+        return {"status": "ok", "path": rel, "history": entries}
+
     def vault_overview(self) -> dict[str, Any]:
         """Summarize vault folders, pending Inbox notes, orphan notes, and top tags for triage."""
         graph = self.get_notes_graph()
@@ -887,6 +1476,8 @@ class ObsidianVaultService:
         orphan_notes: list[dict[str, Any]] = []
 
         for node in graph["nodes"]:
+            if is_agent_zone(node["id"]):
+                continue
             folder = node["folder"]
             folder_counts[folder] = folder_counts.get(folder, 0) + 1
             if folder == "00_Inbox":
@@ -961,42 +1552,57 @@ class ObsidianVaultService:
         tags: list[str] | None = None,
         summary: str = "",
         mode: str = "append_dated_section",
+        list_section: str = "",
     ) -> dict[str, Any]:
-        """Create or update a note atomically in a single tool call (saves 3+ LLM roundtrips)."""
+        """Create or update a note in one call with a deterministic ADD/UPDATE/NOOP decision.
+
+        UPDATE only on an exact entity match (same path, or same normalized title/alias —
+        preferring the requested folder). Anything fuzzy is a new note: a fuzzy merge is
+        how `Entrenos_2026-12` used to end up inside `Entrenos_2026-11`.
+        """
         folder_clean = _sanitize_folder_path(folder) or "00_Inbox"
+        if current_origin() == ORIGIN_AGENT and not is_agent_zone(folder_clean):
+            folder_clean = f"{AGENT_ZONE}/{folder_clean}"
         clean_title = _slugify(title.removesuffix(".md"))
         clean_tags = _normalize_tags(tags)
+        mode = mode if mode in {"append_dated_section", "replace_body", "append_to_list"} else "append_dated_section"
+
         candidate_rel = f"{folder_clean}/{clean_title}.md"
         candidate_path = self._resolve_safe_path(candidate_rel)
+        existing_rel = candidate_rel if candidate_path.is_file() else None
+        if existing_rel is None:
+            hits = self._find_entity(clean_title, folder_clean, include_agent_zone=current_origin() == ORIGIN_AGENT)
+            same_folder = [h for h in hits if h.rsplit("/", 1)[0] == folder_clean]
+            if same_folder or (len(hits) == 1 and mode == "append_to_list"):
+                existing_rel = (same_folder or hits)[0]
+                if mode == "replace_body" and existing_rel != candidate_rel:
+                    mode = "append_dated_section"  # never wipe a note we only matched by title
 
-        if candidate_path.exists() and candidate_path.is_file():
-            return self.append_or_edit_note(
-                relative_path=candidate_rel,
+        if existing_rel is not None:
+            res = self.append_or_edit_note(
+                relative_path=existing_rel,
                 section_content=content,
-                section_title="",
-                mode=mode if mode in {"append_dated_section", "replace_body"} else "append_dated_section",
+                section_title=list_section,
+                mode=mode,
                 tags=clean_tags,
-                summary=summary,
+                summary=summary or None,
             )
+            res.setdefault("decision", "NOOP" if res.get("status") == "noop" else "UPDATE")
+            return res
 
+        if mode == "append_to_list":
+            items = [ln for ln in content.splitlines() if ln.strip()]
+            body, _ = append_list_items("", list_section or "Lista", items)
+            content = body
         res = self.create_note(
             folder=folder_clean,
             title=clean_title,
             content=content,
             tags=clean_tags,
             summary=summary,
-            force_new=False,
+            force_new=True,
         )
-        if res.get("status") == "existing_note_found" and res.get("matches"):
-            existing_rel = str(res["matches"][0]["path"])
-            return self.append_or_edit_note(
-                relative_path=existing_rel,
-                section_content=content,
-                section_title="",
-                mode=mode if mode in {"append_dated_section", "replace_body"} else "append_dated_section",
-                tags=clean_tags,
-                summary=summary,
-            )
+        res.setdefault("decision", "ADD")
         return res
 
     _ALLOWED_ASSET_EXTS = frozenset({".webp", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ogg", ".mp3", ".m4a", ".wav"})
@@ -1191,8 +1797,9 @@ class ObsidianVaultService:
             ToolSpec(
                 name="upsert_note",
                 description=(
-                    "Crea o actualiza automáticamente una nota en 1 solo paso: si ya existe en la carpeta o por tema "
-                    "la actualiza (modo 'append_dated_section' o 'replace_body'), evitando llamadas previas extra."
+                    "Crea o actualiza una nota en 1 paso. Actualiza solo si ya existe una nota con ese mismo título "
+                    "(en esa carpeta o con alias); si no, crea una nueva. Para añadir elementos a una lista existente usa "
+                    "mode='append_to_list'. Lo que escribes por petición del usuario queda marcado como origen 'pedido'."
                 ),
                 parameters={
                     "type": "object",
@@ -1211,8 +1818,16 @@ class ObsidianVaultService:
                         "summary": {"type": "string", "description": "Resumen corto opcional para frontmatter."},
                         "mode": {
                             "type": "string",
-                            "enum": ["append_dated_section", "replace_body"],
-                            "description": "Cómo actualizar si la nota ya existe (por defecto append_dated_section; usa replace_body si pides reescribirla limpia).",
+                            "enum": ["append_dated_section", "append_to_list", "replace_body"],
+                            "description": (
+                                "Cómo actualizar si la nota ya existe: append_dated_section (por defecto, sección '## fecha'), "
+                                "append_to_list (añade cada línea de `content` como elemento de la lista `list_section` sin duplicar: "
+                                "listas de la compra, lecturas, ideas…) o replace_body (solo si el usuario pide reescribirla)."
+                            ),
+                        },
+                        "list_section": {
+                            "type": "string",
+                            "description": "Encabezado de la lista donde insertar con append_to_list (ej. 'Pendientes'). Vacío = la última lista de la nota.",
                         },
                     },
                     "required": ["folder", "title", "content"],
@@ -1344,11 +1959,14 @@ class ObsidianVaultService:
                     "properties": {
                         "relative_path": {"type": "string", "description": "Ruta relativa de la nota existente."},
                         "section_content": {"type": "string", "description": "Contenido Markdown a añadir o reemplazar."},
-                        "section_title": {"type": "string", "description": "Subtítulo opcional tras la fecha."},
+                        "section_title": {"type": "string", "description": "Subtítulo tras la fecha, o encabezado de la lista en append_to_list."},
                         "mode": {
                             "type": "string",
-                            "enum": ["append_dated_section", "replace_body"],
-                            "description": "Modo de edición (por defecto append_dated_section).",
+                            "enum": ["append_dated_section", "append_to_list", "replace_body"],
+                            "description": (
+                                "append_dated_section (por defecto), append_to_list (cada línea es un elemento nuevo de la lista "
+                                "bajo `section_title`, sin duplicados) o replace_body (reescritura completa, solo si el usuario lo pide)."
+                            ),
                         },
                         "tags": {
                             "type": "array",

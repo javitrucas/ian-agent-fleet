@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from src.agents.base import SpecialistAgent, current_datetime_context
 from src.config import Settings
+from src.core.confirmations import READ_ONLY_TOOLS
 from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
 
@@ -49,12 +50,8 @@ def run_temporary_subagent(
 
     slug = _slugify(clean_role)
     sub_id = f"subagent:{slug}"
-    safe_tools = [
-        t
-        for t in tools
-        if not t.name.startswith("spawn_")
-        and t.name not in {"set_agent_model", "apply_code_edit", "commit_feature_branch", "merge_feature_to_main", "create_feature_branch"}
-    ]
+    # Temporary subagents are read-only: allowlist, so new write tools are excluded by default.
+    safe_tools = [t for t in tools if t.name in READ_ONLY_TOOLS]
 
     hooks = current_subagent_hooks_var.get()
     tracker = hooks[0] if hooks else None

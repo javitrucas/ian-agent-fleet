@@ -77,7 +77,8 @@ def test_garmin_post_workout_enrichment_and_idempotency(tmp_path: Path) -> None:
     assert meta["relative_humidity_pct"] is not None
     assert meta["tracks_count"] >= 1
     assert meta["calendar_status"] in {"created", "ok"}
-    assert meta["obsidian_path"].startswith("Gimnasio/")
+    # Automatic Garmin logs live in the agent zone, never among the user's own gym notes.
+    assert meta["obsidian_path"].startswith("_ian/Gimnasio/Entrenos_")
     assert len(tg_out) == 1
     assert "hum." in tg_out[0]
 

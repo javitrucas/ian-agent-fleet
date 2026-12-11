@@ -5,18 +5,20 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
+import html as html_lib
 import json
 import logging
 import mimetypes
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from src.core.client_location import set_client_location
 from src.core.agent_catalog import (
     AGENT_CATALOG,
     AVAILABLE_ENGINEER_SDK_MODELS,
@@ -29,7 +31,9 @@ from src.core.agent_catalog import (
     resolve_model_alias,
 )
 from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
+from src.core.vault_provenance import personal_writer
 from src.factory import AppContainer
+from src.interfaces.web_security import install_web_security
 from src.tools.calendar_api import _get_tz, current_session_var
 
 logger = logging.getLogger(__name__)
@@ -40,10 +44,20 @@ _VALID_THEMES = {"dark", "light"}
 _VALID_WRITING_TONES = {"cercano", "equilibrado", "directo"}
 
 
+class NoteLinkReview(BaseModel):
+    """User review of a relation from the notes panel."""
+
+    source: str = Field(min_length=1, max_length=400)
+    target: str = Field(min_length=1, max_length=400)
+    action: Literal["accept", "reject", "link"]
+
+
 class ChatRequest(BaseModel):
     message: str
     session_id: str = _DEFAULT_WEB_SESSION
     speak: bool | None = None
+    # GPS del navegador, solo si el usuario lo ha permitido y el mensaje habla de ubicación.
+    client_location: dict[str, Any] | None = None
 
 
 class ConfirmationActionRequest(BaseModel):
@@ -256,9 +270,33 @@ def _serialize_artifacts(artifacts: list[Any]) -> list[dict[str, Any]]:
     ]
 
 
+_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+_MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+
+async def _read_limited(upload: UploadFile, max_bytes: int, too_big_msg: str) -> bytes:
+    """Read an upload in chunks, aborting as soon as it exceeds `max_bytes`."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail=too_big_msg)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -> FastAPI:
     """Create a FastAPI app wired to the decoupled `AppContainer`."""
     app = FastAPI(title="Ian — Personal Agent Fleet", version="3.0.0")
+    install_web_security(
+        app,
+        auth_token=container.settings.web_auth_token,
+        allowed_hosts_raw=container.settings.web_allowed_hosts,
+    )
     dist_dir = static_dir or (Path.cwd() / "web" / "dist")
 
     @app.get("/api/health")
@@ -298,6 +336,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         async def _runner() -> None:
             try:
                 _emit({"type": "thinking", "agent": "orchestrator"})
+                set_client_location(req.session_id, req.client_location)
                 result = await asyncio.to_thread(
                     container.orchestrator.handle_user_message,
                     req.session_id,
@@ -404,6 +443,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                         "detail": "Iniciando turno...",
                     }
                 )
+                set_client_location(req.session_id, req.client_location)
                 result = await asyncio.to_thread(
                     container.orchestrator.handle_user_message,
                     req.session_id,
@@ -506,7 +546,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         session_id: str = Form(_DEFAULT_WEB_SESSION),
         speak: bool | None = Form(None),
     ) -> dict[str, Any]:
-        raw_bytes = await audio.read()
+        raw_bytes = await _read_limited(audio, _MAX_AUDIO_BYTES, "Audio demasiado largo (máximo 15 MB).")
         if not raw_bytes:
             raise HTTPException(status_code=400, detail="Audio vacío.")
         mime_type = (audio.content_type or "audio/wav").split(";")[0].strip()
@@ -560,11 +600,9 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         session_id: str = Form(_DEFAULT_WEB_SESSION),
         speak: bool | None = Form(None),
     ) -> dict[str, Any]:
-        raw_bytes = await file.read()
+        raw_bytes = await _read_limited(file, _MAX_UPLOAD_BYTES, "Archivo demasiado grande (máximo 20 MB).")
         if not raw_bytes:
             raise HTTPException(status_code=400, detail="Archivo adjunto vacío.")
-        if len(raw_bytes) > 20 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Archivo demasiado grande (máximo 20 MB).")
 
         original_name = (file.filename or "adjunto").strip()
         mime_type = (file.content_type or mimetypes.guess_type(original_name)[0] or "application/octet-stream").split(";")[0].strip()
@@ -672,6 +710,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         )
         return {
             "reply": res.reply,
+            "agents_used": res.agents_used,
             "pending_confirmations": [
                 {
                     "confirmation_id": c.confirmation_id,
@@ -753,6 +792,46 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         if note.get("status") == "not_found":
             raise HTTPException(status_code=404, detail="Nota no encontrada.")
         return note
+
+    @app.get("/api/notes/relations")
+    async def get_note_relations(path: str = Query(...)) -> dict[str, Any]:
+        try:
+            res = await asyncio.to_thread(container.vault_service.get_note_relations, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Nota no encontrada.")
+        return res
+
+    @app.get("/api/notes/history")
+    async def get_note_history(path: str = Query(...)) -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(container.vault_service.note_history, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/notes/links/review")
+    async def review_note_link(req: NoteLinkReview) -> dict[str, Any]:
+        """User review of relations: accept/reject an agent relation, or link a suggestion."""
+        vault = container.vault_service
+        handlers = {
+            "accept": vault.accept_agent_link,
+            "reject": vault.reject_agent_link,
+            "link": vault.suggest_link,
+        }
+
+        def _run() -> dict[str, Any]:
+            # A click in the UI is the user's own decision, never an autonomous write.
+            with personal_writer():
+                return handlers[req.action](req.source, req.target)
+
+        try:
+            res = await asyncio.to_thread(_run)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if res.get("status") in {"not_found", "error"}:
+            raise HTTPException(status_code=400, detail=res.get("message") or "No se pudo actualizar la relación.")
+        return res
 
     @app.get("/api/notes/asset/{asset_path:path}")
     async def get_note_asset(asset_path: str) -> FileResponse:
@@ -985,12 +1064,17 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             total_in += inp
             total_out += out
             total_cost += cost
+            # Los subagentes (`subagent:<rol>`) no están en el catálogo: sin esto se rotulaban como
+            # "Ian · Orquestador" y la tabla mostraba a Ian dos veces.
+            is_sub = str(aid or "").startswith("subagent:")
             agent_summary.append(
                 {
                     **row,
-                    "display_name": prof.name,
-                    "profession": prof.profession,
-                    "color": prof.color,
+                    "display_name": (
+                        str(aid).split(":", 1)[1].replace("-", " ").strip().capitalize() if is_sub else prof.name
+                    ),
+                    "profession": "Subagente" if is_sub else prof.profession,
+                    "color": "#94A3B8" if is_sub else prof.color,
                     "estimated_cost_usd": cost,
                 }
             )
@@ -1207,7 +1291,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         if error or not code.strip():
             return HTMLResponse(
                 f"<html><body style='background:#06080D;color:#FCA5A5;font-family:sans-serif;padding:32px'>"
-                f"<h3>Spotify OAuth cancelado o inválido</h3><p>{error or 'Falta ?code='}</p></body></html>",
+                f"<h3>Spotify OAuth cancelado o inválido</h3><p>{html_lib.escape(error or 'Falta ?code=')}</p></body></html>",
                 status_code=400,
             )
         sp = container.spotify_service
@@ -1225,7 +1309,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         if error or not code.strip():
             return HTMLResponse(
                 f"<html><body style='background:#06080D;color:#FCA5A5;font-family:sans-serif;padding:32px'>"
-                f"<h3>Strava OAuth cancelado o inválido</h3><p>{error or 'Falta ?code='}</p></body></html>",
+                f"<h3>Strava OAuth cancelado o inválido</h3><p>{html_lib.escape(error or 'Falta ?code=')}</p></body></html>",
                 status_code=400,
             )
         st = container.strava_service

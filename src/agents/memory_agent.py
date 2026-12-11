@@ -49,7 +49,7 @@ def build_memory_agent(
             "1. **Preferencias y Reglas de Comportamiento (`save_preference`, `supersede_preference`)** -> Core Blocks:\n"
             "   Para cómo deben responder o trabajar los agentes (ej: 'cuando pregunte por el calendario en general, "
             "mostrar vista semanal', 'contar Inversión como ahorro', 'usar formato directo').\n"
-            "2. **Hechos Personales y Contexto Atómico (`save_fact_memory`, `invalidate_memory`)** -> Zettelkasten en Obsidian (`Memoria/`):\n"
+            "2. **Hechos Personales y Contexto Atómico (`save_fact_memory`, `invalidate_memory`)** -> Zettelkasten en Obsidian (`_ian/Memoria/`):\n"
             "   Para hechos duraderos sobre la vida, rutinas, objetivos, gustos o salud de Javi "
             "(ej: 'Entrena Hyrox los martes y domingos', 'Vive en Dublín', 'Prefiere recetas altas en proteína').\n\n"
             "CICLO OBLIGATORIO ANTES DE ESCRIBIR (ADD / UPDATE / INVALIDATE / NOOP):\n"

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Download, Maximize2, X } from "lucide-react";
 import type { VisualArtifactItem } from "../types";
+import { sanitizeSvg } from "../utils/sanitize";
+import { artifactAuthor } from "../utils/artifactAuthor";
 
 interface StageArtifactCardProps {
   artifact: VisualArtifactItem;
@@ -92,7 +94,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
               {artifact.title}
             </h2>
             <span className="hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300 border border-white/10 shrink-0">
-              Natalia · En escena
+              {artifactAuthor(artifact)} · En escena
             </span>
           </div>
           {artifact.summary && (
@@ -178,7 +180,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
         ) : (
           <div
             className="p-4 flex items-center justify-center min-h-full"
-            dangerouslySetInnerHTML={{ __html: artifact.svg }}
+            dangerouslySetInnerHTML={{ __html: sanitizeSvg(artifact.svg) }}
           />
         )}
       </div>

@@ -72,6 +72,9 @@ class Settings:
     git_user_email: str
     log_level: str
     google_extra_calendars: str = ""
+    vault_agent_git_name: str = "Ian (agente)"
+    vault_agent_git_email: str = "ian-agente@local"
+    vault_autolink_min_similarity: float | None = None
     google_oauth_client_path: Path = Path("credentials/client_secret.json")
     tts_mode: str = "auto"
     tts_voice: str = "es-ES-AlvaroNeural"
@@ -80,6 +83,8 @@ class Settings:
     web_enabled: bool = True
     web_host: str = "0.0.0.0"
     web_port: int = 8000
+    web_auth_token: str = ""
+    web_allowed_hosts: str = ""
     engineer_model: str = ""
     engineer_api_key: str = ""
     engineer_use_vertex: bool = False
@@ -157,6 +162,11 @@ class Settings:
             git_user_name=os.getenv("GIT_USER_NAME", "Agente Obsidian").strip() or "Agente Obsidian",
             git_user_email=os.getenv("GIT_USER_EMAIL", "agente@local.demo").strip() or "agente@local.demo",
             log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO",
+            vault_agent_git_name=os.getenv("VAULT_AGENT_GIT_NAME", "Ian (agente)").strip() or "Ian (agente)",
+            vault_agent_git_email=os.getenv("VAULT_AGENT_GIT_EMAIL", "ian-agente@local").strip() or "ian-agente@local",
+            vault_autolink_min_similarity=(
+                float(os.getenv("VAULT_AUTOLINK_MIN_SIM", "")) if os.getenv("VAULT_AUTOLINK_MIN_SIM", "").strip() else None
+            ),
             tts_mode=(os.getenv("TTS_MODE", "auto").strip().lower() or "auto"),
             tts_voice=os.getenv("TTS_VOICE", "es-ES-AlvaroNeural").strip() or "es-ES-AlvaroNeural",
             tts_max_chars=_as_int(os.getenv("TTS_MAX_CHARS"), 600),
@@ -164,6 +174,8 @@ class Settings:
             web_enabled=_as_bool(os.getenv("WEB_ENABLED"), True),
             web_host=os.getenv("WEB_HOST", "0.0.0.0").strip() or "0.0.0.0",
             web_port=_as_int(os.getenv("WEB_PORT"), 8000),
+            web_auth_token=os.getenv("WEB_AUTH_TOKEN", "").strip(),
+            web_allowed_hosts=os.getenv("WEB_ALLOWED_HOSTS", "").strip(),
             engineer_model=os.getenv("ENGINEER_MODEL", "").strip(),
             engineer_api_key=os.getenv("ENGINEER_API_KEY", "").strip(),
             engineer_use_vertex=_as_bool(os.getenv("ENGINEER_USE_VERTEX"), False),

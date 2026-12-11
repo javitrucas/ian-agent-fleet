@@ -21,6 +21,11 @@ import {
   type ExpandedCalendarOccurrence,
 } from "../utils/calendarRange";
 
+/** "viernes, 11 de diciembre" → "Viernes, 11 de diciembre" (CSS `capitalize` daría "11 De Diciembre"). */
+function capitalizeFirst(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
 export type CalendarViewMode = "day" | "week" | "month" | "year";
 
 interface CalendarDrawerProps {
@@ -108,6 +113,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   const [newDesc, setNewDesc] = useState("");
   const [newCalId, setNewCalId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, ExpandedCalendarOccurrence[]>();
@@ -168,7 +174,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
       const wEnd = weekDays[6];
       return `${wStart.getDate()} ${MONTHS_ES[wStart.getMonth()].slice(0, 3)} - ${wEnd.getDate()} ${MONTHS_ES[wEnd.getMonth()].slice(0, 3)} ${wEnd.getFullYear()}`;
     }
-    return FULL_DAY_FMT.format(anchorDate);
+    return capitalizeFirst(FULL_DAY_FMT.format(anchorDate));
   })();
 
   const selectedDayEvents = eventsByDay.get(selectedDayIso) || [];
@@ -177,6 +183,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
     e.preventDefault();
     if (!newTitle.trim() || saving) return;
     setSaving(true);
+    setCreateError(null);
     try {
       await onQuickCreateEvent({
         title: newTitle.trim(),
@@ -188,13 +195,15 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
       setNewTitle("");
       setNewDesc("");
       setShowCreateForm(false);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "No se pudo crear el evento.");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <DrawerShell open={open} onClose={onClose} labelledBy="calendar-drawer-title" maxWidthClass="max-w-4xl">
+    <DrawerShell open={open} onClose={onClose} labelledBy="calendar-drawer-title" maxWidthClass="max-w-5xl">
       {/* Header */}
       {/* Header */}
       <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 space-y-3">
@@ -285,7 +294,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
-            <span className="text-xs font-medium text-slate-200 min-w-[106px] sm:min-w-[130px] text-center capitalize truncate">
+            <span className="text-xs font-medium text-slate-200 min-w-[106px] sm:min-w-[130px] text-center truncate">
               {headingLabel}
             </span>
             <button
@@ -374,6 +383,11 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               ))}
             </select>
           )}
+          {createError && (
+            <p role="alert" className="sm:col-span-6 text-xs text-rose-300">
+              {createError}
+            </p>
+          )}
           <div className="flex gap-2">
             <button
               type="submit"
@@ -403,8 +417,8 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
       )}
 
       {/* Main calendar canvas + side event/day inspector */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5 min-h-0">
-        <div className="lg:col-span-2 flex flex-col">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_250px] gap-5 min-h-0">
+        <div className="min-w-0 flex flex-col">
           {/* MONTH VIEW */}
           {viewMode === "month" && (
             <div className="flex flex-col">
@@ -539,10 +553,12 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                               borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
                             }}
                           >
-                            <div className="font-mono-tabular text-[9px] text-slate-300">
-                              {formatOccurrenceTime(occ)}
+                            <div className="font-mono-tabular text-[9.5px] text-slate-300 whitespace-nowrap overflow-hidden text-ellipsis">
+                              {formatOccurrenceTime(occ).split(" - ")[0]}
                             </div>
-                            <div className="font-medium truncate">{occ.event.title}</div>
+                            <div className="font-medium leading-snug line-clamp-2 break-words" title={occ.event.title}>
+                              {occ.event.title}
+                            </div>
                           </button>
                         ))
                       )}
@@ -650,14 +666,14 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
           <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
             <div>
               <h3 className="text-[10.5px] uppercase tracking-wider text-slate-400">Agenda del día</h3>
-              <p className="font-display text-base font-semibold text-white mt-0.5 capitalize">
-                {SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`))}
+              <p className="font-display text-base font-semibold text-white mt-0.5">
+                {capitalizeFirst(SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`)))}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowCreateForm(true)}
-              className="pressable text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-200 hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable shrink-0 whitespace-nowrap text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-200 hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               + Añadir
             </button>

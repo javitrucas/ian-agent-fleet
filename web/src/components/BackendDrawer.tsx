@@ -204,7 +204,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
               <div className="glass-pill rounded-2xl p-3.5">
                 <p className="text-[11px] text-slate-400">Tokens Totales</p>
                 <p className="text-xs font-mono-tabular text-cyan-300 mt-1">
-                  {data.totals.input_tokens.toLocaleString()} / {data.totals.output_tokens.toLocaleString()}
+                  {data.totals.input_tokens.toLocaleString("es-ES")} / {data.totals.output_tokens.toLocaleString("es-ES")}
                 </p>
               </div>
               <div className="glass-pill rounded-2xl p-3.5">
@@ -243,7 +243,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                           <td className="py-2 pr-3 font-mono-tabular text-slate-300">{row.model_name}</td>
                           <td className="py-2 pr-3 text-right font-mono-tabular">{row.runs_count}</td>
                           <td className="py-2 pr-3 text-right font-mono-tabular text-slate-300">
-                            {row.input_tokens} / {row.output_tokens}
+                            {row.input_tokens.toLocaleString("es-ES")} / {row.output_tokens.toLocaleString("es-ES")}
                           </td>
                           <td className="py-2 text-right font-mono-tabular text-emerald-300">
                             ${row.estimated_cost_usd.toFixed(5)}

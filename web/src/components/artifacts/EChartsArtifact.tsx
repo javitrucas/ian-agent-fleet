@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import * as echarts from "echarts";
 import { Download } from "lucide-react";
 import { useDocumentTheme } from "../../hooks/useDocumentTheme";
+import { prefersReducedMotion, sanitizeChartOption } from "../../utils/sanitize";
 
 const TEATRO_PALETTE = ["#e89b48", "#df6c4f", "#e6ba73", "#63a389", "#8b7eb8", "#788496"];
 
@@ -32,7 +33,7 @@ function ensureTeatroThemes(): void {
     valueAxis: {
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: "#b9b0a2", fontSize: 11, fontFamily: '"JetBrains Mono", monospace' },
+      axisLabel: { color: "#b9b0a2", fontSize: 11 },
       splitLine: { lineStyle: { color: "rgba(246, 241, 231, 0.07)", type: "dashed" } },
     },
   });
@@ -58,7 +59,7 @@ function ensureTeatroThemes(): void {
     valueAxis: {
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: "#57534e", fontSize: 11, fontFamily: '"JetBrains Mono", monospace' },
+      axisLabel: { color: "#57534e", fontSize: 11 },
       splitLine: { lineStyle: { color: "rgba(28, 25, 23, 0.09)", type: "dashed" } },
     },
   });
@@ -80,10 +81,53 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
   const chartRef = useRef<echarts.ECharts | null>(null);
 
   const normalizedOption = useMemo(() => {
-    const raw = (payload.option as Record<string, unknown> | undefined) ?? payload;
+    const raw = sanitizeChartOption(
+      ((payload.option as Record<string, unknown> | undefined) ?? payload) as Record<string, unknown>,
+    );
     const opt: Record<string, unknown> = { ...raw };
+    if (prefersReducedMotion()) opt.animation = false;
     const unit = String(payload.unit ?? raw._unit ?? "").trim();
     delete opt._unit;
+
+    const isMoney = unit === "€" || unit.toUpperCase() === "EUR";
+    const fmt = (val: unknown, axis = false) =>
+      typeof val === "number"
+        ? `${val.toLocaleString("es-ES", {
+            minimumFractionDigits: isMoney && !axis && !Number.isInteger(val) ? 2 : 0,
+            maximumFractionDigits: 2,
+          })}${unit ? ` ${unit}` : ""}`
+        : String(val ?? "");
+
+    // Ejes de valor con formato español y unidad ("20 €", no "20").
+    for (const axisKey of ["xAxis", "yAxis"] as const) {
+      const axis = opt[axisKey] as Record<string, unknown> | undefined;
+      if (axis && !Array.isArray(axis) && axis.type === "value") {
+        opt[axisKey] = {
+          ...axis,
+          axisLabel: { ...((axis.axisLabel as Record<string, unknown>) ?? {}), formatter: (v: number) => fmt(v, true) },
+        };
+      }
+    }
+
+    // Barras con pocas categorías: valor visible al final de cada barra, sin tener que pasar el ratón.
+    const series = Array.isArray(opt.series) ? (opt.series as Record<string, unknown>[]) : [];
+    const isHorizontal = (opt.yAxis as Record<string, unknown> | undefined)?.type === "category";
+    if (series.length === 1 && series[0].type === "bar" && !series[0].stack) {
+      const points = Array.isArray(series[0].data) ? (series[0].data as unknown[]).length : 0;
+      if (points > 0 && points <= 12 && !series[0].label) {
+        opt.series = [
+          {
+            ...series[0],
+            label: {
+              show: true,
+              position: isHorizontal ? "right" : "top",
+              fontSize: 11,
+              formatter: (p: { value: unknown }) => fmt(p.value),
+            },
+          },
+        ];
+      }
+    }
 
     if (unit) {
       const tooltip = (opt.tooltip as Record<string, unknown> | undefined) ?? {};

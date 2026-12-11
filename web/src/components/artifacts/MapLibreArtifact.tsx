@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre 6 resuelve su worker como `./maplibre-gl-worker.mjs` junto al bundle, fichero que Vite
+// no emite: sin esto el mapa queda en blanco ("Worker failed to load"). Lo emitimos como asset.
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { ExternalLink, MapPin, Mountain, Navigation } from "lucide-react";
 import { useDocumentTheme } from "../../hooks/useDocumentTheme";
+
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 interface MapMarkerItem {
   name: string;
@@ -98,6 +103,10 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
   const distanceKm = Number(payload.distance_km ?? 0);
   const durationText = String(payload.duration_text ?? "").trim();
   const mode = String(payload.mode ?? "driving");
+  const modeLabel =
+    ({ driving: "En coche", car: "En coche", foot: "A pie", walking: "A pie", cycling: "En bici", bike: "En bici" } as Record<string, string>)[
+      mode.toLowerCase()
+    ] ?? mode;
   const mapUrl = String(payload.map_url ?? "").trim();
   const elevationPoints = Array.isArray(payload.elevation_profile)
     ? (payload.elevation_profile as ElevationPoint[])
@@ -192,8 +201,19 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
         activeMarkers.push(marker);
       }
 
+      // El contenedor cambia de tamaño tras montar (carga perezosa, burbuja del chat que crece):
+      // reencuadramos la ruta mientras el usuario no haya movido el mapa a mano.
+      let userMoved = false;
+      map.on("dragstart", () => {
+        userMoved = true;
+      });
+      map.on("zoomstart", (e) => {
+        if ((e as { originalEvent?: Event }).originalEvent) userMoved = true;
+      });
       const observer = new ResizeObserver(() => {
-        map?.resize();
+        if (!map) return;
+        map.resize();
+        if (bounds && !userMoved) map.fitBounds(bounds, { padding: 44, maxZoom: 15, duration: 0 });
       });
       observer.observe(el);
 
@@ -215,14 +235,14 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
           {distanceKm > 0 && (
             <span className="inline-flex items-center gap-1.5 font-mono-tabular text-slate-200 font-medium">
               <Navigation className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-              {distanceKm} km
+              {distanceKm.toLocaleString("es-ES", { maximumFractionDigits: 1 })} km
             </span>
           )}
           {durationText && (
             <span className="font-mono-tabular text-slate-300">{durationText}</span>
           )}
-          <span className="px-2 py-0.5 rounded-full text-[10.5px] uppercase tracking-wider bg-amber-500/15 text-amber-200 border border-amber-400/25">
-            {mode}
+          <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/15 text-amber-200 border border-amber-400/25">
+            {modeLabel}
           </span>
         </div>
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 import uuid
 from typing import Any, Callable
@@ -528,11 +529,18 @@ class GoogleGenAIClient:
         )
         for emb_model in candidates:
             try:
-                res = self._client.models.embed_content(model=emb_model, contents=cleaned)
+                # 768-dim Matryoshka truncation: ~4x less RAM/SQLite than 3072 with near-identical
+                # retrieval quality. Truncated vectors are not unit-length, so normalise them.
+                cfg = None
+                if emb_model == "gemini-embedding-001":
+                    cfg = types.EmbedContentConfig(output_dimensionality=768, task_type="SEMANTIC_SIMILARITY")
+                res = self._client.models.embed_content(model=emb_model, contents=cleaned, config=cfg)
                 embeddings = getattr(res, "embeddings", None) or []
                 if embeddings and getattr(embeddings[0], "values", None):
                     self._preferred_embed_model = emb_model
-                    return [float(x) for x in embeddings[0].values]
+                    values = [float(x) for x in embeddings[0].values]
+                    norm = math.sqrt(sum(v * v for v in values)) or 1.0
+                    return [v / norm for v in values]
             except Exception as exc:
                 logger.debug("Embedding model %s falló (%s), probando alternativa...", emb_model, exc)
         return local_semantic_vector(cleaned)

@@ -201,7 +201,7 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
               y={n.y + n.h / 2}
               dominantBaseline="middle"
               style={{ fill: "var(--chart-label)" }}
-              className="text-[10px] font-medium"
+              className="text-[12.5px] font-medium"
             >
               <title>{`${n.label} (${eur(n.val)})`}</title>
               {truncateLabel(n.label)} ({Math.round(n.val)} €)
@@ -309,7 +309,7 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
                 textAnchor="end"
                 dominantBaseline="middle"
                 style={{ fill: "var(--chart-tick)" }}
-                className="text-[9px] font-mono-tabular"
+                className="text-[12.5px] font-mono-tabular"
               >
                 {Math.round(val)}€
               </text>
@@ -368,7 +368,7 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
                   y={chart.height - 8}
                   textAnchor="middle"
                   style={{ fill: "var(--chart-tick)" }}
-                  className="text-[9px] font-mono-tabular"
+                  className="text-[12.5px] font-mono-tabular"
                 >
                   {p.day}
                 </text>
@@ -404,7 +404,7 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
                 x={boxX + 8}
                 y={boxY + 14}
                 style={{ fill: "var(--chart-label)" }}
-                className="text-[9.5px] font-semibold font-mono-tabular"
+                className="text-[13px] font-semibold font-mono-tabular"
               >
                 Día {hoveredPt.day} · +{eur(hoveredPt.daily_spend)}
               </text>
@@ -412,7 +412,7 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
                 x={boxX + 8}
                 y={boxY + 29}
                 style={{ fill: "var(--chart-tick)" }}
-                className="text-[9px] font-mono-tabular"
+                className="text-[12.5px] font-mono-tabular"
               >
                 {hoveredPt.cumulative_spend !== null ? eur(hoveredPt.cumulative_spend) : "—"} (Hist {eur(hoveredPt.hist_avg_cumulative)})
               </text>
@@ -439,8 +439,13 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
   const k = data?.kpis;
   const topCats = (data?.category_comparison || []).slice(0, 8);
   const maxCatVal = Math.max(1, ...topCats.map((c) => Math.max(c.month_total, c.hist_avg)));
-  const incomeDelta = k ? formatDeltaPct(k.total_income, k.hist_avg_income) : null;
-  const consumptionDelta = k ? formatDeltaPct(k.total_consumption, k.hist_avg_consumption) : null;
+  const monthInProgress = Boolean(k && k.elapsed_days && k.days_in_month && k.elapsed_days < k.days_in_month);
+  // Mes en curso sin ingresos: la nómina suele llegar al final; "-100 %" asustaría sin motivo.
+  const incomeDelta =
+    k && !(monthInProgress && k.total_income <= 0) ? formatDeltaPct(k.total_income, k.hist_avg_income) : null;
+  const consumptionBaseline =
+    k && monthInProgress && k.hist_consumption_to_date ? k.hist_consumption_to_date : k?.hist_avg_consumption ?? 0;
+  const consumptionDelta = k ? formatDeltaPct(k.total_consumption, consumptionBaseline) : null;
   const dailyDelta = k ? formatDeltaPct(k.daily_avg, k.hist_avg_daily) : null;
   const recentTx = data?.recent_transactions || [];
   const txCategories = useMemo(
@@ -544,7 +549,11 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 <div className="flex items-center justify-between gap-1.5">
                   <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Ingresos</p>
                   {incomeDelta && (
-                    <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-300">
+                    <span
+                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
+                        incomeDelta.diff >= 0 ? "bg-emerald-500/12 text-emerald-300" : "bg-rose-500/12 text-rose-300"
+                      }`}
+                    >
                       {incomeDelta.text}
                     </span>
                   )}
@@ -575,7 +584,9 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                   {eur(k.total_consumption)}
                 </p>
                 <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
-                  Hist: {eur(k.hist_avg_consumption)}
+                  {monthInProgress && k.hist_consumption_to_date
+                    ? `Hist. a día ${k.elapsed_days}: ${eur(k.hist_consumption_to_date)}`
+                    : `Hist: ${eur(k.hist_avg_consumption)}`}
                 </p>
               </div>
 
@@ -585,10 +596,12 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                   <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Ahorro
                 </p>
                 <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-emerald-300 mt-1.5">
-                  {k.savings_rate_pct.toFixed(1)}%
+                  {k.total_income > 0 ? `${k.savings_rate_pct.toFixed(1)}%` : "—"}
                 </p>
                 <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-emerald-200 mt-1 truncate">
-                  {eur(k.net_savings)} · Inv {eur(k.total_investment)}
+                  {k.total_income > 0
+                    ? `${eur(k.net_savings)} · Inv ${eur(k.total_investment)}`
+                    : "Sin ingresos este mes todavía"}
                 </p>
               </div>
 
@@ -610,7 +623,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 </div>
                 <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-slate-100 mt-1.5">{eur(k.daily_avg)}</p>
                 <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
-                  Hist: {eur(k.hist_avg_daily)}/día
+                  Media hist. del mes: {eur(k.hist_avg_daily)}/día
                 </p>
               </div>
             </div>

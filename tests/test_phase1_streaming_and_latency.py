@@ -280,3 +280,17 @@ def test_specialist_parallel_multi_tool_execution(tmp_path: Path) -> None:
         assert sum(1 for e in ev_list if e["type"] == "tool_end") == 2
     finally:
         container.db.close()
+
+
+def test_fast_router_sends_route_and_travel_time_questions_to_calendar() -> None:
+    from src.core.fast_router import FastPathRouter
+
+    router = FastPathRouter()
+    for text in (
+        "¿Cuánto se tarda andando de Puerta del Sol al Museo del Prado?",
+        "¿Cómo llego en coche a Toledo?",
+        "Dame las rutas en bici hasta el Retiro",
+        "¿Dónde está la cafetería más cercana a la oficina?",
+    ):
+        decision = router.classify_deterministic(text)
+        assert decision is not None and decision.target_agent == "calendar", (text, decision)

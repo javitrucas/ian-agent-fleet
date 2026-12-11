@@ -98,3 +98,15 @@ def test_maps_real_nominatim_photon_fallback_and_osrm_modes(monkeypatch: pytest.
     assert any("routed-foot" in u for u in urls_called)
     assert any("routed-bike" in u for u in urls_called)
     assert any("router.project-osrm.org" in u for u in urls_called)
+
+
+def test_reverse_geocode_real_path_uses_rate_limiter(monkeypatch: pytest.MonkeyPatch) -> None:
+    svc = MapsService(use_mock=False, min_request_interval_sec=0.0)
+    monkeypatch.setattr(
+        "src.tools.maps_api.fetch_json",
+        lambda url, timeout_sec=10.0: {"display_name": "Puerta del Sol, Madrid, España",
+                                       "name": "Puerta del Sol", "address": {"city": "Madrid"}},
+    )
+    res = svc.reverse_geocode(40.4168, -3.7038)
+    assert res["status"] == "ok"
+    assert "Madrid" in str(res)

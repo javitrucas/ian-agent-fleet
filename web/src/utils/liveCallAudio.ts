@@ -144,9 +144,16 @@ export class LiveCallController {
     const tracks = stream.getAudioTracks();
     const micLabel = tracks[0]?.label || "Micrófono del sistema";
 
-    const audioCtx = new AudioContext();
-    if (audioCtx.state === "suspended") {
-      await audioCtx.resume();
+    let audioCtx: AudioContext;
+    try {
+      audioCtx = new AudioContext();
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
+    } catch (err) {
+      // Don't leave the microphone open if audio processing can't start.
+      stream.getTracks().forEach((t) => t.stop());
+      throw err;
     }
 
     const source = audioCtx.createMediaStreamSource(stream);

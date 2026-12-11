@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import React, { Suspense, createContext, lazy, useContext, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -10,6 +10,7 @@ import {
   Copy,
   Info,
   Lightbulb,
+  Link2,
   Sparkles,
   Volume2,
   X,
@@ -17,6 +18,20 @@ import {
 
 const IMAGE_EMBED_RE = /!\[\[([^\|\]]+?\.(?:webp|png|jpe?g|gif|svg))(?:\|([^\]]*))?\]\]/gi;
 const AUDIO_EMBED_RE = /!\[\[([^\|\]]+?\.(?:ogg|mp3|m4a|wav))(?:\|([^\]]*))?\]\]/gi;
+
+// `[[Nota]]` / `[[Nota|alias]]` / `[[Nota#Sección]]` → internal link handled by the notes reader.
+const WIKILINK_RE = /(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g;
+
+/** Opens a wikilink target inside the app (provided by the notes reader). */
+export const WikiLinkContext = createContext<((target: string) => void) | null>(null);
+
+// Obsidian comments (`%% … %%`) are invisible in Obsidian; hide them here too.
+// Fence-aware so Mermaid `%%{init}%%` directives inside code blocks survive.
+function stripObsidianComments(raw: string): string {
+  if (!raw || !raw.includes("%%")) return raw;
+  const parts = raw.split(/(^\s*```[\s\S]*?^\s*```\s*$)/m);
+  return parts.map((part) => (/^\s*```/.test(part) ? part : part.replace(/%%[\s\S]*?%%\n?/g, ""))).join("");
+}
 
 function preprocessObsidianEmbeds(raw: string): string {
   const lines = (raw || "").split(/\r?\n/);
@@ -37,6 +52,10 @@ function preprocessObsidianEmbeds(raw: string): string {
         const cleanPath = pathPart.trim();
         const label = (labelPart || cleanPath.split("/").pop() || "Audio").trim();
         return `[${label}](ian-audio://${encodeURIComponent(cleanPath)})`;
+      });
+      out = out.replace(WIKILINK_RE, (_m, target: string, alias?: string) => {
+        const label = (alias || target).trim().replace(/[[\]]/g, "");
+        return `[${label}](#wiki:${encodeURIComponent(target.trim())})`;
       });
       return out;
     })
@@ -71,7 +90,7 @@ function resolveAssetApiUrl(rawUrl: string): string {
 
 const MermaidArtifact = lazy(() => import("./artifacts/MermaidArtifact"));
 
-type CalloutKind = "summary" | "note" | "todo" | "warning" | "tip" | "important";
+type CalloutKind = "summary" | "note" | "todo" | "warning" | "tip" | "important" | "ian";
 
 interface CalloutSegment {
   kind: "callout";
@@ -135,10 +154,18 @@ const CALLOUT_STYLES: Record<
     label: "Importante",
     Icon: Sparkles,
   },
+  // Agent-managed block: visually "not your text" (dashed, violet = Ian).
+  ian: {
+    border: "border-violet-400/35 border-dashed",
+    bg: "bg-violet-500/[0.06]",
+    titleColor: "text-violet-200",
+    label: "Ian",
+    Icon: Sparkles,
+  },
 };
 
 const CALLOUT_HEADER_RE =
-  /^>\s*\[!(summary|note|todo|warning|tip|important)\]([+-])?(?:\s+(.*))?$/i;
+  /^>\s*\[!(summary|note|todo|warning|tip|important|ian)\]([+-])?(?:\s+(.*))?$/i;
 
 function splitObsidianCallouts(markdown: string): ContentSegment[] {
   const lines = (markdown || "").split(/\r?\n/);
@@ -231,6 +258,7 @@ const MarkdownSegmentView: React.FC<{
   onExpandImage: (src: string, alt: string) => void;
 }> = ({ content, onExpandImage }) => {
   const normalized = useMemo(() => preprocessObsidianEmbeds(content), [content]);
+  const openWikiLink = useContext(WikiLinkContext);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
@@ -272,6 +300,21 @@ const MarkdownSegmentView: React.FC<{
               </span>
             );
           }
+          if (rawHref.startsWith("#wiki:")) {
+            const target = decodeURIComponent(rawHref.slice(6));
+            if (!openWikiLink) return <span className="text-violet-200">{children}</span>;
+            return (
+              <button
+                type="button"
+                onClick={() => openWikiLink(target)}
+                className="wikilink inline items-baseline gap-0.5 text-amber-200 underline decoration-amber-300/40 underline-offset-2 hover:decoration-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-sm"
+                title={`Abrir «${target}»`}
+              >
+                <Link2 className="inline w-3 h-3 mr-0.5 -mt-0.5 opacity-70" aria-hidden="true" />
+                {children}
+              </button>
+            );
+          }
           return (
             <a href={rawHref} target="_blank" rel="noopener noreferrer">
               {children}
@@ -283,16 +326,30 @@ const MarkdownSegmentView: React.FC<{
           <table className="w-full border-collapse text-xs">{children}</table>
         </div>
       ),
-      th: ({ children }) => (
-        <th className="px-3 py-2 text-left font-semibold text-amber-200 bg-white/[0.04] border-b border-white/10">
+      th: ({ children, style }) => (
+        <th
+          style={style}
+          className="px-3 py-2 text-left font-semibold text-amber-200 bg-white/[0.04] border-b border-white/10"
+        >
           {children}
         </th>
       ),
-      td: ({ children }) => (
-        <td className="px-3 py-2 border-b border-white/[0.06] font-mono-tabular align-top">
-          {children}
-        </td>
-      ),
+      // Texto en la fuente normal; cifras con dígitos tabulares y sin partir ("141,47 €" nunca en 2 líneas).
+      td: ({ children, style }) => {
+        const text = React.Children.toArray(children)
+          .map((c) => (typeof c === "string" || typeof c === "number" ? String(c) : ""))
+          .join("")
+          .trim();
+        const numeric = /^[-+−]?[\d.,\s]+\s*(€|%|eur|km|min|h|kg|ppm|kcal)?$/i.test(text);
+        return (
+          <td
+            style={style}
+            className={`px-3 py-2 border-b border-white/[0.06] align-top tabular-nums ${numeric ? "whitespace-nowrap" : ""}`}
+          >
+            {children}
+          </td>
+        );
+      },
       pre: ({ children }) => <>{children}</>,
       code: ({ className, children, ...props }) => {
         const match = /language-([a-zA-Z0-9_-]+)/.exec(className || "");
@@ -337,7 +394,7 @@ interface MarkdownContentProps {
 }
 
 export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ content, className = "" }) => {
-  const segments = useMemo(() => splitObsidianCallouts(content), [content]);
+  const segments = useMemo(() => splitObsidianCallouts(stripObsidianComments(content)), [content]);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
 
   useEffect(() => {

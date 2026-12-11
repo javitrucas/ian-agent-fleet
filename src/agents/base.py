@@ -19,6 +19,7 @@ from src.core.agent_catalog import (
 from src.core.agy_bridge_client import check_agy_bridge_health, is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
+from src.core.confirmations import guard_tools
 from src.core.interfaces import (
     AgentExecutionResult,
     LLMClient,
@@ -27,6 +28,7 @@ from src.core.interfaces import (
     ToolSpec,
 )
 from src.core.parallel import run_parallel_sync
+from src.core.vault_provenance import vault_author_var, vault_origin_var
 
 if TYPE_CHECKING:
     from src.core.tracing import TurnTracer
@@ -168,13 +170,25 @@ class SpecialistAgent:
         self.description = description
         self.system_prompt_builder = system_prompt_builder
         self.model_name = model_name
+        # Destructive tools can only be approved by the user, never by the model.
+        tools = guard_tools(list(tools), db)
         self.tools = tools
         self._tool_map = {t.name: t for t in tools}
         self.llm_client = llm_client
         self.db = db
         self.settings = settings
 
-    def run(
+    def run(self, *, session_id: str, **kwargs: Any) -> AgentExecutionResult:
+        """Execute the specialist task, binding the session id for tools and confirmations."""
+        from src.tools.calendar_api import current_session_var
+
+        token = current_session_var.set(session_id)
+        try:
+            return self._run_impl(session_id=session_id, **kwargs)
+        finally:
+            current_session_var.reset(token)
+
+    def _run_impl(
         self,
         *,
         session_id: str,
@@ -455,10 +469,16 @@ class SpecialistAgent:
                 def _make_tool_runner(idx_pos: int) -> Callable[[], tuple[dict[str, Any], str, int, int]]:
                     c_obj, c_id, _, _ = prepared[idx_pos]
                     tool_obj = self._tool_map[c_obj.name]
+                    # Vault provenance: tools run on behalf of the user ("pedido") unless an
+                    # autonomous job already marked this context as "agente". Captured here
+                    # because parallel runners may execute in a fresh context.
+                    origin_now = vault_origin_var.get()
 
                     def _exec() -> tuple[dict[str, Any], str, int, int]:
                         sp_start = tracer.start_offset_ms() if tracer else 0
                         t_start = time.perf_counter()
+                        tok_origin = vault_origin_var.set(origin_now)
+                        tok_author = vault_author_var.set(self.name)
                         try:
                             raw_res = tool_obj.func(**c_obj.args)
                             pl = raw_res if isinstance(raw_res, dict) else {"result": raw_res}
@@ -467,6 +487,9 @@ class SpecialistAgent:
                             logger.exception("Error ejecutando herramienta %s en %s", c_obj.name, self.name)
                             pl = {"status": "error", "message": str(exc)}
                             st = "error"
+                        finally:
+                            vault_author_var.reset(tok_author)
+                            vault_origin_var.reset(tok_origin)
                         dur = max(0, int((time.perf_counter() - t_start) * 1000))
                         return pl, st, sp_start, dur
 
@@ -588,7 +611,12 @@ def current_datetime_context(timezone_name: str) -> str:
     except ZoneInfoNotFoundError:
         tz = timezone.utc
     now = datetime.now(tz)
-    return f"Fecha y hora actual ({timezone_name}): {now.strftime('%Y-%m-%d %H:%M')} (ISO: {now.isoformat()})"
+    # Include the weekday explicitly: models otherwise guess it (and often get it wrong).
+    weekday = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")[now.weekday()]
+    return (
+        f"Fecha y hora actual ({timezone_name}): {weekday} {now.strftime('%Y-%m-%d %H:%M')} "
+        f"(ISO: {now.isoformat()})"
+    )
 
 
 _WRITING_TONE_INSTRUCTIONS: dict[str, str] = {

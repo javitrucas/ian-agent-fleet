@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.database import Database
+from src.core.vault_provenance import autonomous_writer
 
 if TYPE_CHECKING:
     from src.tools.calendar_api import CalendarService
@@ -134,16 +135,20 @@ class FleetAutonomyEngine:
         self.timezone_name = timezone_name or "Europe/Madrid"
         self._last_run_monotonic: dict[str, float] = {}
         self._run_lock = asyncio.Lock()
+        # Set by the entrypoint once Telegram is up, so workflows triggered from the web
+        # or webhooks (which mark events as processed) still notify on Telegram.
+        self.default_telegram_send_fn: Callable[[str], Any] | None = None
 
     async def _send_telegram(
         self,
         telegram_send_fn: Callable[[str], Any] | None,
         text: str,
     ) -> None:
-        if telegram_send_fn is None or not text.strip():
+        send_fn = telegram_send_fn or self.default_telegram_send_fn
+        if send_fn is None or not text.strip():
             return
         try:
-            res = telegram_send_fn(text)
+            res = send_fn(text)
             if inspect.isawaitable(res):
                 await res
         except Exception as exc:
@@ -403,14 +408,16 @@ class FleetAutonomyEngine:
                     )
                 )
                 try:
-                    obsidian_res = self.vault_service.upsert_note(
-                        folder="Gimnasio",
-                        title=f"Entrenos_{start_dt.strftime('%Y-%m')}",
-                        content=md_body,
-                        tags=["entreno", "garmin", _slugify_sport(sport_type)],
-                        summary=f"Registro automático de {cal_title}",
-                        mode="append_dated_section",
-                    )
+                    # Automatic log -> agent zone (`_ian/Gimnasio/Entrenos_YYYY-MM.md`), one file per month.
+                    with autonomous_writer("trainer"):
+                        obsidian_res = self.vault_service.upsert_note(
+                            folder="Gimnasio",
+                            title=f"Entrenos_{start_dt.strftime('%Y-%m')}",
+                            content=md_body,
+                            tags=["entreno", "garmin", _slugify_sport(sport_type)],
+                            summary=f"Registro automático de entrenos de {start_dt.strftime('%Y-%m')}",
+                            mode="append_dated_section",
+                        )
                 except Exception as exc:
                     obsidian_res = {"status": "error", "message": str(exc)}
 

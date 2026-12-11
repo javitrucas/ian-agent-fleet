@@ -345,15 +345,21 @@ class RepoEngineerService:
             target = self.vault_service._resolve_safe_path(obs_path)
             self.vault_service._git_backup_before_write(f"engineer proposal {clean_slug}")
             target.parent.mkdir(parents=True, exist_ok=True)
+            from src.core.vault_provenance import current_origin, stamp_new_note
             from src.tools.obsidian import _render_markdown
 
             target.write_text(
                 _render_markdown(
-                    {
-                        "tags": ["ingenieria", "propuesta", status],
-                        "updated": date.today().isoformat(),
-                        "summary": summary.strip(),
-                    },
+                    stamp_new_note(
+                        {
+                            "title": title,
+                            "tags": ["ingenieria", "propuesta", status],
+                            "updated": date.today().isoformat(),
+                            "summary": summary.strip(),
+                        },
+                        origin=current_origin(),
+                        author="engineer",
+                    ),
                     body,
                 ),
                 encoding="utf-8",

@@ -84,3 +84,14 @@ def test_settings_validate_for_runtime_errors(tmp_path: Path) -> None:
 
     ok_mock = Settings(**{**base, "use_mock_llm": True})
     ok_mock.validate_for_runtime()
+
+
+def test_chat_history_keeps_reply_agent(tmp_path) -> None:
+    from src.core.database import Database
+
+    db = Database(tmp_path / "t.db")
+    db.add_message("web:x", "user", "hola")
+    db.add_message("web:x", "assistant", "gráfico listo", agent_id="graphics")
+    hist = db.get_chat_history("web:x")
+    assert "agent_id" not in hist[0]
+    assert hist[1]["agent_id"] == "graphics"
