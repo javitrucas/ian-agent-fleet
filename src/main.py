@@ -33,6 +33,7 @@ async def _run_services(settings: Settings) -> None:
         db=container.db,
         tts_provider=container.tts_provider,
     )
+    bot_adapter.data_analysis_service = container.data_analysis_service
     tg_app = bot_adapter.build_application()
     if container.flashcard_service is not None:
         register_flashcard_handlers(tg_app, container.flashcard_service, settings.telegram_allowed_user_id)

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import io
 import logging
+from typing import Any
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction
@@ -86,6 +87,7 @@ class TelegramBotAdapter:
         self.orchestrator = orchestrator
         self.db = db
         self.tts_provider = tts_provider
+        self.data_analysis_service: Any | None = None
 
     def _is_authorized(self, update: Update) -> bool:
         user = update.effective_user
@@ -466,6 +468,38 @@ class TelegramBotAdapter:
         await self._send_reply(update, result.reply, reply_markup=keyboard)
         await self._send_visual_artifacts(update, getattr(result, "visual_artifacts", []))
 
+    async def handle_data_document(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """CSV / Excel / JSON documents → dataset for Natalia (Analista de datos)."""
+        from src.tools.data_analysis import dataset_prompt, is_data_file
+
+        if not self._is_authorized(update) or not update.message or not update.message.document:
+            return
+        doc = update.message.document
+        name = doc.file_name or "datos.csv"
+        svc = self.data_analysis_service
+        if svc is None or not is_data_file(name, doc.mime_type or ""):
+            await self._send_reply(update, "Puedo analizar archivos CSV, TSV, Excel o JSON. Este formato no lo leo todavía.")
+            return
+        if (doc.file_size or 0) > _MAX_PHOTO_BYTES:
+            await self._send_reply(update, "⚠️ El archivo supera el límite de 15 MB.")
+            return
+        session_id = self._session_id(update)
+        await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.TYPING)
+        try:
+            tg_file = await context.bot.get_file(doc.file_id)
+            raw = bytes(await tg_file.download_as_bytearray())
+            meta = await asyncio.to_thread(svc.create_from_file, raw, name, session_id=session_id)
+            result = await asyncio.to_thread(
+                self.orchestrator.handle_user_message, session_id, dataset_prompt(meta, name, update.message.caption or "")
+            )
+        except Exception as exc:
+            logger.exception("Error procesando dataset en Telegram")
+            await self._send_reply(update, f"⚠️ No he podido analizar el archivo: {str(exc)[:200]}")
+            return
+        keyboard = _build_confirmation_keyboard(result.pending_confirmations)
+        await self._send_reply(update, result.reply, reply_markup=keyboard)
+        await self._send_visual_artifacts(update, getattr(result, "visual_artifacts", []))
+
     async def handle_confirmation_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
@@ -522,6 +556,7 @@ class TelegramBotAdapter:
         application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))
         application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.handle_photo))
         application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.handle_voice_or_audio))
+        application.add_handler(MessageHandler(filters.Document.ALL & ~filters.Document.IMAGE, self.handle_data_document))
         application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message))
         return application
 

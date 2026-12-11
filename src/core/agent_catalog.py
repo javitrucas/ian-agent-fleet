@@ -103,16 +103,16 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
     "graphics": AgentProfile(
         id="graphics",
         name="Natalia",
-        profession="Grafista",
+        profession="Analista de datos",
         color="#FB7185",
         voice="es-ES-ElviraNeural",
         rate="+6%",
         pitch="+8Hz",
         skills=(
-            "Gráficas editoriales interactivas (ranking, curvas y anillos)",
-            "Tablas comparativas de lectura limpia",
-            "Renderizado SVG/PNG nítido para Telegram",
-            "Sincronía automática oscuro y claro",
+            "Correlaciones, PCA, clustering y regresión con pandas y scikit-learn",
+            "Series temporales: tendencia, estacionalidad y anomalías",
+            "Gráficas matplotlib/seaborn de todo tipo, sin código en el chat",
+            "Analiza CSV y Excel que subas al chat",
         ),
     ),
     "memory": AgentProfile(

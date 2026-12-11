@@ -88,11 +88,11 @@ const PERSONALITY_PROMPTS: Record<
     ],
   },
   graphics: {
-    bio: "Transformo tus cifras de gastos o agenda en rankings claros, curvas suaves y tablas interactivas integradas en el chat.",
+    bio: "Analizo tus datos con pandas y scikit-learn: patrones, correlaciones, PCA, segmentos, tendencias y anomalías, con gráficas claras y sin código en el chat. Súbeme un CSV o Excel y lo exploro.",
     prompts: [
-      "Hazme una gráfica de gastos de este mes",
-      "Compara mis gastos frente a la media histórica",
-      "Muéstrame una tabla visual con mis categorías",
+      "¿Qué se correlaciona con mis gastos este año?",
+      "Analiza la tendencia y las anomalías de mis pasos diarios",
+      "Hazme un PCA y agrupa este CSV en segmentos",
     ],
   },
   memory: {

@@ -1782,7 +1782,7 @@ export function App() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,audio/*"
+                accept="image/*,audio/*,.csv,.tsv,.xlsx,.xls,.json,.jsonl"
                 className="hidden"
                 onChange={(e) => {
                   const chosen = e.target.files?.[0] || null;
@@ -1794,8 +1794,8 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  aria-label="Adjuntar imagen o audio"
-                  title="Adjuntar foto (ticket, pizarra, comida) o audio para Ian y Obsidian"
+                  aria-label="Adjuntar imagen, audio o datos"
+                  title="Adjuntar foto, audio o datos (CSV/Excel) para que Natalia los analice"
                   className="pressable p-2 rounded-full text-slate-300 hover:text-amber-300 hover:bg-white/5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   <Paperclip className="w-4 h-4" aria-hidden="true" />

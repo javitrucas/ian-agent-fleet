@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.core.client_location import set_client_location
+from src.tools.data_analysis import dataset_prompt, is_data_file
 from src.core.agent_catalog import (
     AGENT_CATALOG,
     AVAILABLE_ENGINEER_SDK_MODELS,
@@ -606,19 +607,34 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         ext = Path(original_name).suffix.lower()
         is_audio = mime_type.startswith("audio/") or ext in {".ogg", ".mp3", ".m4a", ".wav", ".webm"}
         is_image = mime_type.startswith("image/") or ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-        if not is_audio and not is_image:
-            raise HTTPException(status_code=400, detail="Solo se admiten imágenes o archivos de audio.")
-        kind = "audio" if is_audio else "image"
+        analysis_svc = getattr(container, "data_analysis_service", None)
+        is_data = analysis_svc is not None and is_data_file(original_name, mime_type) and not is_audio and not is_image
+        if not is_audio and not is_image and not is_data:
+            raise HTTPException(
+                status_code=400, detail="Solo se admiten imágenes, audio o datos (CSV, TSV, Excel, JSON)."
+            )
+        kind = "audio" if is_audio else ("dataset" if is_data else "image")
 
-        staged, result = await asyncio.to_thread(
-            container.orchestrator.handle_user_media,
-            session_id=session_id,
-            raw_bytes=raw_bytes,
-            mime_type=mime_type,
-            original_name=original_name,
-            kind=kind,
-            caption=caption,
-        )
+        staged = None
+        if is_data:
+            try:
+                meta = await asyncio.to_thread(
+                    analysis_svc.create_from_file, raw_bytes, original_name, session_id=session_id
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"No he podido leer el archivo de datos: {str(exc)[:200]}") from exc
+            message = dataset_prompt(meta, original_name, caption)
+            result = await asyncio.to_thread(container.orchestrator.handle_user_message, session_id, message)
+        else:
+            staged, result = await asyncio.to_thread(
+                container.orchestrator.handle_user_media,
+                session_id=session_id,
+                raw_bytes=raw_bytes,
+                mime_type=mime_type,
+                original_name=original_name,
+                kind=kind,
+                caption=caption,
+            )
         voice_policy = await asyncio.to_thread(_get_voice_reply_policy, container)
         reply_agent = next((a for a in reversed(result.agents_used) if a != "orchestrator"), "orchestrator")
         speak_now = _should_speak(voice_policy, kind == "audio", speak)

@@ -189,8 +189,12 @@ class OrchestratorService:
             else ""
         )
         graphics_desc = (
-            "6. `delegate_to_graphics` (Natalia - Grafista): Para crear gráficas, diagramas o tablas visuales interactivas "
-            "(siempre que el usuario pida una gráfica, comparativa visual, evolución o tabla visual enriquecida, pásale los datos reales).\n"
+            "6. `delegate_to_graphics` (Natalia - Analista de datos): Para ANALIZAR datos y crear gráficas: patrones, correlaciones, "
+            "PCA, clustering, regresión, series temporales (tendencia, estacionalidad, anomalías), distribuciones, comparación de grupos, "
+            "y cualquier gráfica (matplotlib/seaborn) o tabla visual. Pásale SIEMPRE los datos reales completos (consúltalos antes a "
+            "Jaime/Matías/Claudia si hace falta) o el id `ds_...` de un dataset subido; no resumas los datos antes de dárselos. "
+            "Su respuesta nunca incluye código: no lo añadas tú tampoco. Transmite sus conclusiones y cifras tal cual (puedes "
+            "resumir), SIN añadir interpretaciones o causas que ella no haya dado, y sin mencionar ids internos (ds_...) ni fórmulas LaTeX.\n"
             if self.graphics_agent
             else ""
         )
@@ -816,7 +820,7 @@ class OrchestratorService:
             tools.append(
                 ToolSpec(
                     name="delegate_to_graphics",
-                    description="Delega en Natalia (Grafista) para generar gráficas, diagramas o tablas interactivas HTML/SVG y PNG.",
+                    description="Delega en Natalia (Analista de datos): análisis estadístico (correlaciones, PCA, clustering, regresión, series temporales) y gráficas. Incluye en `task` los datos reales o el id ds_... del dataset.",
                     parameters={
                         "type": "object",
                         "properties": {

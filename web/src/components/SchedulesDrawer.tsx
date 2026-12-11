@@ -35,7 +35,7 @@ const AGENTS: Array<{ id: string; name: string; role: string; color: string }> =
   { id: "librarian", name: "Aitor", role: "Bibliotecario", color: "#FBBF24" },
   { id: "finance", name: "Jaime", role: "Economista", color: "#34D399" },
   { id: "engineer", name: "Valencia", role: "Ingeniero", color: "#A78BFA" },
-  { id: "graphics", name: "Natalia", role: "Grafista", color: "#FB7185" },
+  { id: "graphics", name: "Natalia", role: "Analista de datos", color: "#FB7185" },
   { id: "memory", name: "Maia", role: "Memoria", color: "#F472B6" },
   { id: "music", name: "Sofía", role: "Música", color: "#1DB954" },
   { id: "trainer", name: "Matías", role: "Entrenador", color: "#FC4C02" },

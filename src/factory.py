@@ -9,6 +9,7 @@ from src.agents.calendar_agent import build_calendar_agent
 from src.agents.engineer import build_engineer_agent
 from src.agents.finance_agent import build_finance_agent
 from src.agents.graphic_agent import build_graphics_agent
+from src.tools.data_analysis import DataAnalysisService
 from src.agents.librarian import build_librarian_agent
 from src.agents.memory_agent import build_memory_agent
 from src.agents.music_agent import build_music_agent
@@ -79,6 +80,7 @@ class AppContainer:
     engineering_service: EngineeringTaskService | None = None
     flashcard_service: FlashcardService | None = None
     browser_service: BrowserService | None = None
+    data_analysis_service: DataAnalysisService | None = None
     schedule_loop_owner: str = ""
 
 
@@ -166,6 +168,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         flashcards_hook=flashcards_schedule_hook(flashcard_service),
     )
     graphics_service = GraphicsService()
+    data_analysis_service = DataAnalysisService(db, settings.db_path.parent)
     spotify_service = SpotifyService(
         use_mock=settings.use_mock_spotify,
         client_id=settings.spotify_client_id,
@@ -256,6 +259,7 @@ def build_app_container(settings: Settings) -> AppContainer:
     )
     graphics_agent = build_graphics_agent(
         graphics_service=graphics_service,
+        data_analysis_service=data_analysis_service,
         llm_client=llm_client,
         db=db,
         settings=settings,
@@ -406,6 +410,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         engineering_service=engineering_service,
         flashcard_service=flashcard_service,
         browser_service=browser_service,
+        data_analysis_service=data_analysis_service,
     )
 
 

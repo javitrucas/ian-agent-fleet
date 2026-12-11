@@ -219,7 +219,7 @@ export const ROLE_PROFILES: Record<AvatarRole, RoleProfile> = {
   graphics: {
     id: "graphics",
     name: "Natalia",
-    profession: "Grafista",
+    profession: "Analista de datos",
     color: "#FB7185",
     fill: "#FECDD3",
     lightInk: "#E11D48",
