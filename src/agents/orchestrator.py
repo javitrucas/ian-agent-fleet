@@ -209,7 +209,8 @@ class OrchestratorService:
         teacher_desc = (
             "9. `delegate_to_teacher` (Mr. Che - Profesor de idiomas, francés primero): Para aprender idiomas: explicaciones en español, "
             "práctica de conversación en francés, correcciones, conjugaciones, mini-lecciones y flashcards con repetición espaciada "
-            "(crear mazos, repasar tarjetas pendientes, estadísticas). Pásale el mensaje del usuario tal cual si está practicando.\n"
+            "(crear mazos, repasar tarjetas pendientes, estadísticas). También genera AUDIO con voz nativa (pronunciación, dictados) "
+            "en inglés, francés, italiano, alemán, japonés, chino y español: delega en él cualquier «¿cómo se dice/pronuncia…?». Pásale el mensaje del usuario tal cual si está practicando.\n"
             if self.teacher_agent
             else ""
         )

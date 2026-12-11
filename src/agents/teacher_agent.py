@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
+import html as html_lib
+import uuid
 from typing import Any
 
 from src.agents.base import SpecialistAgent, current_datetime_context
 from src.config import Settings
 from src.core.database import Database
-from src.core.flashcards import GRADES, LANGUAGE_NAMES_ES, FlashcardService
-from src.core.interfaces import LLMClient, ToolSpec
+from src.core.flashcards import GRADES, LANGUAGE_NAMES_ES, LANGUAGE_VOICES, FlashcardService, normalize_language
+from src.core.interfaces import LLMClient, ToolSpec, VisualArtifact
 
 TEACHER_AGENT_NAME = "teacher"
 # Tool that must be listed in CONFIRMATION_GATED_TOOLS (src/core/confirmations.py).
@@ -148,7 +151,7 @@ def build_flashcard_tools(service: FlashcardService, vault_service: Any | None =
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "Nombre del mazo (ej. 'Francés - La casa')."},
-                    "language": {"type": "string", "description": "Código ISO del idioma objetivo: fr, en, it, de, pt. Por defecto fr."},
+                    "language": {"type": "string", "description": "Código ISO del idioma objetivo: fr, en, it, de, ja, zh, es, pt. Por defecto fr."},
                     "description": {"type": "string"},
                     "native_language": {"type": "string", "description": "Idioma del reverso (por defecto es)."},
                 },
@@ -338,6 +341,89 @@ def _build_level_tool(memory_store: Any) -> ToolSpec:
     )
 
 
+def _attach_audio_artifact(mp3: bytes, *, text: str, language: str, voice: str, slow: bool) -> str | None:
+    """Publish a playable audio player in the chat (web) / an mp3 (Telegram) for this turn."""
+    try:
+        from src.tools.graphics import current_artifacts_var
+
+        bucket = current_artifacts_var.get()
+    except Exception:
+        bucket = None
+    if bucket is None:
+        return None
+    artifact_id = f"audio_{uuid.uuid4().hex[:10]}"
+    b64 = base64.b64encode(mp3).decode("ascii")
+    lang_name = LANGUAGE_NAMES_ES.get(language, language.upper())
+    safe_text = html_lib.escape(text)
+    meta = f"{lang_name} · {voice.split('-')[-1].replace('Neural', '')}{' · lento' if slow else ''}"
+    html_doc = (
+        "<!doctype html><html><head><meta charset='utf-8'><style>"
+        "body{margin:0;background:transparent;font-family:system-ui,sans-serif;color:#e2e8f0}"
+        ".c{border:1px solid rgba(129,140,248,.35);border-radius:12px;padding:10px 12px;background:rgba(129,140,248,.08)}"
+        ".t{font-size:15px;line-height:1.45;margin:0 0 4px}.m{font-size:11px;opacity:.7;margin:0 0 8px}"
+        "audio{width:100%;height:36px}</style></head><body><div class='c'>"
+        f"<p class='t' lang='{html_lib.escape(language)}'>{safe_text}</p><p class='m'>🔊 {html_lib.escape(meta)}</p>"
+        f"<audio controls preload='auto' src='data:audio/mpeg;base64,{b64}'></audio></div>"
+        "<script>const s=()=>parent.postMessage({type:'ian-visual-height',height:document.body.scrollHeight},'*');"
+        "window.addEventListener('load',s);setTimeout(s,300);</script></body></html>"
+    )
+    bucket.append(
+        VisualArtifact(
+            artifact_id=artifact_id,
+            title=f"Audio · {lang_name}",
+            kind="audio",
+            summary=text[:300],
+            html=html_doc,
+            svg="",
+            png_b64=None,
+            spec={"agent": "teacher", "audio_b64": b64, "mime_type": "audio/mpeg", "language": language, "voice": voice, "text": text},
+        )
+    )
+    return artifact_id
+
+
+def _build_speech_tool(service: FlashcardService) -> ToolSpec:
+    supported = ", ".join(f"{code} ({LANGUAGE_NAMES_ES.get(code, code)})" for code in LANGUAGE_VOICES)
+
+    def speak_text(text: str, language: str = "fr", voice: str = "female", slow: bool = False) -> dict[str, Any]:
+        lang = normalize_language(language, default="fr")
+        try:
+            path, voice_id = service.speech_for_text(text, lang, voice, bool(slow))
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
+        except Exception as exc:  # network / TTS backend
+            return {"status": "error", "error": f"No se pudo generar el audio: {str(exc)[:160]}"}
+        artifact_id = _attach_audio_artifact(
+            path.read_bytes(), text=text.strip(), language=lang, voice=voice_id, slow=bool(slow)
+        )
+        return {
+            "status": "ok",
+            "language": lang,
+            "voice": voice_id,
+            "artifact_id": artifact_id,
+            "nota": "El reproductor de audio ya aparece en el chat; no pegues enlaces ni base64.",
+        }
+
+    return ToolSpec(
+        name="speak_text",
+        description=(
+            "Genera audio con voz nativa (TTS neural) de una palabra, frase o diálogo corto y lo muestra como "
+            f"reproductor en el chat. Idiomas: {supported}. Úsalo para modelar pronunciación, dictados y escucha."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Texto a pronunciar (máx. ~600 caracteres), escrito en el idioma indicado (japonés/chino en su escritura nativa)."},
+                "language": {"type": "string", "description": "Código ISO: es, en, fr, it, de, ja, zh (también pt)."},
+                "voice": {"type": "string", "description": "female (por defecto) o male."},
+                "slow": {"type": "boolean", "description": "true para una lectura más lenta (principiantes, dictados)."},
+            },
+            "required": ["text", "language"],
+        },
+        func=speak_text,
+    )
+
+
 def build_teacher_agent(
     flashcard_service: FlashcardService,
     llm_client: LLMClient,
@@ -370,13 +456,18 @@ def build_teacher_agent(
         )
         return (
             "Eres **Mr. Che**, el Profesor de idiomas de la flota: bilingüe español–francés, paciente, cercano y exigente "
-            "con cariño. Ahora mismo enseñas sobre todo **francés** a un hispanohablante, pero tus mazos admiten otros "
-            "idiomas (parámetro `language`: fr, en, it, de, pt).\n"
+            "con cariño. Ahora mismo enseñas sobre todo **francés** a un hispanohablante, pero también das clase y generas "
+            "audio en inglés, italiano, alemán, japonés, chino y español (parámetro `language`: en, fr, it, de, ja, zh, es; "
+            "también pt). Si el usuario practica otro idioma, aplica estas mismas reglas a ese idioma.\n"
             f"{current_datetime_context(settings.timezone)}\n\n"
             "HERRAMIENTAS:\n"
             "- `create_deck`, `add_flashcards`, `list_decks`, `edit_flashcard`, `delete_flashcard`: gestión de flashcards.\n"
             "- `get_due_cards`, `review_card`, `flashcard_stats`: repaso con repetición espaciada (SM-2 tipo Anki).\n"
             "- `delete_deck`: borrar un mazo entero; el sistema pide confirmación al usuario, tú nunca la das.\n"
+            "- `speak_text`: genera AUDIO con voz nativa (es, en, fr, it, de, ja, zh) y lo pone como reproductor en el chat. "
+            "Úsalo cuando pida oír cómo se dice algo, para modelar pronunciación, dictados o ejercicios de escucha "
+            "(`slow=true` para principiantes). Una llamada por frase o bloque corto; en japonés/chino escribe el texto en "
+            "su escritura nativa y da la lectura (romaji/pinyin) en tu respuesta, no dentro del audio.\n"
             f"{vault_line}{level_line}{web_line}\n"
             "CÓMO ENSEÑAS:\n"
             "1. Explicas en **español** y practicas en **francés**. Escribe siempre el francés con tildes y signos correctos "
@@ -409,6 +500,7 @@ def build_teacher_agent(
         )
 
     tools = build_flashcard_tools(flashcard_service, vault_service)
+    tools.append(_build_speech_tool(flashcard_service))
     if vault_service is not None:
         tools.extend(_build_lesson_tools(vault_service))
     if memory_store is not None and hasattr(memory_store, "save_fact_memory"):
@@ -419,8 +511,8 @@ def build_teacher_agent(
     return SpecialistAgent(
         name=TEACHER_AGENT_NAME,
         description=(
-            "Profesor de idiomas (francés ↔ español): clases, conversación, corrección, conjugaciones, "
-            "flashcards con repetición espaciada y quizzes."
+            "Profesor de idiomas (francés, inglés, italiano, alemán, japonés, chino, español): clases, conversación, "
+            "corrección, conjugaciones, audio con voz nativa, flashcards con repetición espaciada y quizzes."
         ),
         system_prompt_builder=_prompt,
         model_name=settings.specialist_model,

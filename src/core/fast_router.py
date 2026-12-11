@@ -106,7 +106,7 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "teacher",
         re.compile(
             r"\b(franc[eé]s|french|fran[cç]ais|flashcards?|tarjetas|vocabulario|conjuga(?:r|ci[oó]n|ciones)?|idiomas?|"
-            r"profe(?:sora?)?|mr\.?\s*che|repaso|repasar|pronuncia(?:r|ci[oó]n)?|traduce|traducir|gram[aá]tica|aprender)\b",
+            r"en\s+(?:japon[eé]s|chino|mandar[ií]n)|c[oó]mo\s+se\s+dice|profe(?:sora?)?|mr\.?\s*che|repaso|repasar|pronuncia(?:r|ci[oó]n)?|traduce|traducir|gram[aá]tica|aprender)\b",
             re.IGNORECASE,
         ),
     ),
@@ -132,7 +132,7 @@ _CLASSIFIER_SYSTEM = (
     "Clasifica el turno del usuario en UNA sola línea JSON: "
     '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer|teacher|browser"}.\n'
     "- direct_chat: saludo, charla general, pregunta simple respondible con contexto en vivo sin herramientas.\n"
-    "- single_agent: petición clara de UN solo especialista (librarian, calendar, finance, graphics, engineer, memory, music, trainer, teacher=idiomas/francés/flashcards, browser=navegar webs/vuelos/hoteles/compras).\n"
+    "- single_agent: petición clara de UN solo especialista (librarian, calendar, finance, graphics, engineer, memory, music, trainer, teacher=idiomas/francés/inglés/italiano/alemán/japonés/chino/pronunciación/flashcards, browser=navegar webs/vuelos/hoteles/compras).\n"
     "- multi_agent: combina >=2 dominios (ej. finanzas+gráfica, entreno+música, agenda+notas) o control de flota/modelos."
 )
 

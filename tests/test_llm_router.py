@@ -434,3 +434,31 @@ def test_router_escalates_503_cooldown_and_resets_on_success() -> None:
     router._record_success("gemma-4-31b-it", "google", 500)
     _, cd_after = router._record_failure("gemma-4-31b-it", RuntimeError("503 UNAVAILABLE"))
     assert cd_after == 20.0
+
+
+def test_media_calls_never_send_router_mode_as_gemini_model() -> None:
+    """GEMINI_MODEL=auto must not reach the Gemini API as model 'auto' (404 on web voice notes)."""
+
+    class _MediaGemini(GoogleGenAIClient):
+        def __init__(self) -> None:
+            self._preferred_embed_model = None
+            self._cooldown_until = {}
+            self._last_cooldown_error = {}
+            self.models: list[str] = []
+
+        def transcribe_audio(self, *, audio_bytes: bytes, mime_type: str, model: str) -> str:
+            self.models.append(model)
+            return "hola"
+
+        def analyze_image(self, *, image_bytes: bytes, mime_type: str, prompt: str, model: str) -> str:
+            self.models.append(model)
+            return "foto"
+
+    gem = _MediaGemini()
+    router = ResilientLLMRouter(gemini_client=gem)
+    for mode in ("auto", "AUTO-SMART", "", "groq/llama-3.3-70b-versatile"):
+        assert router.transcribe_audio(audio_bytes=b"x", mime_type="audio/webm", model=mode) == "hola"
+        router.analyze_image(image_bytes=b"x", model=mode)
+    assert all(m.startswith("gemini") for m in gem.models), gem.models
+    router.transcribe_audio(audio_bytes=b"x", model="gemini-3.5-flash")
+    assert gem.models[-1] == "gemini-3.5-flash"

@@ -59,8 +59,40 @@ LANGUAGE_VOICES: dict[str, str] = {
     "it": "it-IT-ElsaNeural",
     "de": "de-DE-KatjaNeural",
     "pt": "pt-PT-RaquelNeural",
+    "ja": "ja-JP-NanamiNeural",
+    "zh": "zh-CN-XiaoxiaoNeural",
 }
-ALT_LANGUAGE_VOICES: dict[str, str] = {"fr": "fr-FR-HenriNeural", "es": "es-ES-AlvaroNeural"}
+# Male alternative per language (used when the teacher asks for voice="male").
+ALT_LANGUAGE_VOICES: dict[str, str] = {
+    "fr": "fr-FR-HenriNeural",
+    "es": "es-ES-AlvaroNeural",
+    "en": "en-GB-RyanNeural",
+    "it": "it-IT-DiegoNeural",
+    "de": "de-DE-ConradNeural",
+    "pt": "pt-PT-DuarteNeural",
+    "ja": "ja-JP-KeitaNeural",
+    "zh": "zh-CN-YunxiNeural",
+}
+# Common aliases the LLM may send instead of ISO 639-1 codes.
+LANGUAGE_ALIASES: dict[str, str] = {
+    "jp": "ja", "cn": "zh", "ch": "zh", "gb": "en", "uk": "en", "us": "en", "ge": "de",
+    "frances": "fr", "francés": "fr", "french": "fr", "ingles": "en", "inglés": "en", "english": "en",
+    "italiano": "it", "italian": "it", "aleman": "de", "alemán": "de", "german": "de", "deutsch": "de",
+    "japones": "ja", "japonés": "ja", "japanese": "ja", "chino": "zh", "mandarin": "zh", "mandarín": "zh",
+    "chinese": "zh", "espanol": "es", "español": "es", "spanish": "es", "portugues": "pt", "portugués": "pt",
+}
+SPEECH_MAX_CHARS = 600
+
+
+def normalize_language(language: str | None, default: str = "es") -> str:
+    """Map 'fr-FR', 'Japonés', 'jp'... to an ISO 639-1 code we have voices for (or the raw code)."""
+    raw = (language or "").strip().lower()
+    if not raw:
+        return default
+    if raw in LANGUAGE_ALIASES:
+        return LANGUAGE_ALIASES[raw]
+    base = raw.replace("_", "-").split("-")[0]
+    return LANGUAGE_ALIASES.get(base, base)
 
 LANGUAGE_NAMES_ES: dict[str, str] = {
     "fr": "Francés",
@@ -69,6 +101,8 @@ LANGUAGE_NAMES_ES: dict[str, str] = {
     "it": "Italiano",
     "de": "Alemán",
     "pt": "Portugués",
+    "ja": "Japonés",
+    "zh": "Chino",
 }
 
 _SCHEMA = """
@@ -757,9 +791,54 @@ class FlashcardService:
         }
 
     # ------------------------------------------------------------------ audio
-    def voice_for(self, language: str) -> str:
-        lang = (language or "es").lower().split("-")[0]
+    def voice_for(self, language: str, gender: str = "female") -> str:
+        lang = normalize_language(language)
+        if (gender or "").lower().startswith(("m", "h")) and lang in ALT_LANGUAGE_VOICES:
+            return ALT_LANGUAGE_VOICES[lang]
         return LANGUAGE_VOICES.get(lang, LANGUAGE_VOICES["es"])
+
+    async def speech_for_text_async(
+        self, text: str, language: str = "fr", gender: str = "female", slow: bool = False
+    ) -> tuple[Path, str]:
+        """Cached mp3 for free text in a given language (Mr. Che's `speak_text`). Returns (path, voice)."""
+        clean = _speech_text(text)[:SPEECH_MAX_CHARS].strip()
+        if not clean:
+            raise ValueError("No hay texto que pronunciar.")
+        lang = normalize_language(language, default="fr")
+        if lang not in LANGUAGE_VOICES:
+            supported = ", ".join(sorted(LANGUAGE_VOICES))
+            raise ValueError(f"Idioma '{language}' sin voz disponible. Usa uno de: {supported}.")
+        voice = self.voice_for(lang, gender)
+        rate = "-25%" if slow else "-8%"
+        path = self._audio_path(f"{rate}|{clean}", voice)
+        if path.is_file() and path.stat().st_size > 0:
+            return path, voice
+        if self.tts_factory is _edge_tts_mp3:
+            produced = _edge_tts_mp3(clean, voice, rate=rate)
+        else:
+            produced = self.tts_factory(clean, voice)
+        audio = await produced if inspect.isawaitable(produced) else produced
+        if not audio:
+            raise RuntimeError("El motor de voz no devolvió audio.")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(bytes(audio))
+        tmp.replace(path)
+        return path, voice
+
+    def speech_for_text(
+        self, text: str, language: str = "fr", gender: str = "female", slow: bool = False
+    ) -> tuple[Path, str]:
+        """Sync wrapper for :meth:`speech_for_text_async`, safe even if a loop runs on this thread."""
+        coro_factory = lambda: self.speech_for_text_async(text, language, gender, slow)  # noqa: E731
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro_factory())
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(lambda: asyncio.run(coro_factory())).result()
 
     def _audio_target(self, card_id: int, side: str) -> tuple[str, str]:
         card = self.get_card(card_id)
@@ -843,11 +922,11 @@ class FlashcardService:
         return res if isinstance(res, dict) else {"status": "ok", "result": res}
 
 
-async def _edge_tts_mp3(text: str, voice: str) -> bytes:
+async def _edge_tts_mp3(text: str, voice: str, rate: str = "-8%") -> bytes:
     """Default TTS backend: edge-tts neural voice → raw mp3 bytes."""
     import edge_tts
 
-    communicate = edge_tts.Communicate(text, voice, rate="-8%")
+    communicate = edge_tts.Communicate(text, voice, rate=rate)
     chunks = bytearray()
     async for chunk in communicate.stream():
         if chunk.get("type") == "audio":

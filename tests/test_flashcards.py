@@ -552,3 +552,50 @@ def test_schedule_hook_and_prompt(svc: FlashcardService) -> None:
     out = asyncio.run(send_review_prompt(bot, 42, svc))
     assert out["status"] == "sent" and "Repaso diario" in out["telegram_text"]
     assert bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data == "fc:s:0"
+
+
+def test_speech_for_text_voices_per_language(svc: FlashcardService, tts: FakeTTS) -> None:
+    from src.core.flashcards import normalize_language
+
+    expected = {
+        "en": "en-GB-SoniaNeural",
+        "fr": "fr-FR-DeniseNeural",
+        "it": "it-IT-ElsaNeural",
+        "de": "de-DE-KatjaNeural",
+        "ja": "ja-JP-NanamiNeural",
+        "zh": "zh-CN-XiaoxiaoNeural",
+        "es": "es-ES-ElviraNeural",
+    }
+    for lang, voice in expected.items():
+        path, used = svc.speech_for_text(f"hola {lang}", lang)
+        assert used == voice and path.read_bytes().startswith(b"ID3-fake-mp3")
+    assert svc.voice_for("ja", "male") == "ja-JP-KeitaNeural"
+    assert normalize_language("Japonés") == "ja" and normalize_language("zh-CN") == "zh" and normalize_language("jp") == "ja"
+    # cache hit: no second synthesis
+    n = len(tts.calls)
+    svc.speech_for_text("hola ja", "ja")
+    assert len(tts.calls) == n
+    with pytest.raises(ValueError):
+        svc.speech_for_text("ciao", "ko")
+    with pytest.raises(ValueError):
+        svc.speech_for_text("   ", "fr")
+
+
+def test_teacher_speak_text_tool_attaches_audio_artifact(svc: FlashcardService) -> None:
+    from src.agents.teacher_agent import _build_speech_tool
+    from src.tools.graphics import current_artifacts_var
+
+    tool = _build_speech_tool(svc)
+    bucket: list = []
+    token = current_artifacts_var.set(bucket)
+    try:
+        res = tool.func(text="おはようございます", language="japonés", voice="female", slow=True)
+    finally:
+        current_artifacts_var.reset(token)
+    assert res["status"] == "ok" and res["language"] == "ja" and res["voice"] == "ja-JP-NanamiNeural"
+    assert len(bucket) == 1
+    art = bucket[0]
+    assert art.kind == "audio" and "<audio" in art.html and art.spec["agent"] == "teacher"
+    assert art.spec["audio_b64"]
+    bad = tool.func(text="안녕", language="ko")
+    assert bad["status"] == "error"
