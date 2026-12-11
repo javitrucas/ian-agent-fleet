@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 # Agent-generated memory lives in the agent zone, never among the user's own notes.
 PREFERENCES_NOTE_PATH = f"{AGENT_ZONE}/Sistema/Preferencias_Agentes.md"
 MEMORY_NOTES_DIR = f"{AGENT_ZONE}/Memoria"
-VALID_SCOPES = ("global", "orchestrator", "calendar", "finance", "librarian", "engineer", "graphics", "memory")
+VALID_SCOPES = ("global", "orchestrator", "calendar", "finance", "librarian", "engineer", "graphics", "memory", "music", "trainer", "teacher", "browser")
 VALID_FACT_CATEGORIES = ("perfil", "rutina", "objetivo", "salud", "gusto", "contexto")
 
 _NOISE_EXACT = {

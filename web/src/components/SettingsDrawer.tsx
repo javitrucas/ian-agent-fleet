@@ -30,6 +30,7 @@ import { ROLE_PROFILES } from "./IanFace";
 import { useAgentLife, type AgentLifeMode } from "../utils/agentLife";
 import { AgentTitle } from "./AgentTitle";
 import { DrawerShell } from "./uiMotion";
+import { TravelerProfileCard } from "./TravelerProfileCard";
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -552,6 +553,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   <span>Lectura larga (1500)</span>
                 </div>
               </div>
+            </section>
+
+            {/* Traveler profile for Elias (own save button; Enter must not submit the settings form) */}
+            <section
+              className="pt-5 border-t border-white/10"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault();
+              }}
+            >
+              <TravelerProfileCard />
             </section>
 
             {/* Context Window */}

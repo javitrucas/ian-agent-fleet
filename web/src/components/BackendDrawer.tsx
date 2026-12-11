@@ -101,8 +101,6 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
               ? `Garmin: ${syncedCount} entreno(s) sincronizado(s) con clima + Spotify.`
               : `Garmin (${status}): ${String(results.garmin_sync.reason || "sin cambios")}`
           );
-        } else if (triggerName === "morning_briefing") {
-          setTriggerNote("Briefing generado y enviado a tu Buzón / Telegram.");
         } else {
           setTriggerNote("Revisión proactiva completada.");
         }
@@ -371,6 +369,8 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                           <option value="memory">memory</option>
                           <option value="music">music</option>
                           <option value="trainer">trainer</option>
+                          <option value="teacher">teacher</option>
+                          <option value="browser">browser</option>
                         </>
                       )}
                     </select>
@@ -533,7 +533,6 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                     [
                       ["garmin_to_calendar", "Garmin → Calendario (clima + Spotify)"],
                       ["garmin_to_obsidian", "Garmin → Obsidian (Gimnasio/)"],
-                      ["morning_briefing", `Briefing matinal (${String(autonomy.config.morning_briefing_hour).padStart(2, "0")}:${String(autonomy.config.morning_briefing_minute).padStart(2, "0")})`],
                       ["outdoor_weather_alerts", "Alertas lluvia en entrenos outdoor"],
                       ["gmail_triage_alerts", "Alertas correos Gmail prioritarios"],
                       ["garmin_notify", "Avisar en Telegram tras cada entreno"],
@@ -564,6 +563,10 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                     );
                   })}
                 </div>
+
+                <p className="text-[11px] text-slate-400">
+                  El briefing ahora es un schedule (Programación): créalo o edítalo allí con la hora y los días que quieras.
+                </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   <label className="flex flex-col gap-1 text-[11px] text-slate-400">
@@ -625,15 +628,6 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                   >
                     <Play className="w-3.5 h-3.5" />
                     {triggerBusy === "garmin_sync" ? "Sincronizando..." : "Sincronizar Garmin ahora"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={triggerBusy !== null}
-                    onClick={() => void runAutonomyTrigger("morning_briefing", true)}
-                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-400/30 disabled:opacity-50"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    {triggerBusy === "morning_briefing" ? "Generando..." : "Probar Briefing"}
                   </button>
                   <button
                     type="button"

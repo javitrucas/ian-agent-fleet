@@ -119,6 +119,22 @@ const PERSONALITY_PROMPTS: Record<
       "¿Hace buen tiempo hoy para salir a correr?",
     ],
   },
+  teacher: {
+    bio: "Te enseño francés en español: conversación, correcciones, conjugaciones y flashcards con repetición espaciada que repasas en la web o en Telegram.",
+    prompts: [
+      "Hazme 15 flashcards de vocabulario de viaje en francés",
+      "Practiquemos una conversación en una cafetería de París",
+      "¿Cómo se conjuga « aller » en pasado compuesto?",
+    ],
+  },
+  browser: {
+    bio: "Navego webs reales por ti: busco y comparo vuelos, hoteles y productos, relleno formularios y me paro justo antes de pagar.",
+    prompts: [
+      "Busca vuelos Madrid–París del 14 al 17 de marzo por menos de 150 €",
+      "Hotel en Lisboa cerca del centro para 2 noches, nota > 8,5",
+      "Compara precios de unos AirPods Pro en Amazon y PcComponentes",
+    ],
+  },
 };
 
 const THINKING_PILLS = [

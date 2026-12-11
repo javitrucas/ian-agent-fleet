@@ -160,6 +160,36 @@ AGENT_CATALOG: dict[str, AgentProfile] = {
             "Apto exterior e hidratación según clima (Open-Meteo)",
         ),
     ),
+    "teacher": AgentProfile(
+        id="teacher",
+        name="Mr. Che",
+        profession="Profesor",
+        color="#818CF8",
+        voice="es-ES-AlvaroNeural",
+        rate="-2%",
+        pitch="-4Hz",
+        skills=(
+            "Clases de francés en español, práctica de conversación y correcciones",
+            "Flashcards con repetición espaciada (web y Telegram)",
+            "Pronunciación con voz nativa francesa",
+            "Conjugaciones, mini-lecciones y apuntes en Obsidian",
+        ),
+    ),
+    "browser": AgentProfile(
+        id="browser",
+        name="Elias",
+        profession="Navegante",
+        color="#2DD4BF",
+        voice="es-ES-AlvaroNeural",
+        rate="+6%",
+        pitch="+1Hz",
+        skills=(
+            "Navegador real (Chromium) en el servidor, bajo demanda",
+            "Búsqueda y comparación de vuelos, hoteles y productos",
+            "Rellena formularios con tu perfil de viajero",
+            "Se detiene antes de pagar: captura y enlace para que pagues tú",
+        ),
+    ),
 }
 
 # Approximate public USD pricing per 1M tokens (used for local cost estimation)

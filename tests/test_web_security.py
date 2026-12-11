@@ -29,6 +29,21 @@ def test_extra_allowed_hosts(tmp_path: Path) -> None:
     assert c.get("/api/health", headers={"host": "ian.example.com"}).status_code == 200
 
 
+def test_suffix_allowed_hosts_for_tailnet(tmp_path: Path) -> None:
+    c = _client(tmp_path, web_allowed_hosts=".tail1234.ts.net")
+    assert c.get("/api/health", headers={"host": "vps.tail1234.ts.net"}).status_code == 200
+    assert c.get("/api/health", headers={"host": "vps.tail1234.ts.net:443"}).status_code == 200
+    assert c.get("/api/health", headers={"host": "eviltail1234.ts.net"}).status_code == 421
+    assert c.get("/api/health", headers={"host": "vps.other.ts.net"}).status_code == 421
+
+
+def test_rejection_declares_utf8_charset(tmp_path: Path) -> None:
+    r = _client(tmp_path).get("/api/health", headers={"host": "evil.example.com"})
+    assert r.status_code == 421
+    assert "charset=utf-8" in r.headers["content-type"]
+    assert "Añádelo" in r.json()["detail"]
+
+
 def test_cross_site_writes_blocked_same_origin_allowed(tmp_path: Path) -> None:
     c = _client(tmp_path)
     r = c.post("/api/notifications/read-all", headers={"origin": "https://evil.example.com"})

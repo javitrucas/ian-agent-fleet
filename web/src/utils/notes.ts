@@ -37,6 +37,8 @@ export const AGENT_NAMES: Record<string, string> = {
   memory: "Maia",
   music: "Sofía",
   trainer: "Matías",
+  teacher: "Mr. Che",
+  browser: "Elias",
   usuario: "Tú",
   yo: "Tú",
 };

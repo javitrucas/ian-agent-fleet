@@ -10,6 +10,8 @@ const AGENT_DISPLAY: Record<string, string> = {
   memory: "Maia",
   music: "Sofía",
   trainer: "Matías",
+  teacher: "Mr. Che",
+  browser: "Elias",
   orchestrator: "Ian",
 };
 
@@ -19,6 +21,7 @@ export function artifactAuthor(artifact: VisualArtifactItem): string {
   if (fromSpec) return fromSpec;
   if (artifact.kind === "code" || artifact.spec?.type === "code_diff") return "Valencia";
   if (artifact.spec?.type === "map") return "Claudia";
+  if (artifact.kind === "screenshot") return "Elias";
   return "Natalia";
 }
 
@@ -31,6 +34,8 @@ const ROLE: Record<string, string> = {
   Maia: "Memoria",
   "Sofía": "Músico",
   "Matías": "Entrenador",
+  "Mr. Che": "Profesor",
+  Elias: "Navegante",
   Ian: "Orquestador",
 };
 

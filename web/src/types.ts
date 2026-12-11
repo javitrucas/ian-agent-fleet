@@ -10,9 +10,21 @@ export type AgentId =
   | "memory"
   | "music"
   | "trainer"
+  | "teacher"
+  | "browser"
   | "stt";
 
-export type DrawerKind = "calendar" | "notes" | "finances" | "backend" | "settings" | "notifications" | null;
+export type DrawerKind =
+  | "calendar"
+  | "notes"
+  | "finances"
+  | "schedules"
+  | "workshop"
+  | "flashcards"
+  | "backend"
+  | "settings"
+  | "notifications"
+  | null;
 
 export type ThemeMode = "dark" | "light";
 export type VoiceReplyPolicy = "match_input" | "always" | "never";
@@ -299,9 +311,6 @@ export interface AutonomyConfig {
   garmin_notify: boolean;
   garmin_calendar_name: string;
   garmin_poll_minutes: number;
-  morning_briefing: boolean;
-  morning_briefing_hour: number;
-  morning_briefing_minute: number;
   outdoor_weather_alerts: boolean;
   gmail_triage_alerts: boolean;
   default_city: string;

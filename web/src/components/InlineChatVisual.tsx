@@ -25,6 +25,7 @@ function kindBadgeLabel(kind: string, specType?: string): string {
   if (clean === "table") return "Tabla interactiva";
   if (clean === "kpi" || clean === "kpi_grid") return "Indicadores";
   if (clean === "image") return "Imagen";
+  if (clean === "screenshot") return "Captura del navegador";
   if (clean === "diagram" || clean === "mermaid") return "Diagrama";
   if (clean === "html_widget") return "Widget interactivo";
   if (clean === "code" || clean === "code_diff") return "Código · Diff";

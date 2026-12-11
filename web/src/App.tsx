@@ -35,6 +35,7 @@ import { ConfirmClearButton, usePresence } from "./components/uiMotion";
 import { useChatStream } from "./hooks/useChatStream";
 import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
+import { BrowserStatusPill } from "./components/BrowserStatusPill";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -76,6 +77,15 @@ const NotesDrawer = lazy(() =>
 const NotificationsDrawer = lazy(() =>
   import("./components/NotificationsDrawer").then((m) => ({ default: m.NotificationsDrawer })),
 );
+const SchedulesDrawer = lazy(() =>
+  import("./components/SchedulesDrawer").then((m) => ({ default: m.SchedulesDrawer })),
+);
+const WorkshopDrawer = lazy(() =>
+  import("./components/WorkshopDrawer").then((m) => ({ default: m.WorkshopDrawer })),
+);
+const FlashcardsDrawer = lazy(() =>
+  import("./components/FlashcardsDrawer").then((m) => ({ default: m.FlashcardsDrawer })),
+);
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
 );
@@ -89,6 +99,9 @@ const DRAWER_MENU_ITEMS = [
   { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
   { id: "notes", label: "Notas", dot: "bg-amber-400" },
   { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
+  { id: "schedules", label: "Programación", dot: "bg-cyan-400" },
+  { id: "workshop", label: "Taller (Valencia)", dot: "bg-purple-400" },
+  { id: "flashcards", label: "Flashcards (Mr. Che)", dot: "bg-indigo-400" },
   { id: "backend", label: "Backend & Gestión", dot: "bg-violet-400" },
   { id: "settings", label: "Configuración", dot: "bg-orange-400" },
 ] as const;
@@ -1255,6 +1268,7 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <BrowserStatusPill />
           <button
             type="button"
             onClick={() => toggleDrawer("notifications")}
@@ -2042,6 +2056,10 @@ export function App() {
           onRefresh={() => fetchFinances(selectedMonth)}
           onClose={() => setOpenDrawer(null)}
         />
+
+        <SchedulesDrawer open={openDrawer === "schedules"} onClose={() => setOpenDrawer(null)} />
+        <WorkshopDrawer open={openDrawer === "workshop"} onClose={() => setOpenDrawer(null)} />
+        <FlashcardsDrawer open={openDrawer === "flashcards"} onClose={() => setOpenDrawer(null)} />
 
         <BackendDrawer
           open={openDrawer === "backend"}

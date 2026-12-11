@@ -19,8 +19,9 @@ def test_gated_tools_hide_confirmed_from_schema(tmp_path: Path) -> None:
         ("calendar", "send_email"),
         ("calendar", "delete_event"),
         ("calendar", "update_event"),
-        ("engineer", "merge_feature_to_main"),
-        ("engineer", "apply_code_edit"),
+        ("engineer", "merge_engineering_task"),
+        ("engineer", "start_engineering_task"),
+        ("engineer", "discard_engineering_task"),
         ("trainer", "create_activity"),
     ]:
         spec = _tool(container, agent, name)
@@ -127,5 +128,12 @@ def test_temporary_subagents_only_get_read_only_tools(tmp_path: Path, monkeypatc
     spawn.func(role_name="x", mission="y", tool_domains=["calendar", "repo", "notes", "finance"])
     assert captured["tools"], "debe recibir herramientas de lectura"
     assert set(captured["tools"]) <= READ_ONLY_TOOLS
-    for forbidden in ("send_email", "merge_feature_to_main", "upsert_note", "create_event", "apply_code_edit"):
+    for forbidden in (
+        "send_email",
+        "merge_engineering_task",
+        "start_engineering_task",
+        "discard_engineering_task",
+        "upsert_note",
+        "create_event",
+    ):
         assert forbidden not in captured["tools"]
