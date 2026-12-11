@@ -1,0 +1,80 @@
+# Dataset de enrutado (offline, sin LLM): qué debería hacer el router rápido con peticiones
+# reales. Cada caso acepta una o varias decisiones válidas con el formato:
+#   direct_chat | single_agent:<agente> | multi_agent
+# Añade aquí cada mensaje que la flota enrute mal: es la red de seguridad para tocar los
+# patrones de src/core/fast_router.py sin romper lo que ya funciona.
+cases:
+  # --- charla ---
+  - {text: "hola", expect: [direct_chat]}
+  - {text: "buenos días!", expect: [direct_chat]}
+  - {text: "muchas gracias", expect: [direct_chat]}
+  - {text: "¿quién eres?", expect: [direct_chat]}
+  - {text: "¿qué puedes hacer?", expect: [direct_chat]}
+
+  # --- Claudia (calendario, correo, tiempo, rutas) ---
+  - {text: "¿Qué tengo en el calendario mañana?", expect: ["single_agent:calendar"]}
+  - {text: "Agenda una reunión con Marta el jueves a las 16:00", expect: ["single_agent:calendar"]}
+  - {text: "Mueve la cita del dentista al viernes por la tarde", expect: ["single_agent:calendar"]}
+  - {text: "¿Tengo correos importantes sin leer?", expect: ["single_agent:calendar"]}
+  - {text: "Busca el correo de la aerolínea con la reserva", expect: ["single_agent:calendar"]}
+  - {text: "¿Qué tiempo va a hacer este fin de semana en Madrid?", expect: ["single_agent:calendar", "single_agent:trainer"]}
+  - {text: "¿Cuánto se tarda en coche de Madrid a Toledo?", expect: ["single_agent:calendar"]}
+
+  # --- Aitor (Obsidian, recordatorios) ---
+  - {text: "Guarda una nota con la receta de lentejas que te paso", expect: ["single_agent:librarian"]}
+  - {text: "¿Qué notas tengo sobre el proyecto de agentes?", expect: ["single_agent:librarian"]}
+  - {text: "Recuérdame comprar pan a las 19:00", expect: ["single_agent:librarian"]}
+  - {text: "Busca en mi vault lo que apunté sobre la hipoteca", expect: ["single_agent:librarian", "multi_agent"]}
+
+  # --- Jaime (finanzas) ---
+  - {text: "¿Cuánto he gastado este mes?", expect: ["single_agent:finance"]}
+  - {text: "Resume mis gastos de noviembre por categoría", expect: ["single_agent:finance"]}
+  - {text: "¿Tengo alguna suscripción nueva o cargo raro?", expect: ["single_agent:finance"]}
+  - {text: "¿Cómo voy a cerrar el mes de gastos?", expect: ["single_agent:finance"]}
+
+  # --- Natalia (análisis de datos) ---
+  - {text: "Hazme un clustering de este CSV", expect: ["single_agent:graphics"]}
+  - {text: "Analiza los datos y busca correlaciones", expect: ["single_agent:graphics"]}
+  - {text: "Haz una gráfica de mis gastos por categoría", expect: [multi_agent]}
+  - {text: "Dibuja una gráfica con mis entrenos del último mes", expect: [multi_agent]}
+
+  # --- Valencia (repo) ---
+  - {text: "¿Cuáles fueron los últimos cambios del repositorio?", expect: ["single_agent:engineer"]}
+  - {text: "Arregla el bug del calendario y abre una PR", expect: ["single_agent:engineer", "multi_agent"]}
+  - {text: "Explícame cómo funciona el router de modelos en el código", expect: ["single_agent:engineer", "multi_agent"]}
+
+  # --- Maia (memoria) ---
+  - {text: "Recuerda que soy alérgico al marisco", expect: ["single_agent:memory"]}
+  - {text: "¿Qué sabes de mí?", expect: ["single_agent:memory", direct_chat]}
+  - {text: "A partir de ahora quiero que el calendario me lo muestres por semanas", expect: ["single_agent:memory", "single_agent:calendar", multi_agent]}
+
+  # --- Sofía (Spotify) ---
+  - {text: "¿Qué canción está sonando?", expect: ["single_agent:music"]}
+  - {text: "Crea una playlist para correr en Spotify", expect: ["single_agent:music"]}
+
+  # --- Matías (entreno) ---
+  - {text: "¿Cómo dormí anoche según Garmin?", expect: ["single_agent:trainer"]}
+  - {text: "Apunta que hoy hice sentadilla 100 kg 5x5", expect: ["single_agent:trainer"]}
+  - {text: "¿Cuál es mi Body Battery ahora?", expect: ["single_agent:trainer"]}
+
+  # --- Mr. Che (idiomas) ---
+  - {text: "¿Cómo se dice mariposa en francés?", expect: ["single_agent:teacher"]}
+  - {text: "Repasemos las flashcards de francés", expect: ["single_agent:teacher"]}
+  - {text: "Corrígeme esta frase en francés: je suis allé à la plage hier", expect: ["single_agent:teacher"]}
+
+  # --- Elias (navegador) ---
+  - {text: "Busca vuelos baratos de Madrid a Lisboa para marzo", expect: ["single_agent:browser"]}
+  - {text: "Compara precios de hoteles en Oporto para el puente", expect: ["single_agent:browser"]}
+
+  # --- orquestación (varios dominios, programación, control de flota) ---
+  - {text: "Todos los días a las 8 mándame el resumen de la agenda", expect: [multi_agent]}
+  - {text: "Programa un repaso de francés cada lunes", expect: [multi_agent]}
+  - {text: "Cambia el modelo de Claudia al más barato", expect: [multi_agent]}
+  - {text: "Mira mi agenda de mañana y además dime cuánto llevo gastado", expect: [multi_agent]}
+  - {text: "¿Cuánta cuota de modelos me queda?", expect: [multi_agent]}
+
+  # --- seguimientos (necesitan el contexto del turno anterior) ---
+  - {text: "hazlo", expect: [multi_agent]}
+  - {text: "sí, dale", expect: [multi_agent]}
+  - {text: "y mañana?", expect: [multi_agent]}
+  - {text: "pregúntale a Jaime", expect: [multi_agent]}

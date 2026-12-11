@@ -146,6 +146,8 @@ class OrchestratorService:
         self.schedule_service = schedule_service
         self.web_search_service = web_search_service
         self.live_tracker = live_tracker or LiveAgentTracker()
+        # Optional external observability sink (e.g. LangfuseExporter); set by the factory.
+        self.trace_exporter: Any | None = None
         self.context_snapshot = context_snapshot
         self.media_staging = media_staging
         self.orchestrator_model: str = settings.orchestrator_model
@@ -1690,6 +1692,8 @@ class OrchestratorService:
             logger.exception("No se pudo persistir turn_trace en SQLite")
         if on_event is not None:
             on_event({"type": "trace", "metrics": trace_dict})
+        if self.trace_exporter is not None:
+            self.trace_exporter.export(trace_dict, reply=final_reply)
 
         return AgentExecutionResult(
             reply=final_reply,

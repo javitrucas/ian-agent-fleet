@@ -28,6 +28,7 @@ from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
 from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
+from src.core.langfuse_export import LangfuseExporter
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_mock import MockLLMClient
 from src.core.llm_router import ResilientLLMRouter
@@ -348,6 +349,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         media_staging=media_staging,
         live_tracker=LiveAgentTracker(db=db),
     )
+    orchestrator.trace_exporter = LangfuseExporter.from_settings(settings)
     interrupted_jobs = orchestrator.live_tracker.recover_interrupted_jobs()
     if interrupted_jobs:
         db.create_notification(

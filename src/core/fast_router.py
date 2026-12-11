@@ -78,7 +78,8 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "finance",
         re.compile(
-            r"\b(gasto|gastos|gastad[oa]s?|gast[eé]|gastar|finanza|finanzas|dinero|presupuesto|ahorro|inversi[oó]n|ingreso|ingresos|sheet|sheets|euro|euros|jaime|factura)\b",
+            r"\b(gasto|gastos|gastad[oa]s?|gast[eé]|gastar|finanza|finanzas|dinero|presupuesto|ahorro|inversi[oó]n|ingreso|ingresos|sheet|sheets|euro|euros|jaime|factura|facturas|"
+            r"suscripci[oó]n|suscripciones|cargos?|cobros?|recibos?|transacci[oó]n|transacciones)\b",
             re.IGNORECASE,
         ),
     ),
@@ -86,7 +87,8 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "trainer",
         re.compile(
             r"\b(garmin|strava|entreno|entrenos|entrenamiento|entrenar|gimnasio|gym|rutina|pr\b|marcas|"
-            r"sue[ñn]o|hrv|body\s+battery|pasos|correr|hyrox|mat[ií]as)\b",
+            r"sue[ñn]o|hrv|body\s+battery|pasos|correr|hyrox|mat[ií]as|sentadillas?|press\s+(?:banca|militar)|"
+            r"peso\s+muerto|dominadas|zancadas|repeticiones)\b",
             re.IGNORECASE,
         ),
     ),
