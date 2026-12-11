@@ -12,6 +12,7 @@ from telegram import Update
 from src.config import Settings
 from src.factory import build_app_container
 from src.interfaces.telegram_bot import TelegramBotAdapter
+from src.interfaces.telegram_flashcards import register_flashcard_handlers
 from src.interfaces.web_api import create_web_app
 
 
@@ -33,6 +34,8 @@ async def _run_services(settings: Settings) -> None:
         tts_provider=container.tts_provider,
     )
     tg_app = bot_adapter.build_application()
+    if container.flashcard_service is not None:
+        register_flashcard_handlers(tg_app, container.flashcard_service, settings.telegram_allowed_user_id)
 
     monitor_task: asyncio.Task[None] | None = None
     try:
@@ -62,10 +65,17 @@ async def _run_services(settings: Settings) -> None:
 
             if container.autonomy_engine is not None:
                 container.autonomy_engine.default_telegram_send_fn = _send_proactive_tg
+            if container.schedule_service is not None:
+                # Bind delivery + loop now so "run now" (web/chat) and Taller notices reach Telegram.
+                container.schedule_service.default_telegram_send_fn = _send_proactive_tg
+                container.schedule_service._loop = asyncio.get_running_loop()
+                container.schedule_loop_owner = "main"
 
             async def _on_monitor_tick() -> None:
                 if container.autonomy_engine is not None:
                     await container.autonomy_engine.run_tick(telegram_send_fn=_send_proactive_tg)
+                if container.schedule_service is not None:
+                    await container.schedule_service.run_due(_send_proactive_tg)
 
             monitor_task = asyncio.create_task(
                 container.reminder_service.run_loop(
@@ -105,6 +115,12 @@ async def _run_services(settings: Settings) -> None:
                 await monitor_task
             except asyncio.CancelledError:
                 pass
+        for svc in (container.engineering_service, container.browser_service):
+            if svc is not None:
+                try:
+                    svc.shutdown()
+                except Exception:
+                    logging.getLogger(__name__).warning("Error cerrando %s", type(svc).__name__, exc_info=True)
         container.db.close()
 
 

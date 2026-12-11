@@ -472,128 +472,6 @@ class FleetAutonomyEngine:
         return {"status": "ok", "synced_count": len(synced), "synced": synced, "skipped": skipped}
 
     # ------------------------------------------------------------------
-    # Workflow 2: Morning Briefing (Calendar + Weather + Garmin Readiness + Emails)
-    # ------------------------------------------------------------------
-
-    def run_morning_briefing(
-        self,
-        *,
-        force: bool = False,
-        pending_tg_messages: list[str] | None = None,
-    ) -> dict[str, Any]:
-        """Generate and send daily 08:30 briefing once per local day using zero LLM tokens."""
-        cfg = self.db.get_autonomy_config()
-        if not force and not cfg["morning_briefing"]:
-            return {"status": "disabled"}
-
-        tz = _safe_tz(self.timezone_name)
-        now_local = datetime.now(tz)
-        date_str = now_local.strftime("%Y-%m-%d")
-        event_key = f"briefing:{date_str}"
-
-        if not force:
-            target_dt = now_local.replace(
-                hour=int(cfg["morning_briefing_hour"]),
-                minute=int(cfg["morning_briefing_minute"]),
-                second=0,
-                microsecond=0,
-            )
-            if now_local < target_dt:
-                return {"status": "waiting_schedule", "scheduled_for": target_dt.isoformat()}
-            if self.db.is_external_event_processed(event_key):
-                return {"status": "already_sent", "date": date_str}
-
-        lines: list[str] = []
-
-        # 1) Weather for default city
-        if self.weather_service is not None:
-            try:
-                w = self.weather_service.get_weather_forecast(location=cfg["default_city"], days=1, target_date=date_str)
-                if w.get("status") == "ok":
-                    today_row = (w.get("daily") or [{}])[0]
-                    cur = w.get("current") or {}
-                    lines.append(
-                        f"🌤️ {cfg['default_city']}: {today_row.get('condition') or cur.get('condition') or 'N/D'} "
-                        f"({today_row.get('temp_min_c', '?')}°–{today_row.get('temp_max_c', '?')}°C, "
-                        f"lluvia {today_row.get('precip_prob_max_pct', 0)}%)"
-                    )
-            except Exception as exc:
-                logger.debug("Morning briefing weather failed: %s", exc)
-
-        # 2) Garmin readiness
-        if self.garmin_service is not None:
-            try:
-                g = self.garmin_service.get_garmin_health_stats(target_date=date_str)
-                if g.get("status") == "ok":
-                    h = g.get("stats") or g.get("health") or {}
-                    bb = h.get("body_battery_most_recent") or h.get("body_battery_highest")
-                    sleep_h = h.get("sleep_hours")
-                    rhr = h.get("resting_hr")
-                    hrv = h.get("hrv_last_night_avg") or h.get("hrv_last_night")
-                    parts = []
-                    if sleep_h is not None:
-                        parts.append(f"sueño {sleep_h}h")
-                    if bb is not None:
-                        parts.append(f"Body Battery {bb}")
-                    if rhr is not None:
-                        parts.append(f"FC reposo {rhr} ppm")
-                    if hrv is not None:
-                        parts.append(f"VFC {hrv} ms")
-                    if parts:
-                        lines.append("⌚ Garmin hoy: " + " · ".join(parts))
-            except Exception as exc:
-                logger.debug("Morning briefing Garmin failed: %s", exc)
-
-        # 3) Today's Calendar agenda
-        if self.calendar_service is not None:
-            try:
-                day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
-                day_end = now_local.replace(hour=23, minute=59, second=59, microsecond=0).isoformat()
-                cal = self.calendar_service.list_events(start_iso=day_start, end_iso=day_end, max_results=10)
-                events = list(cal.get("events") or [])
-                if events:
-                    ev_txts = []
-                    for ev in events[:5]:
-                        st = _parse_local_dt(str(ev.get("start") or ""), tz)
-                        hhmm = st.strftime("%H:%M") if st else "--:--"
-                        ev_txts.append(f"• {hhmm} — {ev.get('title', 'Sin título')}")
-                    lines.append("📅 Agenda de hoy:\n" + "\n".join(ev_txts))
-                else:
-                    lines.append("📅 Agenda despejada hoy.")
-            except Exception as exc:
-                logger.debug("Morning briefing calendar failed: %s", exc)
-
-        # 4) Unread emails summary
-        if self.gmail_service is not None:
-            try:
-                em = self.gmail_service.search_emails(query="newer_than:1d", max_results=5, unread_only=True)
-                if em.get("status") == "ok":
-                    msgs = list(em.get("messages") or [])
-                    if msgs:
-                        lines.append(f"📬 {len(msgs)} correo(s) sin leer recientes (último: «{msgs[0].get('subject', '')}»).")
-            except Exception as exc:
-                logger.debug("Morning briefing Gmail failed: %s", exc)
-
-        body = "\n\n".join(lines) if lines else "Buenos días. Todos los sistemas de tu flota están listos."
-        title = f"☀️ Briefing matinal ({now_local.strftime('%d/%m')})"
-
-        self.db.mark_external_event_processed(
-            event_key=event_key,
-            source="briefing",
-            summary=title,
-            metadata={"date": date_str, "sections": len(lines)},
-        )
-        self._emit_alert(
-            event_key=f"auto:{event_key}",
-            title=title,
-            body=body,
-            kind="autonomy_briefing",
-            notify_telegram=True,
-            pending_tg_messages=pending_tg_messages,
-        )
-        return {"status": "ok", "date": date_str, "title": title, "body": body}
-
-    # ------------------------------------------------------------------
     # Workflow 3: Outdoor Workout Weather Conflict Alerts
     # ------------------------------------------------------------------
 
@@ -759,10 +637,6 @@ class FleetAutonomyEngine:
                 results["garmin_sync"] = await asyncio.to_thread(
                     self.sync_new_garmin_workouts, force=force, pending_tg_messages=pending_tg
                 )
-            if clean in {"briefing", "morning_briefing", "all"}:
-                results["morning_briefing"] = await asyncio.to_thread(
-                    self.run_morning_briefing, force=force, pending_tg_messages=pending_tg
-                )
             if clean in {"weather", "weather_check", "outdoor", "all"}:
                 results["weather_check"] = await asyncio.to_thread(
                     self.check_outdoor_workout_weather_conflicts, force=force, pending_tg_messages=pending_tg
@@ -805,12 +679,6 @@ class FleetAutonomyEngine:
                 if self._due("garmin", garmin_interval, mono):
                     executed["garmin_sync"] = await asyncio.to_thread(
                         self.sync_new_garmin_workouts, force=False, pending_tg_messages=pending_tg
-                    )
-
-            if cfg["morning_briefing"]:
-                if self._due("briefing", 180.0, mono):
-                    executed["morning_briefing"] = await asyncio.to_thread(
-                        self.run_morning_briefing, force=False, pending_tg_messages=pending_tg
                     )
 
             if cfg["outdoor_weather_alerts"]:

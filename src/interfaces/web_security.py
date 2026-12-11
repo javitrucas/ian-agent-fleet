@@ -7,6 +7,8 @@ rebinding. This module adds:
 
 * Host allowlist (always on): blocks DNS rebinding. Defaults to localhost names;
   extend with ``WEB_ALLOWED_HOSTS`` (comma separated, ``*`` disables the check).
+  An entry starting with a dot (``.tailxxxx.ts.net``) allows that domain and any
+  subdomain, e.g. every machine of a Tailscale tailnet.
 * Cross-site write protection (always on): state-changing requests whose
   ``Origin`` / ``Sec-Fetch-Site`` reveal another site are rejected.
 * Optional token auth (``WEB_AUTH_TOKEN``): every ``/api/*`` call needs the token
@@ -43,11 +45,25 @@ def _host_only(value: str) -> str:
 
 
 def parse_allowed_hosts(raw: str) -> set[str] | None:
-    """Return the allowed host set, or None when the check is disabled with ``*``."""
+    """Return the allowed host set, or None when the check is disabled with ``*``.
+
+    Entries starting with ``.`` are kept as-is and act as domain suffixes.
+    """
     extra = [h.strip().lower() for h in (raw or "").split(",") if h.strip()]
     if "*" in extra:
         return None
-    return {*DEFAULT_ALLOWED_HOSTS, *(_host_only(h) for h in extra)}
+    return {*DEFAULT_ALLOWED_HOSTS, *(h if h.startswith(".") else _host_only(h) for h in extra)}
+
+
+def host_allowed(host: str, allowed: set[str] | None) -> bool:
+    if allowed is None or host in allowed:
+        return True
+    return any(a.startswith(".") and (host == a[1:] or host.endswith(a)) for a in allowed)
+
+
+def _json(detail: str, status_code: int) -> JSONResponse:
+    # Explicit charset: without it some mobile browsers render the accents as mojibake.
+    return JSONResponse({"detail": detail}, status_code=status_code, media_type="application/json; charset=utf-8")
 
 
 def _token_ok(request: Request, token: str) -> bool:
@@ -70,11 +86,8 @@ def install_web_security(app: FastAPI, *, auth_token: str = "", allowed_hosts_ra
     @app.middleware("http")
     async def _web_security(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         host = _host_only(request.headers.get("host", ""))
-        if allowed_hosts is not None and host not in allowed_hosts:
-            return JSONResponse(
-                {"detail": f"Host '{host}' no permitido. Añádelo a WEB_ALLOWED_HOSTS si es legítimo."},
-                status_code=421,
-            )
+        if not host_allowed(host, allowed_hosts):
+            return _json(f"Host '{host}' no permitido. Añádelo a WEB_ALLOWED_HOSTS si es legítimo.", 421)
 
         path = request.url.path
         if request.method not in _SAFE_METHODS:
@@ -85,7 +98,7 @@ def install_web_security(app: FastAPI, *, auth_token: str = "", allowed_hosts_ra
                 origin_host and origin_host != host
             )
             if cross_site and not path.startswith("/api/webhooks/"):
-                return JSONResponse({"detail": "Petición entre sitios bloqueada."}, status_code=403)
+                return _json("Petición entre sitios bloqueada.", 403)
 
         if token:
             # One-time login link: /?token=... sets the HttpOnly cookie and strips the token from the URL.
@@ -102,13 +115,10 @@ def install_web_security(app: FastAPI, *, auth_token: str = "", allowed_hosts_ra
                         max_age=60 * 60 * 24 * 180,
                     )
                     return resp
-                return JSONResponse({"detail": "Token inválido."}, status_code=401)
+                return _json("Token inválido.", 401)
 
             if path.startswith("/api/") and not path.startswith(_TOKEN_EXEMPT_PREFIXES):
                 if not _token_ok(request, token):
-                    return JSONResponse(
-                        {"detail": "No autorizado. Abre la web con /?token=<WEB_AUTH_TOKEN> una vez."},
-                        status_code=401,
-                    )
+                    return _json("No autorizado. Abre la web con /?token=<WEB_AUTH_TOKEN> una vez.", 401)
 
         return await call_next(request)

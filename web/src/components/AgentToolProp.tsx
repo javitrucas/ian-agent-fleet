@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  AlarmClock,
   BookOpen,
   Brain,
   CalendarDays,
@@ -9,10 +10,13 @@ import {
   Dumbbell,
   GitBranch,
   Globe,
+  Hammer,
+  Languages,
   Mail,
   MapPin,
   Music2,
   Search,
+  ScanSearch,
   Send,
   Sparkles,
   Wallet,
@@ -25,6 +29,10 @@ import { humanToolLabel } from "../utils/toolLabels";
 /** Reglas por palabra clave: el primer patrón que encaja decide el "prop" que sujeta el agente. */
 const TOOL_ICON_RULES: Array<[RegExp, LucideIcon]> = [
   [/^delegate_to_|spawn_.*subagent/, Send],
+  [/^browser_|handoff_to_user|traveler_profile/, ScanSearch],
+  [/schedule/, AlarmClock],
+  [/engineering_task/, Hammer],
+  [/flashcard|deck|due_cards|review_card|lesson|student_level/, Languages],
   [/weather|outdoor/, CloudSun],
   [/event|availability|free_slots|reschedule|reminder/, CalendarDays],
   [/email/, Mail],

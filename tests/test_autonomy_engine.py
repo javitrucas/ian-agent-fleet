@@ -129,17 +129,13 @@ def test_garmin_sync_handles_spotify_scope_upgrade_gracefully(tmp_path: Path) ->
     assert res["synced"][0]["spotify_status"] == "scope_upgrade_required"
 
 
-def test_morning_briefing_and_outdoor_weather_conflict_and_gmail_triage(tmp_path: Path) -> None:
+def test_outdoor_weather_conflict_and_gmail_triage(tmp_path: Path) -> None:
     container = build_app_container(_make_settings(tmp_path))
+    # The hard-coded morning briefing is gone: it is now a user schedule (src/core/schedules.py).
+    assert not hasattr(container.autonomy_engine, "run_morning_briefing")
+    assert "morning_briefing" not in container.db.get_autonomy_config()
 
-    # 1) Morning briefing (forced) + duplicate check guard
-    brief_tg: list[str] = []
-    brief = container.autonomy_engine.run_morning_briefing(force=True, pending_tg_messages=brief_tg)
-    assert brief["status"] == "ok"
-    assert "Garmin hoy" in brief["body"]
-    assert len(brief_tg) == 1
-
-    # 2) Outdoor weather conflict when check_outdoor_conditions reports unfavorable weather
+    # 1) Outdoor weather conflict when check_outdoor_conditions reports unfavorable weather
     future_start = (datetime.now(ZoneInfo("Europe/Madrid")) + timedelta(hours=4)).replace(minute=0, second=0, microsecond=0)
     future_end = future_start + timedelta(hours=1)
     container.calendar_service.create_event(
@@ -175,7 +171,7 @@ def test_morning_briefing_and_outdoor_weather_conflict_and_gmail_triage(tmp_path
     w_alerts_2 = container.autonomy_engine.check_outdoor_workout_weather_conflicts(force=False)
     assert w_alerts_2["alerts_count"] == 0
 
-    # 3) Gmail triage (mock messages contain high-signal unread subjects)
+    # 2) Gmail triage (mock messages contain high-signal unread subjects)
     gmail_tg: list[str] = []
     gm_res = container.autonomy_engine.triage_important_emails(force=False, pending_tg_messages=gmail_tg)
     assert gm_res["status"] == "ok"
@@ -216,9 +212,10 @@ def test_autonomy_web_api_and_webhook_secret_protection(tmp_path: Path) -> None:
     assert body["mapped_trigger"] == "garmin_sync"
     assert body["result"]["results"]["garmin_sync"]["synced_count"] >= 1
 
-    # Manual trigger from Web UI
-    trig = client.post("/api/autonomy/trigger/morning_briefing?force=true")
+    # Manual trigger from Web UI (briefing trigger no longer exists; garmin sync does)
+    trig = client.post("/api/autonomy/trigger/garmin_sync?force=true")
     assert trig.status_code == 200
     trig_json = trig.json()
-    assert trig_json["result"]["results"]["morning_briefing"]["status"] == "ok"
-    assert len(trig_json["recent_events"]) >= 2
+    assert "garmin_sync" in trig_json["result"]["results"]
+    assert "morning_briefing" not in trig_json["result"]["results"]
+    assert len(trig_json["recent_events"]) >= 1

@@ -16,3 +16,4 @@ Pillow>=10.0.0,<14.0.0
 google-antigravity>=0.1.24
 ddgs>=9.0.0,<10.0.0
 garminconnect>=0.2.25,<1.0.0
+playwright>=1.55.0,<2.0.0

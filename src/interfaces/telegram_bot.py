@@ -182,8 +182,11 @@ class TelegramBotAdapter:
             "• 📅 *Calendario:* ver eventos, comprobar huecos, agendar y editar/borrar con confirmación.\n"
             "• 💰 *Finanzas:* consultar y resumir gastos (solo lectura).\n"
             "• 🧠 *Memoria:* aprende tus preferencias en `_ian/Sistema/Preferencias_Agentes.md`.\n"
-            "• 🛠️ *Ingeniero:* responde sobre el código, arquitectura y últimas actualizaciones del repo.\n\n"
-            "Comandos: /help, /status, /memoria, /aprender, /voz, /clear"
+            "• 🛠️ *Ingeniera (Taller):* explica el código y lanza tareas en ramas aisladas con tests, PR y CI.\n"
+            "• 🇫🇷 *Profesor (Mr. Che):* clases de francés y flashcards (/repaso).\n"
+            "• 🧭 *Navegante:* busca vuelos, hoteles y compras en webs reales y para antes de pagar.\n"
+            "• ⏰ *Programación:* dime 'todos los días a las 8…' y un agente se activará solo.\n\n"
+            "Comandos: /help, /status, /memoria, /aprender, /voz, /repaso, /clear"
         )
         await update.effective_message.reply_text(msg, parse_mode="Markdown")
 

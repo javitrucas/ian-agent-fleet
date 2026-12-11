@@ -32,13 +32,13 @@ CONFIRMATION_GATED_TOOLS: frozenset[str] = frozenset(
         "send_email",
         # Strava
         "create_activity",
-        # Engineer (writes to the host repository / GitHub)
-        "create_feature_branch",
-        "apply_code_edit",
-        "commit_feature_branch",
-        "merge_feature_to_main",
-        "run_antigravity_task",
-        "create_github_pr",
+        # Engineer / Taller (launch autonomous work, merge to main via GitHub, discard branches)
+        "start_engineering_task",
+        "merge_engineering_task",
+        "discard_engineering_task",
+        # Flashcards (whole deck) and schedules
+        "delete_deck",
+        "delete_schedule",
     }
 )
 
@@ -52,6 +52,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_repo_overview", "list_repo_files", "search_code", "read_code_file", "get_recent_updates",
         "get_git_status_and_diff", "list_available_models", "list_feature_plans", "list_git_branches",
         "get_fleet_quotas_and_telemetry", "preview_code_diff_in_chat", "run_tests", "run_frontend_build_check",
+        "list_engineering_tasks", "get_engineering_task",
         # Finance
         "get_sheet_metadata", "read_expense_rows", "summarize_expenses", "compare_periods",
         "detect_anomalies_and_recurring", "forecast_month_end",
@@ -67,6 +68,8 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "vault_overview", "list_notes", "list_tags", "search_notes", "read_note", "find_semantic_candidates",
         # Memory / reminders (read)
         "list_active_preferences", "search_memories", "list_reminders",
+        # Flashcards / schedules (read)
+        "list_decks", "get_due_cards", "flashcard_stats", "list_schedules",
     }
 )
 
@@ -77,22 +80,28 @@ _EXECUTORS: dict[str, Callable[[dict[str, Any]], Any]] = {}
 
 
 def _summarize(tool_name: str, args: dict[str, Any]) -> str:
+    if tool_name == "delete_deck":
+        return f"Borrar el mazo de flashcards {args.get('deck_id') or args.get('deck') or '?'} y todas sus tarjetas"
+    if tool_name == "delete_schedule":
+        return f"Borrar la tarea programada {args.get('schedule_id', '?')}"
     if tool_name == "send_email":
         return f"Enviar correo a {args.get('to', '?')} — Asunto: '{args.get('subject', '')}'"
     if tool_name == "create_activity":
         return f"Registrar entreno en Strava: {args.get('name') or args.get('sport_type') or 'actividad'}"
-    if tool_name == "merge_feature_to_main":
-        return f"Mergear la rama '{args.get('branch_name') or 'actual'}' a main"
-    if tool_name == "create_github_pr":
-        return f"Publicar rama y abrir PR en GitHub: {args.get('title', '')}"
-    if tool_name == "create_feature_branch":
-        return f"Crear rama Git '{args.get('branch_name', '')}'"
-    if tool_name == "apply_code_edit":
-        return f"Editar código ({args.get('mode', 'patch')}) en '{args.get('relative_path', '?')}'"
-    if tool_name == "commit_feature_branch":
-        return f"Commit en rama de feature: {args.get('message', '')}"
-    if tool_name == "run_antigravity_task":
-        return f"Antigravity implementa en rama: {str(args.get('task', ''))[:120]}"
+    if tool_name == "start_engineering_task":
+        base = args.get("base_branch") or "main"
+        return (
+            f"Lanzar tarea en el Taller: «{str(args.get('title', ''))[:100]}» "
+            f"(rama aislada desde {base}; tests, commit, PR y CI)"
+        )
+    if tool_name == "merge_engineering_task":
+        forced = " FORZANDO con checks en rojo" if args.get("force") else ""
+        return (
+            f"Mergear la PR de la tarea {args.get('task_id', '?')} en main{forced} "
+            "(dispara CI y despliegue en el VPS)"
+        )
+    if tool_name == "discard_engineering_task":
+        return f"Descartar la tarea {args.get('task_id', '?')}: cerrar PR, borrar rama y worktree"
     return f"Ejecutar {tool_name}"
 
 

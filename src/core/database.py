@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 
 def _utc_now_iso() -> str:
@@ -24,6 +25,21 @@ class Database:
         self._conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """Yield the shared connection under the DB lock inside a transaction.
+
+        Feature modules (schedules, flashcards, engineering tasks...) use this to
+        own their tables without adding more methods to this class.
+        """
+        with self._lock, self._conn:
+            yield self._conn
+
+    def ensure_schema(self, ddl: str) -> None:
+        """Run idempotent `CREATE TABLE/INDEX IF NOT EXISTS` DDL for a feature module."""
+        with self._lock, self._conn:
+            self._conn.executescript(ddl)
 
     def _init_schema(self) -> None:
         with self._lock, self._conn:
@@ -1322,9 +1338,6 @@ class Database:
         "garmin_notify": True,
         "garmin_calendar_name": "",
         "garmin_poll_minutes": 20,
-        "morning_briefing": True,
-        "morning_briefing_hour": 8,
-        "morning_briefing_minute": 30,
         "outdoor_weather_alerts": True,
         "gmail_triage_alerts": True,
         "sleep_cycle_enabled": True,
@@ -1355,8 +1368,6 @@ class Database:
                 else:
                     cfg[key] = str(val or "").strip()
         cfg["garmin_poll_minutes"] = max(5, min(180, int(cfg["garmin_poll_minutes"])))
-        cfg["morning_briefing_hour"] = max(0, min(23, int(cfg["morning_briefing_hour"])))
-        cfg["morning_briefing_minute"] = max(0, min(59, int(cfg["morning_briefing_minute"])))
         cfg["sleep_cycle_hour"] = max(0, min(23, int(cfg["sleep_cycle_hour"])))
         cfg["sleep_cycle_minute"] = max(0, min(59, int(cfg["sleep_cycle_minute"])))
         cfg["vault_gardening_weekday"] = max(0, min(6, int(cfg["vault_gardening_weekday"])))

@@ -65,14 +65,13 @@ _CONFIRMATION_AGENT: dict[str, str] = {
     **{
         f"tool:{n}": "engineer"
         for n in (
-            "create_feature_branch",
-            "apply_code_edit",
-            "commit_feature_branch",
-            "merge_feature_to_main",
-            "run_antigravity_task",
-            "create_github_pr",
+            "start_engineering_task",
+            "merge_engineering_task",
+            "discard_engineering_task",
         )
     },
+    "tool:delete_deck": "teacher",
+    "tool:delete_schedule": "orchestrator",
 }
 from src.tools.graphics import current_artifacts_var
 from src.tools.web_search import WebSearchService
@@ -116,6 +115,9 @@ class OrchestratorService:
         graphics_agent: SpecialistAgent | None = None,
         music_agent: SpecialistAgent | None = None,
         trainer_agent: SpecialistAgent | None = None,
+        teacher_agent: SpecialistAgent | None = None,
+        browser_agent: SpecialistAgent | None = None,
+        schedule_service: Any | None = None,
         web_search_service: WebSearchService | None = None,
         live_tracker: LiveAgentTracker | None = None,
         context_snapshot: ContextSnapshotService | None = None,
@@ -135,6 +137,9 @@ class OrchestratorService:
         self.graphics_agent = graphics_agent
         self.music_agent = music_agent
         self.trainer_agent = trainer_agent
+        self.teacher_agent = teacher_agent
+        self.browser_agent = browser_agent
+        self.schedule_service = schedule_service
         self.web_search_service = web_search_service
         self.live_tracker = live_tracker or LiveAgentTracker()
         self.context_snapshot = context_snapshot
@@ -161,6 +166,10 @@ class OrchestratorService:
             mapping["music"] = self.music_agent
         if self.trainer_agent is not None:
             mapping["trainer"] = self.trainer_agent
+        if self.teacher_agent is not None:
+            mapping["teacher"] = self.teacher_agent
+        if self.browser_agent is not None:
+            mapping["browser"] = self.browser_agent
         return mapping
 
     def _build_orchestrator_prompt(self, query_text: str = "") -> str:
@@ -173,9 +182,9 @@ class OrchestratorService:
             else ""
         )
         engineer_desc = (
-            "5. `delegate_to_engineer` (Valencia - Ingeniero): Para explicar arquitectura/código/actualizaciones del repo, "
-            "consultar modelos disponibles, proponer y planificar nuevas features (guardando propuestas en Obsidian), "
-            "o implementarlas en una rama Git separada con tests cuando el usuario lo confirme.\n"
+            "5. `delegate_to_engineer` (Valencia - Ingeniero, el Taller): Para explicar arquitectura/código del repo con citas reales "
+            "y para CUALQUIER cambio de código: lanza tareas autónomas en el Taller (rama aislada, implementa, pasa tests, abre PR y vigila CI), "
+            "informa del progreso y las itera, mergea o descarta cuando el usuario lo pide. Los cambios largos van en segundo plano y avisan al terminar.\n"
             if self.engineer_agent
             else ""
         )
@@ -195,6 +204,30 @@ class OrchestratorService:
             "8. `delegate_to_trainer` (Matías - Entrenador y Gimnasio, Garmin Connect + Obsidian Gimnasio/ + Meteo): Para consultar entrenamientos de Garmin, "
             "pasos/sueño/HRV/Body Battery, gestionar rutinas de gimnasio, pesos o marcas PR en Obsidian (`Gimnasio/`) y revisar el clima exterior.\n"
             if self.trainer_agent
+            else ""
+        )
+        teacher_desc = (
+            "9. `delegate_to_teacher` (Mr. Che - Profesor de idiomas, francés primero): Para aprender idiomas: explicaciones en español, "
+            "práctica de conversación en francés, correcciones, conjugaciones, mini-lecciones y flashcards con repetición espaciada "
+            "(crear mazos, repasar tarjetas pendientes, estadísticas). Pásale el mensaje del usuario tal cual si está practicando.\n"
+            if self.teacher_agent
+            else ""
+        )
+        browser_desc = (
+            "10. `delegate_to_browser` (Elias - Navegante, navegador real en el servidor): Para visitar páginas web interactivas: buscar y comparar "
+            "vuelos, hoteles, productos y precios, rellenar formularios y dejar la compra/reserva lista HASTA el pago (nunca paga; entrega captura y enlace). "
+            "Suele tardar: usa `run_in_background=true` salvo que el usuario espere la respuesta en el momento.\n"
+            if self.browser_agent
+            else ""
+        )
+        schedules_desc = (
+            "- **Programación (schedules):** Tienes `create_schedule`, `list_schedules`, `update_schedule`, `delete_schedule` y `run_schedule_now` "
+            "para que tú o un especialista os activéis solos a una hora: una vez, cada día, días laborables, ciertos días, cada N horas o cron. "
+            "Úsalos cuando el usuario diga 'todos los días a las…', 'cada lunes…', 'mañana a las 10 haz…', 'programa…'. "
+            "El `prompt` debe ser la instrucción completa que se ejecutará sola (sin contexto de esta conversación). "
+            "Para un simple aviso sin trabajo de agentes ('recuérdame comprar pan') usa los recordatorios de Aitor. "
+            "Para repasos diarios de flashcards usa `action='flashcards_review'`.\n"
+            if self.schedule_service is not None
             else ""
         )
         web_desc = (
@@ -226,9 +259,9 @@ class OrchestratorService:
             "   - Analiza gastos, ingresos y ahorro (`summarize_expenses`, `read_expense_rows`) separando Consumo vs Inversión y Fijos vs Variables.\n"
             "   - Compara meses o vs media histórica (`compare_periods`), detecta anomalías/suscripciones (`detect_anomalies_and_recurring`) "
             "y proyecta el cierre de mes (`forecast_month_end`).\n"
-            f"{graphics_desc}{engineer_desc}{memory_desc}{music_desc}{trainer_desc}\n"
+            f"{graphics_desc}{engineer_desc}{memory_desc}{music_desc}{trainer_desc}{teacher_desc}{browser_desc}\n"
             "CÓMO ORQUESTAR Y ENCADENAR AGENTES CON CRITERIO:\n"
-            f"{web_desc}"
+            f"{web_desc}{schedules_desc}"
             "- Si una petición combina dominios, coordina pasos claros en paralelo o secuencia: por ejemplo, consulta cifras reales a **Jaime** o agenda a **Claudia** "
             "antes de pedirle una gráfica a **Natalia**.\n"
             "- **Ejecución asíncrona en segundo plano (`run_in_background=true`):** Si el usuario pide guardar/organizar notas o recordatorios (`Aitor`), "
@@ -550,6 +583,15 @@ class OrchestratorService:
             "trainer": "trainer",
             "matias": "trainer",
             "matías": "trainer",
+            "teacher": "teacher",
+            "mr. che": "teacher",
+            "mr che": "teacher",
+            "profesor": "teacher",
+            "profesora": "teacher",
+            "browser": "browser",
+            "elias": "browser",
+            "elías": "browser",
+            "navegante": "browser",
             "engineer_sdk": "engineer_sdk",
             "sdk": "engineer_sdk",
             "all": "all",
@@ -602,7 +644,7 @@ class OrchestratorService:
             if not norm_target:
                 return {
                     "status": "error",
-                    "message": f"Agente desconocido: '{agent_id}'. Usa orchestrator/ian, calendar/claudia, librarian/aitor, finance/jaime, engineer/valencia, graphics/natalia, memory/maia, music/sofia, trainer/matias, engineer_sdk o all.",
+                    "message": f"Agente desconocido: '{agent_id}'. Usa orchestrator/ian, calendar/claudia, librarian/aitor, finance/jaime, engineer/valencia, graphics/natalia, memory/maia, music/sofia, trainer/matias, teacher/mr.che, browser/elias, engineer_sdk o all.",
                 }
             resolved_model = resolve_model_alias(model_id) if (model_id or "").strip() else ""
             has_thinking = bool((thinking_level or "").strip())
@@ -817,12 +859,48 @@ class OrchestratorService:
                     func=lambda task, run_in_background=False: _run_specialist(self.trainer_agent, task, run_in_background=bool(run_in_background)),
                 )
             )
+        if self.teacher_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_teacher",
+                    description="Delega en Mr. Che (Profesor de idiomas): clases y práctica de francés, correcciones, conjugaciones y flashcards con repetición espaciada.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Mensaje del alumno o instrucción para Mr. Che (incluye el texto exacto si está practicando)."},
+                            "run_in_background": {"type": "boolean", "description": "Opcional: crear mazos grandes en segundo plano."},
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task, run_in_background=False: _run_specialist(self.teacher_agent, task, run_in_background=bool(run_in_background)),
+                )
+            )
+        if self.browser_agent is not None:
+            tools.append(
+                ToolSpec(
+                    name="delegate_to_browser",
+                    description="Delega en Elias (Navegante): navega webs reales para buscar/comparar vuelos, hoteles o productos y dejar reservas o compras listas hasta el pago (nunca paga).",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "task": {"type": "string", "description": "Qué buscar o hacer, con fechas, origen/destino, presupuesto y preferencias concretas."},
+                            "run_in_background": {"type": "boolean", "description": "True (recomendado) para tareas largas de navegación: avisa al terminar."},
+                        },
+                        "required": ["task"],
+                    },
+                    func=lambda task, run_in_background=False: _run_specialist(self.browser_agent, task, run_in_background=bool(run_in_background)),
+                )
+            )
         q_low = (query_text or "").lower()
         want_fleet = not lazy or any(
             kw in q_low for kw in ("modelo", "modelos", "cuota", "cuotas", "thinking", "razonamiento", "gratis", "auto")
         )
         want_subagent = not lazy or any(
             kw in q_low for kw in ("subagente", "segunda opini", "auditor", "temporal")
+        )
+        want_schedules = not lazy or any(
+            kw in q_low
+            for kw in ("program", "schedule", "cada d", "todos los d", "cada lunes", "cada semana", "cada hora", "cada ", "a las ", "laborables", "automátic", "automatic")
         )
         want_web = not lazy or any(
             kw in q_low for kw in ("http://", "https://", "busca en internet", "busca en la web", "web", "noticia", "noticias", "url", "enlace")
@@ -849,7 +927,7 @@ class OrchestratorService:
                         name="set_agent_model",
                         description=(
                             "Cambia en vivo (y persiste en BD) el modelo y/o el thinking level de Ian o de cualquier agente de la flota "
-                            "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `music`, `trainer`, `engineer_sdk` o `all`)."
+                            "(`orchestrator`, `calendar`, `librarian`, `finance`, `engineer`, `graphics`, `memory`, `music`, `trainer`, `teacher`, `browser`, `engineer_sdk` o `all`)."
                         ),
                         parameters={
                             "type": "object",
@@ -896,6 +974,8 @@ class OrchestratorService:
                     func=_spawn_temporary_subagent,
                 )
             )
+        if want_schedules and self.schedule_service is not None:
+            tools.extend(self.schedule_service.build_tools())
         if want_web and self.web_search_service is not None:
             tools.extend(self.web_search_service.build_tools())
         return tools

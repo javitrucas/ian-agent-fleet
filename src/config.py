@@ -110,6 +110,16 @@ class Settings:
     sleep_cycle_hour: int = 3
     sleep_cycle_minute: int = 0
     vault_gardening_weekday: int = 6
+    # Engineer workshop (isolated worktrees, never the deploy checkout)
+    github_token: str = ""
+    github_repo: str = ""
+    engineer_git_name: str = "Valencia (Ian)"
+    engineer_git_email: str = "ian-ingeniera@local"
+    engineer_max_steps: int = 40
+    # Web browsing agent (headless Chromium on demand)
+    browser_enabled: bool = True
+    use_mock_browser: bool = False
+    browser_idle_timeout_sec: int = 120
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -216,6 +226,14 @@ class Settings:
             sleep_cycle_hour=max(0, min(23, _as_int(os.getenv("SLEEP_CYCLE_HOUR"), 3))),
             sleep_cycle_minute=max(0, min(59, _as_int(os.getenv("SLEEP_CYCLE_MINUTE"), 0))),
             vault_gardening_weekday=max(0, min(6, _as_int(os.getenv("VAULT_GARDENING_WEEKDAY"), 6))),
+            github_token=os.getenv("GITHUB_TOKEN", "").strip(),
+            github_repo=os.getenv("GITHUB_REPO", "").strip(),
+            engineer_git_name=os.getenv("ENGINEER_GIT_NAME", "Valencia (Ian)").strip() or "Valencia (Ian)",
+            engineer_git_email=os.getenv("ENGINEER_GIT_EMAIL", "ian-ingeniera@local").strip() or "ian-ingeniera@local",
+            engineer_max_steps=max(8, min(120, _as_int(os.getenv("ENGINEER_MAX_STEPS"), 40))),
+            browser_enabled=_as_bool(os.getenv("BROWSER_ENABLED"), True),
+            use_mock_browser=_as_bool(os.getenv("USE_MOCK_BROWSER"), False),
+            browser_idle_timeout_sec=max(30, min(900, _as_int(os.getenv("BROWSER_IDLE_TIMEOUT_SEC"), 120))),
         )
 
     def validate_for_runtime(self) -> None:

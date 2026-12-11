@@ -91,7 +91,7 @@ def test_orchestrator_delegates_repo_questions_to_engineer(tmp_path: Path) -> No
         container.db.close()
 
 
-def test_engineer_proposes_plans_protects_main_and_edits_feature_branch(tmp_path: Path) -> None:
+def test_engineer_proposes_plans_and_has_no_in_place_write_tools(tmp_path: Path) -> None:
     import subprocess
 
     repo = tmp_path / "repo"
@@ -127,55 +127,35 @@ def test_engineer_proposes_plans_protects_main_and_edits_feature_branch(tmp_path
         assert (container.vault_service.vault_path / plan_res["obsidian_path"]).is_file()
         assert eng.list_feature_plans()["count"] == 1
 
-        # Edits without confirmation are rejected
-        no_conf = eng.apply_code_edit(
-            "src/hello.py", mode="patch", target="return 'hola'", replacement="return 'hola mundo'", confirmed=False
-        )
-        assert no_conf["status"] == "confirmation_required"
+        # The in-place write tools on the deploy checkout are gone: changes go through the Taller.
+        names = {t.name for t in eng.build_tools()}
+        for removed in (
+            "create_feature_branch",
+            "apply_code_edit",
+            "commit_feature_branch",
+            "merge_feature_to_main",
+            "create_github_pr",
+        ):
+            assert removed not in names
+            assert not hasattr(eng, removed)
+        assert "start_engineering_task" in names
 
-        # Edits on protected `main` branch are blocked even if confirmed=True
-        on_main = eng.apply_code_edit(
-            "src/hello.py", mode="patch", target="return 'hola'", replacement="return 'hola mundo'", confirmed=True
-        )
-        assert on_main["status"] == "error"
+        # Without a wired task service the Taller tools fail gracefully
+        if eng.task_service is None:
+            res = eng.start_engineering_task("X", "Instrucciones suficientemente largas", confirmed=True)
+            assert res["status"] == "error"
 
-        # Secrets remain blocked even with confirmed=True
-        with pytest.raises(ValueError):
-            eng.apply_code_edit(".env", mode="overwrite", content="HACK=1", confirmed=True)
-
-        # Create isolated feature branch -> patch -> commit -> plan marked implemented
-        br = eng.create_feature_branch("feat/saludo-ingles", confirmed=True)
-        assert br["status"] == "ok"
-        assert br["current_branch"] == "feat/saludo-ingles"
-
-        patched = eng.apply_code_edit(
-            "src/hello.py", mode="patch", target="return 'hola'", replacement="return 'hola mundo'", confirmed=True
-        )
-        assert patched["status"] == "patched"
-        assert "hola mundo" in (repo / "src" / "hello.py").read_text(encoding="utf-8")
-
-        committed = eng.commit_feature_branch("feat: improve greeting", plan_slug="saludo-ingles", confirmed=True)
-        assert committed["status"] == "committed"
-        assert eng.list_feature_plans(status="implemented")["count"] == 1
-
-        # Merge feature branch cleanly into main with rollback SHA recorded (without external tests/remote)
-        merged = eng.merge_feature_to_main(
-            branch_name="feat/saludo-ingles",
-            plan_slug="saludo-ingles",
-            push_to_remote=False,
-            run_tests_first=False,
-            confirmed=True,
-        )
-        assert merged["status"] == "merged"
-        assert merged["target_branch"] == "main"
-        assert merged["rollback_before_commit"]
-        assert merged["merge_commit"]
-        assert "hola mundo" in (repo / "src" / "hello.py").read_text(encoding="utf-8")
+        # The deploy checkout stays on main and untouched
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=str(repo), capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert branch == "main"
+        assert "hola'" in (repo / "src" / "hello.py").read_text(encoding="utf-8")
     finally:
         container.db.close()
 
 
-def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Path) -> None:
+def test_engineer_antigravity_sdk_read_only_and_execution(monkeypatch, tmp_path: Path) -> None:
     import subprocess
 
     repo = tmp_path / "repo"
@@ -203,15 +183,6 @@ def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Pa
         eng = container.engineer_service
         info = eng.list_available_models()
         assert info["engineer_api_key_configured"] is True
-        assert info["antigravity_sdk_installed"] is True
-
-        # Editing requires confirmation
-        need_conf = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=False)
-        assert need_conf["status"] == "confirmation_required"
-
-        # Editing on protected `main` is blocked
-        blocked_main = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=True)
-        assert blocked_main["status"] == "error"
 
         captured: list[dict] = []
 
@@ -220,30 +191,25 @@ def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Pa
             return {
                 "status": "ok",
                 "model": kwargs["model"],
-                "mode": "implement_on_branch" if kwargs["allow_edits"] else "read_only",
-                "reply": "Refactor completado vía Antigravity SDK.",
+                "mode": "read_only",
+                "reply": "Análisis completado vía Antigravity SDK.",
             }
 
         monkeypatch.setattr(eng, "_execute_antigravity_sdk", _fake_sdk)
 
-        # Read-only analysis succeeds even on main
-        ro = eng.run_antigravity_task("Analiza mod.py", mode="read_only")
+        # Always read-only: the SDK can never edit the deploy checkout
+        ro = eng.run_antigravity_task("Analiza mod.py")
         assert ro["status"] == "ok"
         assert captured[-1]["allow_edits"] is False
         assert captured[-1]["api_key"] == "fake-eng-key"
         assert captured[-1]["model"] == "gemini-4-hydrogen"
 
-        # Implement succeeds once on a feature branch with confirmed=True
-        eng.create_feature_branch("feat/agy-refactor", confirmed=True)
-        impl = eng.run_antigravity_task("Refactoriza mod.py", mode="implement_on_branch", confirmed=True)
-        assert impl["status"] == "ok"
-        assert captured[-1]["allow_edits"] is True
-
         # Runtime setting engineer_sdk_model overrides default dynamically
         container.db.set_runtime_settings({"engineer_sdk_model": "gemini-3.1-pro-preview-customtools", "engineer_use_vertex": True})
-        eng.run_antigravity_task("Revisa mod.py", mode="read_only")
+        eng.run_antigravity_task("Revisa mod.py")
         assert captured[-1]["model"] == "gemini-3.1-pro-preview-customtools"
         assert captured[-1]["use_vertex"] is True
+        assert captured[-1]["allow_edits"] is False
 
         # Any fleet specialist can also be switched to gemini-4-hydrogen via SpecialistAgent.run
         from src.agents import base as base_mod
@@ -272,7 +238,7 @@ def test_engineer_antigravity_sdk_guards_and_execution(monkeypatch, tmp_path: Pa
         container.db.close()
 
 
-def test_engineer_git_panel_diff_artifact_and_github_pr_guards(tmp_path: Path) -> None:
+def test_engineer_git_panel_and_diff_artifact(tmp_path: Path) -> None:
     import subprocess
     from src.tools.graphics import current_artifacts_var
 
@@ -285,18 +251,16 @@ def test_engineer_git_panel_diff_artifact_and_github_pr_guards(tmp_path: Path) -
     subprocess.run(["git", "remote", "add", "origin", "git@github.com:javitrucas/ian-agent-fleet.git"], cwd=str(repo), check=True, capture_output=True)
     subprocess.run(["git", "add", "src/app.py"], cwd=str(repo), check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
+    # A local (uncommitted) change in the working tree, made outside the agent
+    (repo / "src" / "app.py").write_text("def greet():\n    return 'hola v2'\n", encoding="utf-8")
 
     container = build_app_container(_make_settings(tmp_path, repo))
     try:
         eng = container.engineer_service
-        eng.create_feature_branch("feat/code-ui", confirmed=True)
-        eng.apply_code_edit("src/app.py", mode="patch", target="return 'hola'", replacement="return 'hola v2'", confirmed=True)
-
         panel = eng.get_repo_git_panel()
         assert panel["git_initialized"] is True
-        assert panel["current_branch"] == "feat/code-ui"
+        assert panel["current_branch"] == "main"
         assert panel["github_repo"] == "javitrucas/ian-agent-fleet"
-        assert "https://github.com/javitrucas/ian-agent-fleet/compare/main...feat/code-ui" in panel["compare_url"]
         assert any(f["path"] == "src/app.py" for f in panel["changed_files"])
         assert "+    return 'hola v2'" in panel["unified_diff"]
 
@@ -314,8 +278,8 @@ def test_engineer_git_panel_diff_artifact_and_github_pr_guards(tmp_path: Path) -
         assert arts[0].kind == "code"
         assert "hola v2" in arts[0].html
 
-        # PR requires confirmed=True and clean working tree
-        assert eng.create_github_pr("PR Test", confirmed=False)["status"] == "confirmation_required"
-        assert eng.create_github_pr("PR Test", confirmed=True)["status"] == "error"
+        # task_id without a wired Taller fails gracefully
+        if eng.task_service is None:
+            assert eng.preview_code_diff_in_chat(task_id="abcd1234")["status"] == "error"
     finally:
         container.db.close()

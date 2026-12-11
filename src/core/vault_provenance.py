@@ -37,6 +37,8 @@ AGENT_DISPLAY_NAMES: dict[str, str] = {
     "memory": "Maia",
     "music": "Sofía",
     "trainer": "Matías",
+    "teacher": "Mr. Che",
+    "browser": "Elias",
 }
 
 # Who is writing right now. Chat tool calls default to "pedido" (the user asked);

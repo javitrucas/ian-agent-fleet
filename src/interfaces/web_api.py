@@ -141,9 +141,6 @@ class AutonomyUpdateRequest(BaseModel):
     garmin_notify: bool | None = None
     garmin_calendar_name: str | None = None
     garmin_poll_minutes: int | None = None
-    morning_briefing: bool | None = None
-    morning_briefing_hour: int | None = None
-    morning_briefing_minute: int | None = None
     outdoor_weather_alerts: bool | None = None
     gmail_triage_alerts: bool | None = None
     default_city: str | None = None
@@ -1378,7 +1375,6 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         mapping = {
             "garmin": "garmin_sync",
             "workout": "garmin_sync",
-            "briefing": "morning_briefing",
             "weather": "weather_check",
             "calendar": "weather_check",
             "gmail": "gmail_triage",
@@ -1387,6 +1383,39 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         target_trigger = mapping.get(src_clean, "all")
         res = await container.autonomy_engine.trigger(target_trigger, force=force)
         return {"source": src_clean, "mapped_trigger": target_trigger, "result": res}
+
+    # Feature routers (must be mounted before the SPA catch-all below)
+    from src.interfaces.api_browser import build_browser_router
+    from src.interfaces.api_engineering import build_engineering_router
+    from src.interfaces.api_flashcards import build_flashcards_router
+    from src.interfaces.api_schedules import build_schedules_router
+
+    for build_router in (
+        build_schedules_router,
+        build_engineering_router,
+        build_flashcards_router,
+        build_browser_router,
+    ):
+        app.include_router(build_router(container))
+
+    @app.on_event("startup")
+    async def _start_schedule_loop_without_telegram() -> None:
+        # In production `src.main` owns the 45 s monitor loop (Telegram + schedules).
+        # When the web runs alone (local dev), tick schedules here; results go to the web inbox.
+        svc = getattr(container, "schedule_service", None)
+        if svc is None or getattr(container, "schedule_loop_owner", ""):
+            return
+        container.schedule_loop_owner = "web"
+
+        async def _tick() -> None:
+            while True:
+                try:
+                    await svc.run_due(None)
+                except Exception:
+                    logger.exception("Error en el bucle de programación (web)")
+                await asyncio.sleep(45.0)
+
+        app.state.schedule_task = asyncio.create_task(_tick())
 
     # Serve built Vite SPA if present
     assets_dir = dist_dir / "assets"

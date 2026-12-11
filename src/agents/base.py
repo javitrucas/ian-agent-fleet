@@ -35,7 +35,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Tool families that share state between calls and must never run concurrently.
+_SEQUENTIAL_TOOL_PREFIXES: tuple[str, ...] = ("browser_", "handoff_to_user")
+
 _MUTATING_OR_USEFUL_TOOLS = {
+    "handoff_to_user",
+    "start_engineering_task",
+    "add_flashcards",
+    "create_schedule",
     "create_note",
     "append_or_edit_note",
     "upsert_note",
@@ -495,7 +502,17 @@ class SpecialistAgent:
 
                     return _exec
 
-                parallel_results = run_parallel_sync([_make_tool_runner(i) for i in run_indices])
+                runners = [_make_tool_runner(i) for i in run_indices]
+                if any(prepared[i][0].name.startswith(_SEQUENTIAL_TOOL_PREFIXES) for i in run_indices):
+                    # Stateful tools (one shared browser tab) must run in the order the model asked.
+                    parallel_results = []
+                    for runner in runners:
+                        try:
+                            parallel_results.append(runner())
+                        except Exception as exc:  # noqa: BLE001 - same contract as run_parallel_sync
+                            parallel_results.append(exc)
+                else:
+                    parallel_results = run_parallel_sync(runners)
                 for idx_pos, outcome in zip(run_indices, parallel_results, strict=True):
                     if isinstance(outcome, BaseException):
                         c_obj = prepared[idx_pos][0]

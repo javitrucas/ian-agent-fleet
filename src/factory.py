@@ -13,12 +13,16 @@ from src.agents.librarian import build_librarian_agent
 from src.agents.memory_agent import build_memory_agent
 from src.agents.music_agent import build_music_agent
 from src.agents.orchestrator import OrchestratorService
+from src.agents.browser_agent import build_browser_agent
+from src.agents.teacher_agent import build_teacher_agent
 from src.agents.trainer_agent import build_trainer_agent
 from src.config import Settings
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
+from src.core.engineering_tasks import EngineeringTaskService
+from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_mock import MockLLMClient
@@ -26,8 +30,11 @@ from src.core.llm_router import ResilientLLMRouter
 from src.core.media_staging import MediaStagingService
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
+from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
 from src.core.vault_gardening import VaultGardenerService
+from src.interfaces.telegram_flashcards import flashcards_schedule_hook
+from src.tools.browser import BrowserService
 from src.tools.calendar_api import CalendarService
 from src.tools.engineer import RepoEngineerService
 from src.tools.finance_api import FinanceService
@@ -68,6 +75,11 @@ class AppContainer:
     context_snapshot: ContextSnapshotService | None = None
     media_staging: MediaStagingService | None = None
     gardener_service: VaultGardenerService | None = None
+    schedule_service: ScheduleService | None = None
+    engineering_service: EngineeringTaskService | None = None
+    flashcard_service: FlashcardService | None = None
+    browser_service: BrowserService | None = None
+    schedule_loop_owner: str = ""
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -135,12 +147,23 @@ def build_app_container(settings: Settings) -> AppContainer:
         credentials_path=settings.google_credentials_path,
         token_path=settings.google_token_path,
     )
+    engineering_service = EngineeringTaskService(db, settings, llm_client)
     engineer_service = RepoEngineerService(
         repo_path=settings.repo_path,
         db=db,
         settings=settings,
         vault_service=vault_service,
         llm_client=llm_client,
+        task_service=engineering_service,
+    )
+    flashcard_service = FlashcardService(db, settings.timezone, settings.db_path.parent)
+    browser_service = (
+        BrowserService(settings, settings.db_path.parent, db=db) if settings.browser_enabled else None
+    )
+    schedule_service = ScheduleService(
+        db,
+        settings.timezone,
+        flashcards_hook=flashcards_schedule_hook(flashcard_service),
     )
     graphics_service = GraphicsService()
     spotify_service = SpotifyService(
@@ -229,6 +252,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         settings=settings,
         memory_store=memory_store,
         web_search_service=web_search_service,
+        task_service=engineering_service,
     )
     graphics_agent = build_graphics_agent(
         graphics_service=graphics_service,
@@ -250,6 +274,28 @@ def build_app_container(settings: Settings) -> AppContainer:
         weather_service=weather_service,
         vault_service=vault_service,
         garmin_service=garmin_service,
+    )
+    teacher_agent = build_teacher_agent(
+        flashcard_service,
+        llm_client,
+        db,
+        settings,
+        memory_store=memory_store,
+        vault_service=vault_service,
+        web_search_service=web_search_service,
+    )
+    browser_agent = (
+        build_browser_agent(
+            browser_service,
+            llm_client,
+            db,
+            settings,
+            memory_store=memory_store,
+            web_search_service=web_search_service,
+            maps_service=maps_service,
+        )
+        if browser_service is not None
+        else None
     )
 
     context_snapshot = ContextSnapshotService(
@@ -281,12 +327,20 @@ def build_app_container(settings: Settings) -> AppContainer:
         graphics_agent=graphics_agent,
         music_agent=music_agent,
         trainer_agent=trainer_agent,
+        teacher_agent=teacher_agent,
+        browser_agent=browser_agent,
+        schedule_service=schedule_service,
         web_search_service=web_search_service,
         context_snapshot=context_snapshot,
         media_staging=media_staging,
     )
 
     tts_provider = build_tts_provider(settings)
+
+    schedule_service.set_runner(make_orchestrator_runner(orchestrator, settings.timezone))
+    migrate_morning_briefing(db, schedule_service)
+    engineering_service.live_tracker = orchestrator.live_tracker
+    engineering_service.notify_fn = _make_engineering_notifier(db, schedule_service)
 
     # Apply persisted runtime overrides from SQLite if present (enforcing Gemini-only models)
     saved = db.get_runtime_settings()
@@ -348,4 +402,27 @@ def build_app_container(settings: Settings) -> AppContainer:
         context_snapshot=context_snapshot,
         media_staging=media_staging,
         gardener_service=gardener_service,
+        schedule_service=schedule_service,
+        engineering_service=engineering_service,
+        flashcard_service=flashcard_service,
+        browser_service=browser_service,
     )
+
+
+def _make_engineering_notifier(db: Database, schedule_service: ScheduleService):
+    """Deliver Taller results to the web inbox and, when Telegram is running, to the chat."""
+    import logging
+
+    log = logging.getLogger(__name__)
+
+    def _notify(title: str, body: str, task: dict) -> None:
+        try:
+            db.create_notification(title=title, body=body[:1200], kind="engineering", source_agent="engineer")
+        except Exception:
+            log.exception("No se pudo crear la notificación del Taller")
+        send_fn = schedule_service.default_telegram_send_fn
+        if send_fn is not None:
+            # Same thread-safe path schedules use (async fn scheduled on the bot's loop).
+            schedule_service._send_telegram(send_fn, f"{title}\n\n{body}"[:3900], schedule_service._loop)
+
+    return _notify

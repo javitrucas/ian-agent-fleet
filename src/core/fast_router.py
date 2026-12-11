@@ -33,6 +33,8 @@ _GREETING_RE = re.compile(
 # Requests that MUST always go through Orchestrator (fleet controls, subagents, multi-domain connectors)
 _FORCE_ORCHESTRATOR_RE = re.compile(
     r"\b(subagente|modelo|modelos|cuota|cuotas|thinking|razonamiento|cambia\s+el\s+modelo|"
+    r"programa|progr[aá]mame|programad[ao]s?|programaci[oó]n|schedules?|cada\s+(?:d[ií]a|ma[ñn]ana|noche|semana|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|\d+\s*(?:h|horas?|min))|"
+    r"todos\s+los\s+(?:d[ií]as|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados|domingos)|d[ií]as\s+laborables|"
     r"y\s+adem[aá]s|y\s+luego|y\s+tambi[eé]n|por\s+un\s+lado|combina|cruza)\b",
     re.IGNORECASE,
 )
@@ -101,6 +103,23 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        "teacher",
+        re.compile(
+            r"\b(franc[eé]s|french|fran[cç]ais|flashcards?|tarjetas|vocabulario|conjuga(?:r|ci[oó]n|ciones)?|idiomas?|"
+            r"profe(?:sora?)?|mr\.?\s*che|repaso|repasar|pronuncia(?:r|ci[oó]n)?|traduce|traducir|gram[aá]tica|aprender)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "browser",
+        re.compile(
+            r"\b(vuelos?|billetes?\s+de\s+avi[oó]n|aerol[ií]nea|hotel(?:es)?|alojamiento|airbnb|booking|skyscanner|"
+            r"amazon|comprar|c[oó]mprame|compra(?:me)?\s+(?:un|una|el|la)|tienda\s+online|carrito|el[ií]as|navega(?:r|dor)?|"
+            r"visita\s+(?:la|esta|esa)\s+(?:web|p[aá]gina))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "memory",
         re.compile(
             r"\b(recuerda\s+que|olvida\s+que|preferencia|preferencias|qu[eé]\s+sabes\s+de\s+m[ií]|maia|memoriza)\b",
@@ -111,9 +130,9 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _CLASSIFIER_SYSTEM = (
     "Clasifica el turno del usuario en UNA sola línea JSON: "
-    '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer"}.\n'
+    '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer|teacher|browser"}.\n'
     "- direct_chat: saludo, charla general, pregunta simple respondible con contexto en vivo sin herramientas.\n"
-    "- single_agent: petición clara de UN solo especialista (librarian, calendar, finance, graphics, engineer, memory, music, trainer).\n"
+    "- single_agent: petición clara de UN solo especialista (librarian, calendar, finance, graphics, engineer, memory, music, trainer, teacher=idiomas/francés/flashcards, browser=navegar webs/vuelos/hoteles/compras).\n"
     "- multi_agent: combina >=2 dominios (ej. finanzas+gráfica, entreno+música, agenda+notas) o control de flota/modelos."
 )
 
@@ -131,6 +150,8 @@ class FastPathRouter:
             "graphics",
             "music",
             "trainer",
+            "teacher",
+            "browser",
         }
 
     def classify_deterministic(self, text: str) -> RouteDecision | None:

@@ -1,4 +1,4 @@
-"""Repository Engineer tools: safe read/audit, feature planning, and branch-isolated confirmed edits."""
+"""Repository Engineer tools: read-only audit, feature planning and the Taller (isolated engineering tasks)."""
 
 from __future__ import annotations
 
@@ -71,8 +71,19 @@ def _is_sensitive_or_excluded(rel_path: Path) -> bool:
     return rel_path.suffix.lower() not in _ALLOWED_EXTENSIONS
 
 
+def _taller_unavailable() -> dict[str, Any]:
+    return {
+        "status": "error",
+        "message": "El Taller de ingeniería no está disponible en este despliegue (servicio no inicializado).",
+    }
+
+
 class RepoEngineerService:
-    """Provides repo inspection, feature proposals in Obsidian, and confirmed branch-isolated edits."""
+    """Read-only repo inspection + feature proposals, and the Taller task tools (isolated worktrees).
+
+    This service NEVER writes to ``repo_path`` (the deploy checkout): every code change goes through
+    ``EngineeringTaskService`` which works in its own clone + per-task git worktrees.
+    """
 
     def __init__(
         self,
@@ -82,12 +93,15 @@ class RepoEngineerService:
         settings: Settings,
         vault_service: Any | None = None,
         llm_client: Any | None = None,
+        task_service: Any | None = None,
     ) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.db = db
         self.settings = settings
         self.vault_service = vault_service
         self.llm_client = llm_client
+        # EngineeringTaskService (el Taller). Injected by the factory; may be set after construction.
+        self.task_service = task_service
 
     def _resolve_safe_repo_file(self, relative_path: str) -> Path:
         clean_rel = relative_path.strip().lstrip("/\\")
@@ -388,84 +402,6 @@ class RepoEngineerService:
         plans = self.db.list_feature_plans(status=status)
         return {"count": len(plans), "plans": plans}
 
-    def create_feature_branch(self, branch_name: str, confirmed: bool = False) -> dict[str, Any]:
-        """Create and switch to a non-protected Git feature branch (requires confirmed=True)."""
-        if not confirmed:
-            return {
-                "status": "confirmation_required",
-                "message": "Necesitas confirmación explícita del usuario (`confirmed=true`) antes de crear una rama.",
-            }
-        if not (self.repo_path / ".git").exists():
-            return {"status": "error", "message": "El directorio repo no tiene repositorio Git."}
-
-        clean_branch = branch_name.strip()
-        if clean_branch in _PROTECTED_BRANCHES or not _SAFE_BRANCH_RE.match(clean_branch):
-            return {
-                "status": "error",
-                "message": f"Nombre de rama inválido o protegido: {branch_name}. Usa p.ej. 'feat/mi-mejora'.",
-            }
-
-        exists_proc = self._run_git("rev-parse", "--verify", clean_branch)
-        if exists_proc.returncode == 0:
-            proc = self._run_git("checkout", clean_branch)
-        else:
-            proc = self._run_git("checkout", "-b", clean_branch)
-
-        if proc.returncode != 0:
-            return {"status": "error", "message": proc.stderr.strip() or proc.stdout.strip()}
-        return {"status": "ok", "current_branch": self._current_git_branch()}
-
-    def apply_code_edit(
-        self,
-        relative_path: str,
-        mode: str = "patch",
-        target: str = "",
-        replacement: str = "",
-        content: str = "",
-        confirmed: bool = False,
-    ) -> dict[str, Any]:
-        """Apply a controlled file patch/create/overwrite on a non-main branch (requires confirmed=True)."""
-        if not confirmed:
-            return {
-                "status": "confirmation_required",
-                "path": relative_path,
-                "message": "Debes contar con confirmación explícita del usuario (`confirmed=true`) para editar código.",
-            }
-
-        # Strict security guard FIRST (blocks .env, credentials, data, traversal)
-        path = self._resolve_safe_repo_file(relative_path)
-
-        # Protect main/master branch whenever Git is initialized
-        if (self.repo_path / ".git").exists():
-            branch = self._current_git_branch()
-            if branch in _PROTECTED_BRANCHES:
-                return {
-                    "status": "error",
-                    "message": f"Edición bloqueada en rama protegida '{branch}'. Crea antes una rama con `create_feature_branch`.",
-                }
-
-        clean_mode = mode.strip().lower()
-        if clean_mode == "patch":
-            if not path.exists():
-                return {"status": "not_found", "path": relative_path}
-            if not target:
-                return {"status": "error", "message": "En modo 'patch' debes especificar el texto exacto `target`."}
-            raw = path.read_text(encoding="utf-8")
-            if target not in raw:
-                return {"status": "target_not_found", "path": relative_path}
-            updated = raw.replace(target, replacement, 1)
-            path.write_text(updated, encoding="utf-8")
-            return {"status": "patched", "path": path.relative_to(self.repo_path).as_posix()}
-
-        if clean_mode in {"create", "overwrite"}:
-            if clean_mode == "create" and path.exists():
-                return {"status": "already_exists", "path": relative_path}
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-            return {"status": clean_mode, "path": path.relative_to(self.repo_path).as_posix()}
-
-        return {"status": "error", "message": f"Modo no soportado: {mode}. Usa 'patch', 'create' o 'overwrite'."}
-
     def run_tests(self, test_path: str = "") -> dict[str, Any]:
         """Run pytest safely over `tests/` or a specific test file inside the repo."""
         cmd = [sys.executable, "-m", "pytest", "-v"]
@@ -498,128 +434,6 @@ class RepoEngineerService:
             return {"status": "timeout", "exit_code": -1, "message": "pytest excedió los 90s."}
         except Exception as exc:
             return {"status": "error", "exit_code": -1, "message": str(exc)}
-
-    def commit_feature_branch(
-        self,
-        message: str,
-        plan_slug: str = "",
-        confirmed: bool = False,
-    ) -> dict[str, Any]:
-        """Commit safe repository edits onto the active feature branch (never commits to main)."""
-        if not confirmed:
-            return {
-                "status": "confirmation_required",
-                "message": "Necesitas confirmación explícita (`confirmed=true`) antes de commitear.",
-            }
-        if not (self.repo_path / ".git").exists():
-            return {"status": "error", "message": "No hay repositorio Git inicializado."}
-        branch = self._current_git_branch()
-        if branch in _PROTECTED_BRANCHES:
-            return {"status": "error", "message": f"Commit bloqueado en rama protegida '{branch}'."}
-
-        clean_msg = message.strip()
-        if not clean_msg:
-            return {"status": "error", "message": "El mensaje de commit no puede estar vacío."}
-
-        # Stage only safe non-sensitive repo files explicitly (never .env, credentials, data)
-        safe_paths = [str(p.relative_to(self.repo_path).as_posix()) for p in self._iter_repo_files()]
-        if safe_paths:
-            self._run_git("add", "--", *safe_paths)
-
-        commit_proc = self._run_git("commit", "-m", clean_msg)
-        if commit_proc.returncode != 0:
-            err = (commit_proc.stderr or commit_proc.stdout).strip()
-            if "nothing to commit" in err.lower():
-                return {"status": "clean", "branch": branch, "message": "No hay cambios pendientes para commitear."}
-            return {"status": "error", "message": err}
-
-        head_sha = self._run_git("rev-parse", "--short", "HEAD").stdout.strip()
-        if plan_slug.strip():
-            self.db.update_feature_plan_status(plan_slug.strip(), "implemented", branch_name=branch)
-        return {"status": "committed", "branch": branch, "commit": head_sha, "message": clean_msg}
-
-    def merge_feature_to_main(
-        self,
-        branch_name: str = "",
-        plan_slug: str = "",
-        push_to_remote: bool = True,
-        run_tests_first: bool = True,
-        confirmed: bool = False,
-    ) -> dict[str, Any]:
-        """Merge a tested feature branch into `main` using `--no-ff` (returns pre-merge SHA for instant rollback)."""
-        if not confirmed:
-            return {
-                "status": "confirmation_required",
-                "message": "Necesitas confirmación explícita (`confirmed=true`) antes de mergear a `main`.",
-            }
-        if not (self.repo_path / ".git").exists():
-            return {"status": "error", "message": "No hay repositorio Git inicializado."}
-
-        source_branch = branch_name.strip() or self._current_git_branch()
-        if source_branch in _PROTECTED_BRANCHES:
-            return {
-                "status": "error",
-                "message": f"Rama origen inválida ('{source_branch}'). Indica o sitúate en una rama de feature antes de mergear.",
-            }
-
-        dirty = self._run_git("status", "--porcelain", "-uno").stdout.strip()
-        if dirty:
-            return {
-                "status": "error",
-                "message": "Hay cambios sin commitear en el árbol de trabajo. Ejecuta antes `commit_feature_branch`.",
-            }
-
-        if run_tests_first:
-            test_res = self.run_tests("")
-            if test_res.get("status") != "passed":
-                return {
-                    "status": "tests_failed",
-                    "message": "Merge abortado porque `pytest` falló en la rama de feature.",
-                    "tests": test_res,
-                }
-
-        main_exists = self._run_git("rev-parse", "--verify", "main").returncode == 0
-        target_main = "main" if main_exists else "master"
-
-        co_proc = self._run_git("checkout", target_main)
-        if co_proc.returncode != 0:
-            return {"status": "error", "message": co_proc.stderr.strip() or co_proc.stdout.strip()}
-
-        before_sha = self._run_git("rev-parse", "--short", "HEAD").stdout.strip()
-        merge_proc = self._run_git("merge", "--no-ff", source_branch, "-m", f"Merge branch '{source_branch}'")
-        if merge_proc.returncode != 0:
-            self._run_git("merge", "--abort")
-            self._run_git("checkout", source_branch)
-            return {
-                "status": "merge_conflict",
-                "message": merge_proc.stderr.strip() or merge_proc.stdout.strip(),
-            }
-
-        after_sha = self._run_git("rev-parse", "--short", "HEAD").stdout.strip()
-        pushed = False
-        push_note = ""
-        if push_to_remote:
-            has_origin = bool(self._run_git("remote", "get-url", "origin").stdout.strip())
-            if has_origin:
-                p_branch = self._run_git("push", "origin", source_branch)
-                p_main = self._run_git("push", "origin", target_main)
-                pushed = p_main.returncode == 0
-                if not pushed:
-                    push_note = (p_main.stderr or p_branch.stderr or "").strip()
-
-        if plan_slug.strip():
-            self.db.update_feature_plan_status(plan_slug.strip(), "implemented", branch_name=source_branch)
-
-        return {
-            "status": "merged",
-            "source_branch": source_branch,
-            "target_branch": target_main,
-            "rollback_before_commit": before_sha,
-            "merge_commit": after_sha,
-            "pushed_to_origin": pushed,
-            "push_note": push_note,
-            "note": f"Rollback disponible con: git reset --hard {before_sha}",
-        }
 
     def _run_antigravity_coro_sync(self, coro_fn: Any) -> dict[str, Any]:
         """Execute an async Antigravity SDK coroutine cleanly from sync tool context."""
@@ -693,36 +507,16 @@ class RepoEngineerService:
 
         return self._run_antigravity_coro_sync(_run)
 
-    def run_antigravity_task(
-        self,
-        task: str,
-        mode: str = "read_only",
-        model: str = "",
-        confirmed: bool = False,
-    ) -> dict[str, Any]:
-        """Delegate deep code analysis, refactoring, or branch-isolated implementation to Google Antigravity SDK."""
+    def run_antigravity_task(self, task: str, model: str = "") -> dict[str, Any]:
+        """Delegate a deep READ-ONLY code analysis to Antigravity SDK / agy-cli (never edits the deploy checkout).
+
+        Implementations go through the Taller (`start_engineering_task`), which works in isolated worktrees.
+        """
         clean_task = (task or "").strip()
         if not clean_task:
             return {"status": "error", "message": "La tarea para Antigravity SDK no puede estar vacía."}
-
-        clean_mode = (mode or "read_only").strip().lower()
-        if clean_mode not in {"read_only", "implement_on_branch"}:
-            return {"status": "error", "message": "mode debe ser 'read_only' o 'implement_on_branch'."}
-
-        allow_edits = clean_mode == "implement_on_branch"
-        if allow_edits:
-            if not confirmed:
-                return {
-                    "status": "confirmation_required",
-                    "message": "Necesitas confirmación explícita (`confirmed=true`) para que Antigravity SDK edite código.",
-                }
-            if (self.repo_path / ".git").exists():
-                branch = self._current_git_branch()
-                if branch in _PROTECTED_BRANCHES:
-                    return {
-                        "status": "error",
-                        "message": f"Implementación bloqueada en rama protegida '{branch}'. Crea primero una rama con `create_feature_branch`.",
-                    }
+        clean_mode = "read_only"
+        allow_edits = False
 
         runtime = self.db.get_runtime_settings()
         effective_model = (
@@ -920,6 +714,8 @@ class RepoEngineerService:
                 "get_fleet_quotas_and_telemetry",
                 "run_tests",
                 "run_frontend_build_check",
+                "list_engineering_tasks",
+                "get_engineering_task",
             }
         ]
 
@@ -1045,97 +841,37 @@ class RepoEngineerService:
             "feature_plans": plans,
         }
 
-    def create_github_pr(
-        self,
-        title: str,
-        body: str = "",
-        base_branch: str = "main",
-        confirmed: bool = False,
-    ) -> dict[str, Any]:
-        """Push feature branch and create a GitHub PR via `gh` CLI (or return compare PR URL)."""
-        import shutil
-
-        if not confirmed:
-            return {
-                "status": "confirmation_required",
-                "message": "Necesitas confirmación explícita (`confirmed=true`) antes de publicar rama o abrir PR en GitHub.",
-            }
-        if not (self.repo_path / ".git").exists():
-            return {"status": "error", "message": "No existe repositorio Git inicializado."}
-
-        branch = self._current_git_branch()
-        if branch in _PROTECTED_BRANCHES:
-            return {"status": "error", "message": f"No puedes abrir PR desde la rama protegida '{branch}'."}
-
-        clean_title = (title or "").strip()
-        if not clean_title:
-            return {"status": "error", "message": "Debes indicar un título para la Pull Request."}
-
-        dirty = self._run_git("status", "--porcelain", "-uno").stdout.strip()
-        if dirty:
-            return {
-                "status": "error",
-                "message": "Hay cambios sin commitear. Ejecuta primero `commit_feature_branch(..., confirmed=true)`.",
-            }
-
-        remote_url = self._run_git("remote", "get-url", "origin").stdout.strip()
-        github_repo, github_url = self._parse_github_urls(remote_url)
-        base = (base_branch or "main").strip() or "main"
-        compare_url = f"{github_url}/compare/{base}...{branch}?expand=1" if github_url else ""
-
-        pushed = False
-        push_note = ""
-        if remote_url:
-            p = self._run_git("push", "-u", "origin", branch)
-            pushed = p.returncode == 0
-            push_note = (p.stderr or p.stdout or "").strip()
-
-        if shutil.which("gh") is not None and pushed:
-            pr_proc = subprocess.run(
-                ["gh", "pr", "create", "--base", base, "--head", branch, "--title", clean_title, "--body", body or clean_title],
-                cwd=str(self.repo_path),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-                check=False,
-            )
-            if pr_proc.returncode == 0:
-                return {
-                    "status": "created",
-                    "branch": branch,
-                    "base": base,
-                    "github_repo": github_repo,
-                    "pr_url": pr_proc.stdout.strip(),
-                    "pushed": True,
-                }
-            push_note = (pr_proc.stderr or pr_proc.stdout or push_note).strip()
-
-        return {
-            "status": "pr_url_ready" if compare_url else "pushed_no_gh",
-            "branch": branch,
-            "base": base,
-            "github_repo": github_repo,
-            "compare_url": compare_url,
-            "pushed": pushed,
-            "note": push_note or "Usa el enlace compare_url para abrir la PR con 1 clic en GitHub.",
-        }
-
     def preview_code_diff_in_chat(
         self,
         title: str = "Diff de cambios",
         summary: str = "",
         relative_path: str = "",
         commit_sha: str = "",
+        task_id: str = "",
     ) -> dict[str, Any]:
-        """Render an interactive syntax-highlighted unified diff card directly inside chat."""
+        """Render an interactive syntax-highlighted unified diff card directly inside chat.
+
+        With ``task_id`` it shows that Taller task's branch diff vs its base branch.
+        """
         import html as html_lib
         import uuid
         from src.core.interfaces import VisualArtifact
         from src.tools.graphics import current_artifacts_var
 
-        panel = self.get_repo_git_panel(relative_path=relative_path, commit_sha=commit_sha)
+        if (task_id or "").strip():
+            if self.task_service is None:
+                return _taller_unavailable()
+            try:
+                task_diff = self.task_service.get_task_diff(task_id.strip())
+            except KeyError as exc:
+                return {"status": "error", "message": str(exc).strip("'\"")}
+            panel = {
+                "unified_diff": task_diff.get("diff") or "",
+                "current_branch": task_diff.get("branch") or "",
+                "diff_target": f"{task_diff.get('base_branch')}...{task_diff.get('branch')}",
+            }
+        else:
+            panel = self.get_repo_git_panel(relative_path=relative_path, commit_sha=commit_sha)
         diff_text = str(panel.get("unified_diff") or "")
         if not diff_text:
             return {"status": "empty", "message": "No hay diferencias de código que mostrar."}
@@ -1241,8 +977,245 @@ class RepoEngineerService:
             "diff_target": panel.get("diff_target"),
         }
 
+    # ------------------------------------------------------------------
+    # El Taller: autonomous engineering tasks in isolated worktrees
+    # ------------------------------------------------------------------
+    def start_engineering_task(
+        self,
+        title: str,
+        instructions: str,
+        base_branch: str = "main",
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Launch an autonomous engineering task (own worktree + branch, tests, commit, PR, CI). Gated."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        clean_title = " ".join((title or "").split())
+        clean_instr = (instructions or "").strip()
+        base = (base_branch or "main").strip() or "main"
+        if not clean_title:
+            return {"status": "error", "message": "Falta el título de la tarea."}
+        if len(clean_instr) < 10:
+            return {"status": "error", "message": "Las instrucciones son demasiado cortas: describe el cambio, los archivos y cómo verificarlo."}
+        if not _SAFE_BRANCH_RE.match(base):
+            return {"status": "error", "message": f"Rama base inválida: {base_branch}"}
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "title": clean_title,
+                "base_branch": base,
+                "message": (
+                    f"Lanzaré la tarea «{clean_title}» en una rama aislada desde `{base}`: programaré, ejecutaré los tests, "
+                    "haré commit, subiré la rama y abriré una PR. No toco el checkout de despliegue ni main."
+                ),
+            }
+        from src.tools.calendar_api import current_session_var
+
+        try:
+            task = self.task_service.start_task(
+                clean_title, clean_instr, base, session_id=current_session_var.get() or ""
+            )
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}
+        return {
+            "status": "started",
+            "task_id": task.get("id"),
+            "branch": task.get("branch"),
+            "task_status": task.get("status"),
+            "message": (
+                f"Tarea {task.get('id')} en marcha en la rama `{task.get('branch')}`. Trabajo en segundo plano y aviso "
+                "(web + Telegram) cuando termine con resumen, tests, PR y CI. Puedes seguirla en el Taller."
+            ),
+        }
+
+    def list_engineering_tasks(self, status: str = "") -> dict[str, Any]:
+        """List Taller tasks (optionally filtered: active, ready, ci_failed, tests_failed, merged...)."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        tasks = self.task_service.list_tasks(status=status, limit=20)
+        return {
+            "count": len(tasks),
+            "tasks": [
+                {
+                    "id": t["id"],
+                    "title": t["title"],
+                    "status": t["status"],
+                    "status_label": t.get("status_label"),
+                    "branch": t["branch"],
+                    "test_status": t.get("test_status"),
+                    "ci_status": t.get("ci_status"),
+                    "pr_url": t.get("pr_url"),
+                    "updated_at": t.get("updated_at"),
+                }
+                for t in tasks
+            ],
+        }
+
+    def get_engineering_task(self, task_id: str) -> dict[str, Any]:
+        """Detail of a Taller task: status, summary, diffstat, tests tail, PR/CI and latest events."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        task = self.task_service.get_task(task_id, events_limit=15)
+        if task is None:
+            return {"status": "not_found", "message": f"No existe la tarea {task_id}."}
+        return {
+            "status": "ok",
+            "task": {
+                "id": task["id"],
+                "title": task["title"],
+                "status": task["status"],
+                "status_label": task.get("status_label"),
+                "branch": task["branch"],
+                "base_branch": task["base_branch"],
+                "engine": task.get("engine"),
+                "model": task.get("model"),
+                "iteration": task.get("iteration"),
+                "summary": (task.get("summary") or "")[:4000],
+                "files_changed": task.get("files_changed", [])[:40],
+                "diffstat": task.get("diffstat"),
+                "test_status": task.get("test_status"),
+                "test_output_tail": (task.get("test_output_tail") or "")[-2500:],
+                "web_check_status": task.get("web_check_status"),
+                "pr_url": task.get("pr_url"),
+                "pr_draft": task.get("pr_draft"),
+                "ci_status": task.get("ci_status"),
+                "ci_url": task.get("ci_url"),
+                "note": task.get("note"),
+                "error": task.get("error"),
+                "last_events": [
+                    {"at": e["at"], "kind": e["kind"], "message": e["message"]} for e in task.get("events", [])
+                ],
+            },
+        }
+
+    def continue_engineering_task(self, task_id: str, feedback: str) -> dict[str, Any]:
+        """Iterate on an existing task's branch with user feedback (isolated, not gated)."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        try:
+            task = self.task_service.continue_task(task_id, feedback)
+        except (KeyError, ValueError) as exc:
+            return {"status": "error", "message": str(exc).strip("'\"")}
+        return {
+            "status": "started",
+            "task_id": task.get("id"),
+            "branch": task.get("branch"),
+            "message": f"Nueva iteración de la tarea {task.get('id')} en marcha sobre la misma rama. Aviso al terminar.",
+        }
+
+    def merge_engineering_task(self, task_id: str, force: bool = False, confirmed: bool = False) -> dict[str, Any]:
+        """Squash-merge the task's PR via GitHub API (only with CI green unless force). Gated."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        return self.task_service.merge_task(task_id, method="squash", confirmed=confirmed, force=bool(force))
+
+    def discard_engineering_task(self, task_id: str, confirmed: bool = False) -> dict[str, Any]:
+        """Close the PR, delete the branch and remove the worktree of a task. Gated."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        return self.task_service.discard_task(task_id, confirmed=confirmed)
+
+    def cancel_engineering_task(self, task_id: str) -> dict[str, Any]:
+        """Cooperatively cancel a queued/running task."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        try:
+            return self.task_service.cancel_task(task_id)
+        except KeyError as exc:
+            return {"status": "error", "message": str(exc).strip("'\"")}
+
+    def _build_task_tools(self) -> list[ToolSpec]:
+        tid = {"type": "string", "description": "ID de la tarea (los 8 caracteres, o un prefijo único)."}
+        return [
+            ToolSpec(
+                name="start_engineering_task",
+                description=(
+                    "Lanza una tarea de ingeniería AUTÓNOMA en el Taller: rama y worktree aislados desde la base, "
+                    "programa, ejecuta tests (con rondas de corrección), hace commit, sube la rama, abre PR y espera la CI. "
+                    "Las instrucciones deben ser autocontenidas: objetivo, archivos/módulos implicados, criterios de aceptación y tests."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Título corto (se usa en la rama y la PR)."},
+                        "instructions": {"type": "string", "description": "Plan detallado y criterios de aceptación."},
+                        "base_branch": {"type": "string", "description": "Rama base (por defecto 'main')."},
+                        "confirmed": {"type": "boolean", "description": "Lo gestiona el sistema de confirmación."},
+                    },
+                    "required": ["title", "instructions"],
+                },
+                func=self.start_engineering_task,
+            ),
+            ToolSpec(
+                name="list_engineering_tasks",
+                description="Lista las tareas del Taller con su estado, tests, CI y PR.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "status": {
+                            "type": "string",
+                            "description": "Filtro opcional: active, ready, ci_failed, tests_failed, needs_input, error, merged, discarded.",
+                        }
+                    },
+                },
+                func=self.list_engineering_tasks,
+            ),
+            ToolSpec(
+                name="get_engineering_task",
+                description="Detalle de una tarea del Taller: resumen, archivos, diffstat, tests, PR/CI y últimos eventos.",
+                parameters={"type": "object", "properties": {"task_id": tid}, "required": ["task_id"]},
+                func=self.get_engineering_task,
+            ),
+            ToolSpec(
+                name="continue_engineering_task",
+                description="Itera una tarea existente con el feedback del usuario (misma rama/PR; re-verifica y re-sube).",
+                parameters={
+                    "type": "object",
+                    "properties": {"task_id": tid, "feedback": {"type": "string", "description": "Qué cambiar o corregir."}},
+                    "required": ["task_id", "feedback"],
+                },
+                func=self.continue_engineering_task,
+            ),
+            ToolSpec(
+                name="merge_engineering_task",
+                description=(
+                    "Mergea (squash) la PR de una tarea vía GitHub cuando tests y CI están en verde. El push a main dispara "
+                    "CI + despliegue en el VPS. force=true solo si el usuario pide explícitamente forzar con checks en rojo."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task_id": tid,
+                        "force": {"type": "boolean", "description": "Solo si el usuario lo pide explícitamente."},
+                        "confirmed": {"type": "boolean", "description": "Lo gestiona el sistema de confirmación."},
+                    },
+                    "required": ["task_id"],
+                },
+                func=self.merge_engineering_task,
+            ),
+            ToolSpec(
+                name="discard_engineering_task",
+                description="Descarta una tarea: cierra la PR, borra la rama remota y su worktree.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "task_id": tid,
+                        "confirmed": {"type": "boolean", "description": "Lo gestiona el sistema de confirmación."},
+                    },
+                    "required": ["task_id"],
+                },
+                func=self.discard_engineering_task,
+            ),
+            ToolSpec(
+                name="cancel_engineering_task",
+                description="Cancela una tarea en cola o en curso (se detiene en el siguiente paso).",
+                parameters={"type": "object", "properties": {"task_id": tid}, "required": ["task_id"]},
+                func=self.cancel_engineering_task,
+            ),
+        ]
+
     def build_tools(self, *, include_subagent_tool: bool = True) -> list[ToolSpec]:
-        """Expose inspection, planning, subagent, telemetry, and branch-isolated implementation tools."""
+        """Expose inspection, planning, subagent, telemetry and Taller task tools (no in-place writes)."""
         tools = [
             ToolSpec(
                 name="get_repo_overview",
@@ -1350,39 +1323,6 @@ class RepoEngineerService:
                 func=self.list_feature_plans,
             ),
             ToolSpec(
-                name="create_feature_branch",
-                description="Crea o cambia a una rama Git de feature (nunca main). Requiere confirmed=true tras permiso del usuario.",
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "branch_name": {"type": "string", "description": "Nombre de rama (ej: feat/nueva-herramienta)."},
-                        "confirmed": {"type": "boolean", "description": "Solo true cuando el usuario haya confirmado implementar."},
-                    },
-                    "required": ["branch_name"],
-                },
-                func=self.create_feature_branch,
-            ),
-            ToolSpec(
-                name="apply_code_edit",
-                description=(
-                    "Aplica un parche o crea/sobrescribe código en el repo sobre una rama de feature (bloquea main y secretos). "
-                    "Requiere confirmed=true tras aprobación explícita del usuario."
-                ),
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "relative_path": {"type": "string", "description": "Archivo relativo a editar o crear."},
-                        "mode": {"type": "string", "enum": ["patch", "create", "overwrite"]},
-                        "target": {"type": "string", "description": "Texto exacto a reemplazar en modo patch."},
-                        "replacement": {"type": "string", "description": "Texto nuevo en modo patch."},
-                        "content": {"type": "string", "description": "Contenido completo en modo create/overwrite."},
-                        "confirmed": {"type": "boolean", "description": "Solo true con confirmación explícita del usuario."},
-                    },
-                    "required": ["relative_path"],
-                },
-                func=self.apply_code_edit,
-            ),
-            ToolSpec(
                 name="run_tests",
                 description="Ejecuta pytest en el repositorio o sobre un archivo de test concreto.",
                 parameters={
@@ -1394,54 +1334,16 @@ class RepoEngineerService:
                 func=self.run_tests,
             ),
             ToolSpec(
-                name="commit_feature_branch",
-                description="Crea un commit en la rama de feature activa con archivos seguros. Requiere confirmed=true.",
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "message": {"type": "string", "description": "Mensaje de commit claro."},
-                        "plan_slug": {"type": "string", "description": "Slug opcional del plan implementado para marcarlo 'implemented'."},
-                        "confirmed": {"type": "boolean", "description": "Solo true con confirmación explícita del usuario."},
-                    },
-                    "required": ["message"],
-                },
-                func=self.commit_feature_branch,
-            ),
-            ToolSpec(
-                name="merge_feature_to_main",
-                description=(
-                    "Mergea (`--no-ff`) una rama de feature ya commiteada hacia `main` tras pasar `pytest` "
-                    "y guarda el commit SHA previo para rollback. Requiere confirmed=true."
-                ),
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "branch_name": {"type": "string", "description": "Rama de feature a mergear (vacío = rama activa)."},
-                        "plan_slug": {"type": "string", "description": "Slug opcional del plan implementado."},
-                        "push_to_remote": {"type": "boolean", "description": "Si true (defecto), hace push a origin si existe."},
-                        "run_tests_first": {"type": "boolean", "description": "Si true (defecto), exige que pytest pase antes del merge."},
-                        "confirmed": {"type": "boolean", "description": "Solo true cuando el usuario pida mergear/confirmar."},
-                    },
-                },
-                func=self.merge_feature_to_main,
-            ),
-            ToolSpec(
                 name="run_antigravity_task",
                 description=(
-                    "Delega análisis complejos, refactors o programación multi-archivo al SDK oficial de Antigravity "
-                    "(`google-antigravity`). Usa mode='read_only' para analizar o 'implement_on_branch' (con confirmed=true en rama no-main) para programar."
+                    "Delega un análisis profundo de SOLO LECTURA (auditoría, revisión de arquitectura) al SDK de Antigravity / agy-cli. "
+                    "Nunca edita: para implementar usa `start_engineering_task`."
                 ),
                 parameters={
                     "type": "object",
                     "properties": {
-                        "task": {"type": "string", "description": "Instrucción técnica completa para el agente Antigravity."},
-                        "mode": {
-                            "type": "string",
-                            "enum": ["read_only", "implement_on_branch"],
-                            "description": "read_only para auditar/planificar; implement_on_branch para editar en una rama ya creada.",
-                        },
-                        "model": {"type": "string", "description": "Modelo opcional (ej: 'gemini-4-hydrogen', 'gemini-2.5-pro', 'gemini-2.5-flash')."},
-                        "confirmed": {"type": "boolean", "description": "Obligatorio true cuando mode='implement_on_branch'."},
+                        "task": {"type": "string", "description": "Pregunta o análisis técnico completo."},
+                        "model": {"type": "string", "description": "Modelo opcional (ej: 'gemini-4-hydrogen')."},
                     },
                     "required": ["task"],
                 },
@@ -1484,28 +1386,15 @@ class RepoEngineerService:
                         "summary": {"type": "string", "description": "Breve resumen técnico del cambio."},
                         "relative_path": {"type": "string", "description": "Archivo concreto opcional."},
                         "commit_sha": {"type": "string", "description": "Hash de commit opcional (ej: HEAD o a1b2c3d)."},
+                        "task_id": {
+                            "type": "string",
+                            "description": "ID de una tarea del Taller: muestra el diff de su rama frente a la base.",
+                        },
                     },
                 },
                 func=self.preview_code_diff_in_chat,
             ),
-            ToolSpec(
-                name="create_github_pr",
-                description=(
-                    "Publica la rama de feature activa en origin y abre Pull Request con `gh` CLI (o devuelve URL compare_url). "
-                    "Requiere confirmed=true."
-                ),
-                parameters={
-                    "type": "object",
-                    "properties": {
-                        "title": {"type": "string", "description": "Título de la Pull Request."},
-                        "body": {"type": "string", "description": "Descripción técnica y tests verificados."},
-                        "base_branch": {"type": "string", "description": "Rama destino (por defecto 'main')."},
-                        "confirmed": {"type": "boolean", "description": "Solo true con confirmación del usuario."},
-                    },
-                    "required": ["title"],
-                },
-                func=self.create_github_pr,
-            ),
+            *self._build_task_tools(),
         ]
         if include_subagent_tool:
             tools.append(
