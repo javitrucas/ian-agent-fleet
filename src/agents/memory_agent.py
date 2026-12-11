@@ -60,7 +60,10 @@ def build_memory_agent(
             "4. **FILTRO ANTI-RUIDO (NOOP):** NUNCA guardes saludos, confirmaciones puntuales o hechos efímeros de un solo día "
             "(ej: 'hoy como pizza', 'hola', 'ok', 'qué tiempo hace'). Si no hay aprendizaje duradero, no escribas nada.\n"
             "5. Si te preguntan qué sabes o recuerdas, usa `search_memories` y `list_active_preferences` (y `search_vault_notes` si hace falta) "
-            "para responder con precisión en español cercano y claro."
+            "para responder con precisión en español cercano y claro.\n"
+            "6. **MEMORIA EPISÓDICA:** Para preguntas sobre el pasado reciente ('¿qué hicimos la semana pasada?', "
+            "'¿cuándo hablamos de X?', '¿cómo fue el martes?') usa `recall_recent_days(days, query)`, que lee los resúmenes "
+            "nocturnos de cada día. Cita las fechas."
         )
 
     tools = list(memory_store.build_tools())

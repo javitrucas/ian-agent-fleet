@@ -15,7 +15,7 @@ from src.core.database import Database
 from src.core.embeddings import cosine_similarity, local_semantic_vector
 from src.core.interfaces import ToolSpec
 from src.core.vault_provenance import AGENT_ZONE, ORIGIN_AGENT, current_origin, stamp_new_note
-from src.tools.obsidian import ObsidianVaultService, _render_markdown, _slugify
+from src.tools.obsidian import ObsidianVaultService, _parse_frontmatter, _render_markdown, _slugify
 
 logger = logging.getLogger(__name__)
 
@@ -504,9 +504,85 @@ class PreferenceMemoryStore:
 
         return "\n".join(sections)
 
+    def dedupe_facts(self, threshold: float = 0.93) -> dict[str, Any]:
+        """Nightly consolidation: retire near-duplicate active facts of the same category.
+
+        Keeps the fact with more evidence (ties → the most recently updated) and expires
+        the other bi-temporally (history is preserved, nothing is deleted).
+        """
+        facts = self.db.list_semantic_memories(status="active", limit=MAX_FACTS_SCANNED, include_embeddings=True)
+        by_cat: dict[str, list[dict[str, Any]]] = {}
+        for f in facts:
+            by_cat.setdefault(str(f["category"]), []).append(f)
+
+        retired: set[int] = set()
+        pairs: list[dict[str, Any]] = []
+        for group in by_cat.values():
+            texts = [f"{f['category']} {f['fact_key']} {f['summary']} {f.get('details') or ''}" for f in group]
+            vecs = [self._compute_embedding(t) for t in texts]
+            for i in range(len(group)):
+                if int(group[i]["id"]) in retired:
+                    continue
+                for j in range(i + 1, len(group)):
+                    if int(group[j]["id"]) in retired:
+                        continue
+                    sim = self._similarity(texts[i], vecs[i], texts[j], vecs[j])
+                    if sim < threshold:
+                        continue
+                    a, b = group[i], group[j]
+                    key_a = (int(a.get("evidence_count") or 1), str(a.get("updated_at") or ""))
+                    key_b = (int(b.get("evidence_count") or 1), str(b.get("updated_at") or ""))
+                    keep, drop = (a, b) if key_a >= key_b else (b, a)
+                    self.db.invalidate_semantic_memory(int(drop["id"]))
+                    retired.add(int(drop["id"]))
+                    pairs.append({"kept": keep["fact_key"], "retired": drop["fact_key"], "similarity": round(sim, 3)})
+                    if drop is a:
+                        break
+        if pairs:
+            self._sync_to_obsidian(commit=True)
+        return {"merged": len(pairs), "pairs": pairs[:20]}
+
+    def recall_recent_days(self, days: int = 7, query: str = "") -> dict[str, Any]:
+        """Episodic memory: what happened on recent days, from Ian's nightly diary notes."""
+        days = max(1, min(60, int(days or 7)))
+        diary_dir = self.vault_service.vault_path / AGENT_ZONE / "Diario"
+        if not diary_dir.is_dir():
+            return {"status": "empty", "days": [], "message": "Aún no hay resúmenes nocturnos (se crean cada noche)."}
+        q_words = {w for w in re.findall(r"[a-záéíóúüñ0-9]{3,}", (query or "").lower())}
+        out: list[dict[str, Any]] = []
+        for path in sorted(diary_dir.glob("*.md"), reverse=True)[:days]:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            meta, body = _parse_frontmatter(raw)
+            if q_words and not (q_words & set(re.findall(r"[a-záéíóúüñ0-9]{3,}", raw.lower()))):
+                continue
+            out.append(
+                {
+                    "date": path.stem,
+                    "summary": str(meta.get("summary") or ""),
+                    "details": re.sub(r"\n{3,}", "\n\n", body.strip())[:1500],
+                    "path": str(path.relative_to(self.vault_service.vault_path)),
+                }
+            )
+        return {"status": "ok", "count": len(out), "days": out}
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose Hybrid Memory Store tools to Maia."""
         return [
+            ToolSpec(
+                name="recall_recent_days",
+                description=(
+                    "Memoria episódica: qué pasó en los últimos días (chats, agenda, salud, finanzas, proyectos), "
+                    "a partir de los resúmenes nocturnos. Úsala para '¿qué hicimos la semana pasada?' o '¿cuándo hablamos de X?'."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "days": {"type": "integer", "description": "Cuántos días hacia atrás (1-60, por defecto 7)."},
+                        "query": {"type": "string", "description": "Tema opcional para filtrar los días que lo mencionan."},
+                    },
+                },
+                func=self.recall_recent_days,
+            ),
             ToolSpec(
                 name="list_active_preferences",
                 description="Lista las preferencias activas y hechos personales vigentes antes de guardar o modificar.",

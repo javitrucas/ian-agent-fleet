@@ -225,6 +225,12 @@ class VaultGardenerService:
 
         day_msgs = self._recent_day_messages(day_iso)
         memory_res = self._consolidate_memories(day_msgs, day_iso)
+        try:
+            dedupe = self.memory_store.dedupe_facts() if self.memory_store is not None else {"merged": 0}
+        except Exception:  # noqa: BLE001 - consolidation must not break the nightly summary
+            logger.exception("Fallo deduplicando la memoria")
+            dedupe = {"merged": 0}
+        memory_res = {**memory_res, "facts_merged": int(dedupe.get("merged", 0))}
 
         events_list: list[dict[str, Any]] = []
         if self.calendar_service is not None:

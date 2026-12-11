@@ -70,7 +70,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         # Obsidian (read)
         "vault_overview", "list_notes", "list_tags", "search_notes", "read_note", "find_semantic_candidates",
         # Memory / reminders (read)
-        "list_active_preferences", "search_memories", "list_reminders",
+        "list_active_preferences", "search_memories", "recall_recent_days", "list_reminders",
         # Flashcards / schedules (read)
         "list_decks", "get_due_cards", "flashcard_stats", "list_schedules",
     }

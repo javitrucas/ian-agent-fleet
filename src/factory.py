@@ -34,7 +34,7 @@ from src.core.llm_router import ResilientLLMRouter
 from src.core.media_staging import MediaStagingService
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
-from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing
+from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing, seed_weekly_review
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
 from src.core.vault_gardening import VaultGardenerService
 from src.interfaces.telegram_flashcards import flashcards_schedule_hook
@@ -361,6 +361,7 @@ def build_app_container(settings: Settings) -> AppContainer:
 
     schedule_service.set_runner(make_orchestrator_runner(orchestrator, settings.timezone))
     migrate_morning_briefing(db, schedule_service)
+    seed_weekly_review(db, schedule_service)
     engineering_service.live_tracker = orchestrator.live_tracker
     engineering_service.notify_fn = _make_engineering_notifier(db, schedule_service)
 

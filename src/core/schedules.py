@@ -73,6 +73,15 @@ BRIEFING_PROMPT = (
 )
 BRIEFING_MIGRATION_KEY = "schedules_briefing_migrated"
 
+WEEKLY_REVIEW_NAME = "Revisión semanal"
+WEEKLY_REVIEW_PROMPT = (
+    "Hazme la revisión semanal en viñetas breves: 1) qué hicimos esta semana (usa la memoria episódica de Maia), "
+    "2) gastos de la semana frente a la media y cualquier cargo raro o suscripción nueva (Jaime), "
+    "3) entrenos, sueño y recuperación de la semana (Matías), 4) agenda y recordatorios importantes de la semana "
+    "que viene con conflictos u horas libres (Claudia), y 5) tres prioridades sugeridas para la próxima semana."
+)
+WEEKLY_REVIEW_SEED_KEY = "schedules_weekly_review_seeded"
+
 _WEEKDAY_NAMES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
@@ -1337,6 +1346,35 @@ def make_orchestrator_runner(orchestrator: Any, timezone_name: str = "Europe/Mad
 # ---------------------------------------------------------------------------
 # Migration of the old hard-coded morning briefing
 # ---------------------------------------------------------------------------
+
+
+def seed_weekly_review(db: Database, service: ScheduleService) -> dict[str, Any] | None:
+    """One-shot: create a Sunday-evening weekly review (editable or deletable like any schedule).
+
+    Runs once per install (marked in runtime settings) so deleting it is respected.
+    """
+    if db.get_runtime_settings().get(WEEKLY_REVIEW_SEED_KEY):
+        return None
+    created: dict[str, Any] | None = None
+    if not any(s["name"].strip().lower() == WEEKLY_REVIEW_NAME.lower() for s in service.list()):
+        try:
+            created = service.create(
+                {
+                    "name": WEEKLY_REVIEW_NAME,
+                    "prompt": WEEKLY_REVIEW_PROMPT,
+                    "kind": "weekly",
+                    "time": "20:00",
+                    "weekdays": [6],
+                    "agent": "orchestrator",
+                    "deliver_telegram": True,
+                    "deliver_web": True,
+                },
+                created_by="seed",
+            )
+        except ScheduleError:
+            logger.exception("No se pudo crear la revisión semanal")
+    db.set_runtime_settings({WEEKLY_REVIEW_SEED_KEY: True})
+    return created
 
 
 def migrate_morning_briefing(db: Database, service: ScheduleService) -> dict[str, Any] | None:
