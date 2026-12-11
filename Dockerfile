@@ -49,6 +49,6 @@ RUN mkdir -p /app/vault_demo /app/data /app/credentials
 
 # Liveness for `docker compose ps`, autoheal and the deploy script. /api/health is token-exempt.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"WEB_PORT\",\"8000\")}/api/health', timeout=4)" || exit 1
+    CMD python -c "import os,sys,urllib.request; sys.exit(0) if os.getenv('WEB_ENABLED','true').lower() in ('false','0','no','off') else urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.getenv('WEB_PORT','8000'), timeout=4)" || exit 1
 
 CMD ["python", "-m", "src.main"]
