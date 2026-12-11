@@ -17,3 +17,11 @@ google-antigravity>=0.1.24
 ddgs>=9.0.0,<10.0.0
 garminconnect>=0.2.25,<1.0.0
 playwright>=1.55.0,<2.0.0
+# Natalia (Analista de datos): análisis en proceso aislado (src/tools/analysis_worker.py)
+numpy>=2.1,<3.0
+pandas>=2.2,<4.0
+matplotlib>=3.9,<4.0
+seaborn>=0.13.2,<1.0
+scipy>=1.14,<2.0
+scikit-learn>=1.5,<2.0
+openpyxl>=3.1,<4.0

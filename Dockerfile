@@ -28,11 +28,17 @@ WORKDIR /app
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
 
-# Bruno (Navegante): Chromium *headless shell* only (no full Chrome/UI) + its system libs.
+# Elias (Navegante): Chromium *headless shell* only (no full Chrome/UI) + its system libs.
 # Launched on demand by src/tools/browser.py and closed when idle (BROWSER_IDLE_TIMEOUT_SEC).
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN python -m playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/* /root/.cache
+
+# Natalia (Analista de datos): caché de fuentes de matplotlib precalculada, legible por el worker sin privilegios.
+ENV ANALYSIS_MPL_CACHE=/opt/mplcache
+RUN mkdir -p /opt/mplcache \
+    && MPLCONFIGDIR=/opt/mplcache python -c "import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; import seaborn" \
+    && chmod -R a+rX /opt/mplcache
 
 COPY src/ ./src/
 COPY tests/ ./tests/

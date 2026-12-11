@@ -26,7 +26,7 @@ export function artifactAuthor(artifact: VisualArtifactItem): string {
 }
 
 const ROLE: Record<string, string> = {
-  Natalia: "Grafista",
+  Natalia: "Analista de datos",
   Jaime: "Economista",
   Claudia: "Secretaria",
   Valencia: "Ingeniero",

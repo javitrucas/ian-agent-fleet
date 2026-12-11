@@ -611,6 +611,9 @@ class SpecialistAgent:
             summary=final_text,
         )
 
+        post = getattr(self, "reply_postprocessor", None)
+        if callable(post) and final_text:
+            final_text = post(final_text)
         return AgentExecutionResult(
             reply=final_text,
             agents_used=[self.name],

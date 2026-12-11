@@ -197,7 +197,7 @@ def test_web_api_endpoints_and_sse_chat(tmp_path: Path) -> None:
         assert r_natalia.status_code == 200
         natalia_data = r_natalia.json()
         assert natalia_data["name"] == "Natalia"
-        assert natalia_data["profession"] == "Grafista"
+        assert natalia_data["profession"] == "Analista de datos"
         assert natalia_data["voice"].startswith("es-ES-")
         assert natalia_data["metrics"]["runs_count"] >= 1
 

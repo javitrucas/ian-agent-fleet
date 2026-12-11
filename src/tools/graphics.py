@@ -1,4 +1,4 @@
-"""Graphics tool for Natalia (Grafista): interactive HTML/SVG/JS for Web and CairoSVG PNG for Telegram."""
+"""Graphics tool for Natalia (Analista de datos): interactive HTML/SVG/JS for Web and CairoSVG PNG for Telegram."""
 
 from __future__ import annotations
 
