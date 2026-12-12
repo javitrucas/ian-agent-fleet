@@ -27,6 +27,91 @@ SPOTIFY_SCOPES = (
 )
 VALID_SEARCH_TYPES = {"track", "artist", "album", "playlist"}
 VALID_TIME_RANGES = {"short_term", "medium_term", "long_term"}
+VALID_TIMESERIES_GRANULARITIES = {"day", "hour"}
+
+
+def _parse_iso_utc(raw_iso: str) -> datetime | None:
+    """Parse an ISO-8601 timestamp string into a UTC-aware datetime, or None if invalid."""
+    clean = (raw_iso or "").strip().replace(" ", "T")
+    if not clean:
+        return None
+    if clean.endswith("Z"):
+        clean = clean[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(clean)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def build_listening_timeseries(
+    tracks: list[dict[str, Any]],
+    *,
+    granularity: str = "day",
+) -> dict[str, Any]:
+    """Aggregate Spotify playback history into a chronological listening-minutes time series.
+
+    Args:
+        tracks: List of track dicts containing at least ``played_at`` (ISO-8601) and ``duration_ms``.
+        granularity: Aggregation bucket size, either ``"day"`` (``YYYY-MM-DD``) or
+            ``"hour"`` (``YYYY-MM-DDTHH:00:00Z``).
+
+    Returns:
+        Dictionary with ``total_minutes``, ``total_tracks``, ``granularity``, ``timeline`` and
+        ``dataset_records`` (tabular records directly compatible with Natalia's DataAnalysisService).
+    """
+    gran = (granularity or "day").strip().lower()
+    if gran not in VALID_TIMESERIES_GRANULARITIES:
+        raise ValueError(
+            f"Granularidad inválida '{granularity}'. Usa 'day' o 'hour'."
+        )
+
+    buckets: dict[str, dict[str, int]] = {}
+    total_ms = 0
+    total_tracks = 0
+
+    for item in tracks or []:
+        if not isinstance(item, dict):
+            continue
+        dt = _parse_iso_utc(str(item.get("played_at") or ""))
+        if dt is None:
+            continue
+        raw_ms = item.get("duration_ms")
+        try:
+            duration_ms = max(0, int(raw_ms or 0))
+        except (TypeError, ValueError):
+            duration_ms = 0
+
+        bucket_key = (
+            dt.strftime("%Y-%m-%d")
+            if gran == "day"
+            else dt.strftime("%Y-%m-%dT%H:00:00Z")
+        )
+        entry = buckets.setdefault(bucket_key, {"duration_ms": 0, "track_count": 0})
+        entry["duration_ms"] += duration_ms
+        entry["track_count"] += 1
+        total_ms += duration_ms
+        total_tracks += 1
+
+    timeline = [
+        {
+            "timestamp": key,
+            "minutes": round(data["duration_ms"] / 60_000, 2),
+            "track_count": data["track_count"],
+        }
+        for key, data in sorted(buckets.items(), key=lambda kv: kv[0])
+    ]
+
+    return {
+        "status": "ok",
+        "granularity": gran,
+        "total_minutes": round(total_ms / 60_000, 2),
+        "total_tracks": total_tracks,
+        "timeline": timeline,
+        "dataset_records": timeline,
+    }
 
 
 class SpotifyService:
@@ -555,6 +640,7 @@ class SpotifyService:
                     "track_name": "Midnight City",
                     "artists": ["M83"],
                     "uri": "spotify:track:trk_001",
+                    "duration_ms": 243960,
                     "context_type": "playlist",
                     "context_uri": "spotify:playlist:pl_hyrox_demo",
                     "context_name": "Hyrox Fuego 🔥",
@@ -564,6 +650,7 @@ class SpotifyService:
                     "track_name": "Instant Crush",
                     "artists": ["Daft Punk", "Julian Casablancas"],
                     "uri": "spotify:track:trk_002",
+                    "duration_ms": 337560,
                     "context_type": "playlist",
                     "context_uri": "spotify:playlist:pl_hyrox_demo",
                     "context_name": "Hyrox Fuego 🔥",
@@ -646,6 +733,7 @@ class SpotifyService:
                     "track_name": str(tr.get("name") or ""),
                     "artists": [a.get("name", "") for a in tr.get("artists", []) if isinstance(a, dict)],
                     "uri": str(tr.get("uri") or ""),
+                    "duration_ms": int(tr.get("duration_ms") or 0),
                     "context_type": ctx_type,
                     "context_uri": ctx_uri,
                     "context_name": ctx_name,
@@ -659,6 +747,30 @@ class SpotifyService:
             "playlists": seen_playlists,
             "tracks": tracks_out,
         }
+
+    def get_listening_timeseries(
+        self,
+        *,
+        limit: int = 50,
+        granularity: str = "day",
+        after_iso: str = "",
+        before_iso: str = "",
+    ) -> dict[str, Any]:
+        """Fetch recently played tracks and aggregate listening minutes into a time series."""
+        recent = self.get_recently_played(
+            limit=limit,
+            after_iso=after_iso,
+            before_iso=before_iso,
+        )
+        if recent.get("status") != "ok":
+            return recent
+
+        ts = build_listening_timeseries(
+            recent.get("tracks") or [],
+            granularity=granularity,
+        )
+        ts["source"] = recent.get("source", "spotify")
+        return ts
 
     def build_tools(self) -> list[ToolSpec]:
         """Return ToolSpec definitions exposed to Sofía (music specialist)."""
@@ -755,5 +867,19 @@ class SpotifyService:
                     },
                 },
                 func=self.get_recently_played,
+            ),
+            ToolSpec(
+                name="get_listening_timeseries",
+                description="Calcula minutos totales de escucha y genera una serie temporal (por día u hora) a partir del historial reciente de Spotify.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "description": "Máximo de canciones recientes a analizar (1-50, defecto 50)."},
+                        "granularity": {"type": "string", "description": "Agrupación temporal: 'day' (día) o 'hour' (hora)."},
+                        "after_iso": {"type": "string", "description": "Inicio opcional ISO para filtrar reproducción."},
+                        "before_iso": {"type": "string", "description": "Fin opcional ISO para filtrar reproducción."},
+                    },
+                },
+                func=self.get_listening_timeseries,
             ),
         ]

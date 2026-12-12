@@ -884,8 +884,10 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if resolved is None:
             raise HTTPException(status_code=404, detail="Recurso no encontrado.")
-        guessed_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
-        return FileResponse(path=resolved, media_type=guessed_type)
+        guessed_type = mimetypes.guess_type(resolved.name)[0]
+        if not guessed_type and resolved.suffix.lower() == ".webp":
+            guessed_type = "image/webp"
+        return FileResponse(path=resolved, media_type=guessed_type or "application/octet-stream")
 
     @app.get("/api/finances")
     async def get_finances(month: str = Query("")) -> dict[str, Any]:
