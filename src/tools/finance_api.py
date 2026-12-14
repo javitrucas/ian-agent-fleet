@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import calendar
+import logging
 import re
+import ssl
 import threading
 import time
 from collections import defaultdict
@@ -16,10 +18,43 @@ from googleapiclient.discovery import build
 from src.core.interfaces import ToolSpec
 from src.tools.google_auth import load_google_credentials
 
+logger = logging.getLogger(__name__)
+
 # Strictly readonly scope as required
 SHEETS_READONLY_SCOPES = ("https://www.googleapis.com/auth/spreadsheets.readonly",)
 
 _DATE_PREFIX_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})")
+
+# Google Sheets returns transient 5xx/429 (we saw a 503 in the weekly review): retry with backoff.
+_SHEETS_RETRY_DELAYS = (1.0, 3.0)
+_TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
+
+
+def _is_transient_sheets_error(exc: BaseException) -> bool:
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    try:
+        if status is not None and int(status) in _TRANSIENT_HTTP_STATUSES:
+            return True
+    except (TypeError, ValueError):
+        pass
+    if isinstance(exc, (TimeoutError, ConnectionError, BrokenPipeError, ssl.SSLError)):
+        return True
+    low = str(exc).lower()
+    return any(k in low for k in ("timed out", "unavailable", "broken pipe", "connection reset", "eof occurred"))
+
+
+def _execute_with_retry(make_request: Any, *, delays: tuple[float, ...] = _SHEETS_RETRY_DELAYS, sleep: Any = time.sleep) -> Any:
+    """Run ``make_request().execute()`` retrying transient errors (3 attempts by default)."""
+    attempt = 0
+    while True:
+        try:
+            return make_request().execute()
+        except Exception as exc:  # noqa: BLE001
+            if attempt >= len(delays) or not _is_transient_sheets_error(exc):
+                raise
+            logger.warning("Google Sheets transitorio (%s); reintento %d/%d", exc, attempt + 1, len(delays))
+            sleep(delays[attempt])
+            attempt += 1
 
 
 def _parse_amount(raw: Any) -> float:
@@ -136,10 +171,10 @@ class FinanceService:
             }
 
         service = self._get_api_service()
-        meta = (
-            service.spreadsheets()
-            .get(spreadsheetId=self.sheet_id, fields="properties.title,sheets.properties")
-            .execute()
+        meta = _execute_with_retry(
+            lambda: service.spreadsheets().get(
+                spreadsheetId=self.sheet_id, fields="properties.title,sheets.properties"
+            )
         )
         sheets = [
             {
@@ -168,11 +203,8 @@ class FinanceService:
                 return self._rows_cache
 
         service = self._get_api_service()
-        result = (
-            service.spreadsheets()
-            .values()
-            .get(spreadsheetId=self.sheet_id, range=self.sheet_range)
-            .execute()
+        result = _execute_with_retry(
+            lambda: service.spreadsheets().values().get(spreadsheetId=self.sheet_id, range=self.sheet_range)
         )
         values = result.get("values", [])
         if not values:

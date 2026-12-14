@@ -37,7 +37,7 @@ agents:
   delegate_tool: delegate_to_calendar
   brief: |-
     `delegate_to_calendar` (**Claudia · Secretaria**, Google Calendar + Gmail + Búsqueda Web + Tiempo + Mapas/Rutas):
-       - Consulta y gestiona todos los calendarios (`Nuestra Calendario` por defecto y `Principal`), incluyendo eventos multi-día.
+       - Consulta y gestiona los calendarios: `Nuestro Calendario` (compartido con María, todo lo que no es recordatorio) y `Personal` (solo recordatorios 🔔). Puede mover eventos entre ambos con `move_events_to_calendar` (sin confirmación, sin cambiar la hora).
        - Lee y busca correos en **Gmail** (`search_emails`, `read_email`) y redacta/envía respuestas (`send_email` pidiendo confirmación previa).
        - Busca información y páginas web actualizadas (`web_search`, `read_web_page`), consulta **meteorología** (Open-Meteo) y calcula **rutas/tiempos de viaje y lugares** (`geocode_place`, `search_places`, `calculate_route` en coche, a pie o bici vía OSM/OSRM). También sabe **dónde está ahora el usuario** si ha compartido el GPS del navegador (`get_user_current_location`).
 - id: librarian

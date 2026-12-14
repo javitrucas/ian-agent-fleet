@@ -38,6 +38,28 @@ logger = logging.getLogger(__name__)
 # Tool families that share state between calls and must never run concurrently.
 _SEQUENTIAL_TOOL_PREFIXES: tuple[str, ...] = ("browser_", "handoff_to_user")
 
+_READ_ONLY_TOOL_PREFIXES = (
+    "get_", "list_", "search_", "read_", "recall_", "summarize_",
+    "compare_", "detect_", "check_", "find_", "load_",
+)
+
+
+def is_read_only_tool(name: str) -> bool:
+    """Heuristic: tools whose name says they only read (never cache writes)."""
+    return bool(name) and name.startswith(_READ_ONLY_TOOL_PREFIXES)
+
+
+def resolve_tool_name(name: str, tool_map: dict[str, Any]) -> str:
+    """Map model-emitted names like ``api:read_code_file`` or ``functions.x`` to a real tool."""
+    if name in tool_map:
+        return name
+    cut = max(name.rfind(":"), name.rfind("."), name.rfind("/"))
+    if cut >= 0:
+        stripped = name[cut + 1 :].strip()
+        if stripped in tool_map:
+            return stripped
+    return ""
+
 _MUTATING_OR_USEFUL_TOOLS = {
     "handoff_to_user",
     "start_engineering_task",
@@ -379,6 +401,8 @@ class SpecialistAgent:
             default_budget=self.settings.thinking_budget,
         )
         call_counts: dict[str, int] = {}
+        # Read-only results already obtained in this run: identical repeat calls reuse them.
+        read_cache: dict[str, dict[str, Any]] = {}
         for step in range(max_steps):
             llm_start_ms = tracer.start_offset_ms() if tracer else 0
             llm_t0 = time.perf_counter()
@@ -486,16 +510,21 @@ class SpecialistAgent:
 
             # Prepare parallel execution tasks for all tool calls in this step
             prepared: list[tuple[Any, str, dict[str, Any] | None, str | None]] = []
+            resolved_names: dict[str, str] = {}
+            call_sigs: dict[str, str] = {}
             for call in turn_res.function_calls:
                 call_id = call.id or f"c_{uuid.uuid4().hex[:8]}"
                 if on_event is not None:
                     on_event({"type": "tool_start", "call_id": call_id, "agent": self.name, "tool": call.name})
                     on_event({"type": "tool_call", "call_id": call_id, "agent": self.name, "tool": call.name})
-                tool = self._tool_map.get(call.name)
+                resolved_name = resolve_tool_name(call.name, self._tool_map)
+                tool = self._tool_map.get(resolved_name) if resolved_name else None
                 if not tool:
                     prepared.append((call, call_id, {"status": "error", "message": f"Herramienta desconocida: {call.name}"}, "error"))
                     continue
-                call_sig = f"{call.name}:{json.dumps(call.args, sort_keys=True, ensure_ascii=False, default=str)}"
+                resolved_names[call_id] = resolved_name
+                call_sig = f"{resolved_name}:{json.dumps(call.args, sort_keys=True, ensure_ascii=False, default=str)}"
+                call_sigs[call_id] = call_sig
                 call_counts[call_sig] = call_counts.get(call_sig, 0) + 1
                 if call_counts[call_sig] >= 3:
                     logger.warning("Bucle repetitivo detectado en %s: %s", self.name, call.name)
@@ -514,6 +543,11 @@ class SpecialistAgent:
                         )
                     )
                     continue
+                if call_sig in read_cache:
+                    cached_payload = dict(read_cache[call_sig])
+                    cached_payload["_note"] = "Resultado repetido: ya tienes este dato, no vuelvas a llamar"
+                    prepared.append((call, call_id, cached_payload, str(cached_payload.get("status", "ok"))))
+                    continue
                 prepared.append((call, call_id, None, None))
 
             run_indices = [idx for idx, item in enumerate(prepared) if item[2] is None]
@@ -521,7 +555,7 @@ class SpecialistAgent:
             if run_indices:
                 def _make_tool_runner(idx_pos: int) -> Callable[[], tuple[dict[str, Any], str, int, int]]:
                     c_obj, c_id, _, _ = prepared[idx_pos]
-                    tool_obj = self._tool_map[c_obj.name]
+                    tool_obj = self._tool_map[resolved_names[c_id]]
                     # Vault provenance: tools run on behalf of the user ("pedido") unless an
                     # autonomous job already marked this context as "agente". Captured here
                     # because parallel runners may execute in a fresh context.
@@ -576,6 +610,14 @@ class SpecialistAgent:
                     dur_ms = 0
                 else:
                     payload, status, sp_start, dur_ms = run_outcomes[idx_pos]
+                    sig = call_sigs.get(call_id)
+                    if (
+                        sig
+                        and is_read_only_tool(resolved_names.get(call_id, ""))
+                        and status not in {"error", "loop_prevented", "auth_required"}
+                        and isinstance(payload, dict)
+                    ):
+                        read_cache[sig] = dict(payload)
 
                 ok_flag = status not in {"error", "loop_prevented"}
                 if tracer is not None:
@@ -586,6 +628,7 @@ class SpecialistAgent:
                         start_ms=sp_start,
                         duration_ms=dur_ms,
                         status=status,
+                        detail="" if ok_flag or not isinstance(payload, dict) else str(payload.get("message") or payload.get("error") or "")[:200],
                     )
                 if on_event is not None:
                     on_event(

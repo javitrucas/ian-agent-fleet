@@ -1569,6 +1569,78 @@ class EngineeringTaskService:
             "diffstat": task["diffstat"],
         }
 
+    def publish_task(self, task_id: str) -> dict[str, Any]:
+        """Push a task that was left local (no GITHUB_TOKEN back then) and open its PR.
+
+        Does not re-run the coder: it reuses the committed branch. Safe to call again (the PR is
+        created or updated).
+        """
+        task = self._row(task_id)
+        if task is None:
+            return {"status": "error", "message": f"No existe la tarea {task_id}."}
+        if task.get("pr_url"):
+            return {"status": "already_published", "pr_url": task["pr_url"], "branch": task["branch"]}
+        if task["status"] in ACTIVE_STATUSES:
+            return {"status": "error", "message": "La tarea sigue en marcha; espera a que termine."}
+        remote = self._remote_info()
+        if remote.kind != "github":
+            return {
+                "status": "error",
+                "message": f"No puedo subirla: {remote.note or 'no hay remoto GitHub'}. Falta GITHUB_TOKEN en el .env del VPS.",
+            }
+        try:
+            self._ensure_workspace(remote)
+            branch = task["branch"]
+            with self._git_lock:
+                if self._git(["rev-parse", "--verify", branch], cwd=self.workspace).returncode != 0:
+                    return {"status": "error", "message": f"La rama `{branch}` ya no existe en el VPS."}
+                push = self._git(
+                    ["push", "origin", f"{branch}:refs/heads/{branch}"],
+                    cwd=self.workspace,
+                    auth=True,
+                    timeout=300,
+                )
+            if push.returncode != 0:
+                return {"status": "error", "message": self.redact(f"git push falló: {(push.stderr or push.stdout).strip()[:400]}")}
+            self._event(task_id, "push", f"Rama `{branch}` subida a GitHub (publicación posterior).")
+            tests_passed = task.get("test_status") == "passed"
+            gh = self.github_client_factory(self.token, remote.slug)
+            body = self._pr_body(
+                task,
+                str(task.get("summary") or ""),
+                {"status": task.get("test_status") or "", "output_tail": task.get("test_output_tail") or ""},
+                str(task.get("web_check_status") or ""),
+                tests_passed,
+            )
+            pr = gh.create_or_update_pr(
+                branch=branch,
+                base=task["base_branch"],
+                title=f"feat(ian): {task['title']}",
+                body=body,
+                draft=not tests_passed,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "message": self.redact(str(exc))[:400]}
+        pr_number = int(pr.get("number") or 0)
+        pr_url = str(pr.get("html_url") or "")
+        self._set_status(
+            task_id,
+            "pr_open",
+            f"PR #{pr_number} abierta: {pr_url}",
+            pr_number=pr_number,
+            pr_url=pr_url,
+            pr_draft=1 if pr.get("draft", not tests_passed) else 0,
+            remote_kind="github",
+            note="",
+        )
+        return {
+            "status": "published",
+            "branch": branch,
+            "branch_url": f"https://github.com/{remote.slug}/tree/{branch}",
+            "pr_number": pr_number,
+            "pr_url": pr_url,
+        }
+
     def merge_task(
         self, task_id: str, method: str = "squash", confirmed: bool = False, force: bool = False
     ) -> dict[str, Any]:

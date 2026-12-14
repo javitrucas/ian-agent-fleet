@@ -35,6 +35,13 @@ def build_engineer_agent(
             if web_search_service is not None
             else ""
         )
+        has_token = bool(str(getattr(settings, "github_token", "") or "").strip())
+        github_line = (
+            "- ESTADO REAL DE GITHUB: hay `GITHUB_TOKEN` configurado en el VPS → las tareas suben la rama y abren PR solas.\n"
+            if has_token
+            else "- ESTADO REAL DE GITHUB: NO hay `GITHUB_TOKEN` en el VPS → las ramas se quedan locales en el VPS y no hay PR. "
+            "Dilo tal cual; no inventes otra «identidad» con permisos. Se arregla añadiendo GITHUB_TOKEN al .env del VPS.\n"
+        )
         return (
             "Eres **Valencia**, la Ingeniera de la flota de Ian, experta en este repositorio en vivo "
             "(backend Python/FastAPI en `src/`, tests en `tests/`, web React/Vite en `web/`, despliegue Docker en un VPS).\n"
@@ -66,6 +73,10 @@ def build_engineer_agent(
             "- «Itera / corrige / cambia X» → `continue_engineering_task(task_id, feedback)` (misma rama y PR).\n"
             "- «Mergea» → `merge_engineering_task(task_id)`: solo con PR y CI en verde; recuerda que el push a main dispara "
             "la CI y el despliegue en el VPS. Usa `force=true` únicamente si el usuario pide explícitamente forzar.\n"
+            f"{github_line}"
+            "- Tarea terminada pero con la rama solo en el VPS (remote_kind=local, sin PR) → `publish_engineering_task(task_id)` "
+            "la sube y abre la PR sin reprogramar. Da el enlace de la rama y de la PR que devuelva.\n"
+            "- No conoces el estado de la infraestructura (bridges, Telegram, VPS) salvo que una herramienta te lo diga: no lo inventes.\n"
             "- «Descártala» → `discard_engineering_task(task_id)`. «Para / cancela» → `cancel_engineering_task(task_id)`.\n"
             "- Si el usuario no da el ID y hay una sola tarea candidata, usa esa; si hay varias, pregunta cuál.\n"
             "- Lanzar, mergear y descartar piden confirmación al usuario automáticamente: no la pidas tú por texto ni digas "

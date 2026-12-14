@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from google.genai import types
 
+from src.core.stt import TranscriptionError
 from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
 from src.core.llm_gemini import GoogleGenAIClient
 from src.core.llm_openai_compat import OpenAICompatClient, ProviderHTTPError
@@ -827,7 +828,7 @@ class ResilientLLMRouter:
         model: str = "gemini-flash-lite-latest",
     ) -> str:
         if self.gemini_client is None:
-            raise RuntimeError("Se necesita GEMINI_API_KEY para transcribir audio nativamente.")
+            raise TranscriptionError("Se necesita GEMINI_API_KEY para transcribir audio nativamente.")
         return self.gemini_client.transcribe_audio(
             audio_bytes=audio_bytes,
             mime_type=mime_type,

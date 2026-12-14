@@ -44,6 +44,12 @@ def _normalize_sport(raw: str) -> str:
     return _SPORT_ALIASES.get(clean, clean)
 
 
+def _has_daily_data(stats: dict[str, Any]) -> bool:
+    """True when Garmin returned real numbers for the day (not just goals)."""
+    keys = ("steps", "resting_hr", "body_battery_most_recent", "stress_avg")
+    return any(stats.get(k) is not None for k in keys)
+
+
 def _today_str(tz_name: str) -> str:
     try:
         tz = ZoneInfo(tz_name)
@@ -348,46 +354,20 @@ class GarminService:
 
         try:
             client = self._get_client()
-            raw_stats = client.get_stats(cdate) or {}
-            sleep_raw: dict[str, Any] = {}
-            hrv_raw: dict[str, Any] = {}
-            try:
-                sleep_raw = client.get_sleep_data(cdate) or {}
-            except Exception as exc:
-                logger.debug("Garmin sleep fetch skipped for %s: %s", cdate, exc)
-            try:
-                hrv_raw = client.get_hrv_data(cdate) or {}
-            except Exception as exc:
-                logger.debug("Garmin HRV fetch skipped for %s: %s", cdate, exc)
-
-            daily_sleep = sleep_raw.get("dailySleepDTO") if isinstance(sleep_raw.get("dailySleepDTO"), dict) else {}
-            sleep_sec = float(daily_sleep.get("sleepTimeSeconds") or 0.0)
-            sleep_scores = (
-                daily_sleep.get("sleepScores") if isinstance(daily_sleep.get("sleepScores"), dict) else {}
-            )
-            overall_sleep = sleep_scores.get("overall") if isinstance(sleep_scores.get("overall"), dict) else {}
-            hrv_summary = hrv_raw.get("hrvSummary") if isinstance(hrv_raw.get("hrvSummary"), dict) else {}
-
-            res = {
-                "status": "ok",
-                "source": "garmin",
-                "date": cdate,
-                "stats": {
-                    "steps": raw_stats.get("totalSteps"),
-                    "step_goal": raw_stats.get("dailyStepGoal"),
-                    "resting_hr": raw_stats.get("restingHeartRate"),
-                    "body_battery_most_recent": raw_stats.get("bodyBatteryMostRecentValue"),
-                    "body_battery_charged": raw_stats.get("bodyBatteryChargedValue"),
-                    "body_battery_drained": raw_stats.get("bodyBatteryDrainedValue"),
-                    "stress_avg": raw_stats.get("averageStressLevel"),
-                    "calories_active": raw_stats.get("activeKilocalories"),
-                    "calories_total": raw_stats.get("totalKilocalories"),
-                    "sleep_hours": round(sleep_sec / 3600.0, 2) if sleep_sec > 0 else None,
-                    "sleep_score": overall_sleep.get("value"),
-                    "hrv_last_night_avg": hrv_summary.get("lastNightAvg"),
-                    "hrv_status": hrv_summary.get("status"),
-                },
-            }
+            res = self._fetch_health_day(client, cdate)
+            if not _has_daily_data(res["stats"]):
+                # 08:30 briefing: the watch usually hasn't synced today's numbers yet. Hand back
+                # yesterday's in the same call so the agent doesn't loop asking other dates.
+                prev = (date.fromisoformat(cdate) - timedelta(days=1)).isoformat()
+                try:
+                    prev_res = self._fetch_health_day(client, prev)
+                    res["previous_day"] = {"date": prev, "stats": prev_res["stats"]}
+                    res["note"] = (
+                        "Hoy aún no se ha sincronizado; datos de ayer incluidos en previous_day "
+                        "(el sueño de 'stats' es el de anoche, si existe). No vuelvas a llamar con otra fecha."
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Garmin previous-day fetch skipped for %s: %s", prev, exc)
             self._cache.set(cache_key, res, ttl_sec=self._cache_ttl_sec)
             return res
         except Exception as exc:
@@ -396,6 +376,50 @@ class GarminService:
                 self._reset_client()
                 return self._auth_required_payload(msg)
             return {"status": "error", "source": "garmin", "message": f"Error leyendo métricas Garmin ({cdate}): {msg}"}
+
+    def _fetch_health_day(self, client: Any, cdate: str) -> dict[str, Any]:
+        """Fetch one day of Garmin health stats (raises on API errors)."""
+        raw_stats = client.get_stats(cdate) or {}
+        sleep_raw: dict[str, Any] = {}
+        hrv_raw: dict[str, Any] = {}
+        try:
+            sleep_raw = client.get_sleep_data(cdate) or {}
+        except Exception as exc:
+            logger.debug("Garmin sleep fetch skipped for %s: %s", cdate, exc)
+        try:
+            hrv_raw = client.get_hrv_data(cdate) or {}
+        except Exception as exc:
+            logger.debug("Garmin HRV fetch skipped for %s: %s", cdate, exc)
+
+        daily_sleep = sleep_raw.get("dailySleepDTO") if isinstance(sleep_raw.get("dailySleepDTO"), dict) else {}
+        sleep_sec = float(daily_sleep.get("sleepTimeSeconds") or 0.0)
+        sleep_scores = (
+            daily_sleep.get("sleepScores") if isinstance(daily_sleep.get("sleepScores"), dict) else {}
+        )
+        overall_sleep = sleep_scores.get("overall") if isinstance(sleep_scores.get("overall"), dict) else {}
+        hrv_summary = hrv_raw.get("hrvSummary") if isinstance(hrv_raw.get("hrvSummary"), dict) else {}
+
+        res = {
+            "status": "ok",
+            "source": "garmin",
+            "date": cdate,
+            "stats": {
+                "steps": raw_stats.get("totalSteps"),
+                "step_goal": raw_stats.get("dailyStepGoal"),
+                "resting_hr": raw_stats.get("restingHeartRate"),
+                "body_battery_most_recent": raw_stats.get("bodyBatteryMostRecentValue"),
+                "body_battery_charged": raw_stats.get("bodyBatteryChargedValue"),
+                "body_battery_drained": raw_stats.get("bodyBatteryDrainedValue"),
+                "stress_avg": raw_stats.get("averageStressLevel"),
+                "calories_active": raw_stats.get("activeKilocalories"),
+                "calories_total": raw_stats.get("totalKilocalories"),
+                "sleep_hours": round(sleep_sec / 3600.0, 2) if sleep_sec > 0 else None,
+                "sleep_score": overall_sleep.get("value"),
+                "hrv_last_night_avg": hrv_summary.get("lastNightAvg"),
+                "hrv_status": hrv_summary.get("status"),
+            },
+        }
+        return res
 
     def get_garmin_training_summary(self, *, days: int = 7) -> dict[str, Any]:
         """Summarize training sessions, duration, distance, and calories over the last N days."""

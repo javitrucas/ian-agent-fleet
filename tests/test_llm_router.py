@@ -411,7 +411,9 @@ def test_specialist_prevents_identical_tool_loop(tmp_path: Path) -> None:
         )
         res = agent.run(session_id="s1", turn_id="t_loop", task="Lee a.md")
         assert res.reply == "Ya entendí, cierro sin repetir."
-        assert exec_count["n"] == 2
+        # 2nd identical read is served from the per-run cache; the 3rd is blocked as a loop.
+        assert exec_count["n"] == 1
+        assert res.tools_executed[1].status == "ok"
         assert res.tools_executed[2].status == "loop_prevented"
     finally:
         db.close()

@@ -1103,6 +1103,12 @@ class RepoEngineerService:
             "message": f"Nueva iteración de la tarea {task.get('id')} en marcha sobre la misma rama. Aviso al terminar.",
         }
 
+    def publish_engineering_task(self, task_id: str) -> dict[str, Any]:
+        """Push a finished task whose branch stayed local in the VPS and open its PR."""
+        if self.task_service is None:
+            return _taller_unavailable()
+        return self.task_service.publish_task(task_id)
+
     def merge_engineering_task(self, task_id: str, force: bool = False, confirmed: bool = False) -> dict[str, Any]:
         """Squash-merge the task's PR via GitHub API (only with CI green unless force). Gated."""
         if self.task_service is None:
@@ -1175,6 +1181,15 @@ class RepoEngineerService:
                     "required": ["task_id", "feedback"],
                 },
                 func=self.continue_engineering_task,
+            ),
+            ToolSpec(
+                name="publish_engineering_task",
+                description=(
+                    "Sube a GitHub la rama de una tarea que se quedó solo en el VPS (remote_kind=local) y abre su PR, "
+                    "sin volver a programar. Devuelve el enlace de la rama y de la PR."
+                ),
+                parameters={"type": "object", "properties": {"task_id": tid}, "required": ["task_id"]},
+                func=self.publish_engineering_task,
             ),
             ToolSpec(
                 name="merge_engineering_task",

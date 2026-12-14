@@ -32,7 +32,7 @@ def build_librarian_agent(
             "- **SKILL 3 · RECORDATORIOS Y AVISOS UNIFICADOS (`create_reminder`, `list_reminders`, `complete_reminder`):**\n"
             "  * Si el usuario te pide un recordatorio o algo que no olvidar, usa `create_reminder`.\n"
             "  * Esto lo guarda como checkbox en `Recordatorios/Recordatorios.md`, lo agenda para avisarte de forma "
-            "proactiva por Telegram y el Buzón Web, y si tiene fecha/hora (`due_at`) lo añade a su calendario personal (`Principal`).\n"
+            "proactiva por Telegram y el Buzón Web, y si tiene fecha/hora (`due_at`) lo añade SIEMPRE a su calendario `Personal` (nunca al compartido con María). Si el día de la semana y el número de la fecha no cuadran, pregunta antes de crearlo.\n"
             "  * Si pide ver pendientes o tachar un recordatorio, usa `list_reminders` o `complete_reminder`.\n"
             if reminder_service is not None
             else ""

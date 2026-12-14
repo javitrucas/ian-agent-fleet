@@ -461,7 +461,22 @@ class Database:
         payload: dict[str, Any],
         summary_text: str,
     ) -> int:
+        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         with self._lock, self._conn:
+            # The model sometimes re-issues the same gated call in a later step/turn: reuse the
+            # identical pending row instead of piling up duplicates the user has to approve twice.
+            dup = self._conn.execute(
+                "SELECT id, payload_json FROM pending_confirmations "
+                "WHERE session_id = ? AND action_type = ? AND status = 'pending' ORDER BY id DESC LIMIT 50",
+                (session_id, action_type),
+            ).fetchall()
+            for row in dup:
+                try:
+                    same = json.dumps(json.loads(row["payload_json"]), ensure_ascii=False, sort_keys=True) == payload_json
+                except (TypeError, ValueError):
+                    same = False
+                if same:
+                    return int(row["id"])
             cur = self._conn.execute(
                 """
                 INSERT INTO pending_confirmations
@@ -471,7 +486,7 @@ class Database:
                 (
                     session_id,
                     action_type,
-                    json.dumps(payload, ensure_ascii=False),
+                    payload_json,
                     summary_text,
                     _utc_now_iso(),
                 ),
@@ -512,6 +527,20 @@ class Database:
         data = dict(row)
         data["payload"] = json.loads(data["payload_json"])
         return data
+
+    def list_session_pending_confirmations(self, session_id: str) -> list[dict[str, Any]]:
+        """All pending approvals of one session, oldest first (a bare "confirmo" approves them all)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM pending_confirmations WHERE session_id = ? AND status = 'pending' ORDER BY id ASC",
+                (session_id,),
+            ).fetchall()
+        out = []
+        for row in rows:
+            data = dict(row)
+            data["payload"] = json.loads(data["payload_json"])
+            out.append(data)
+        return out
 
     def list_pending_confirmations(self, limit: int = 20) -> list[dict[str, Any]]:
         """Every pending approval across channels (Telegram, web, schedules): one inbox."""

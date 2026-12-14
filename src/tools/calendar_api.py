@@ -67,6 +67,33 @@ def _overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: date
     return a_start < b_end and b_start < a_end
 
 
+# Calendarios reales de Javi, fijados en código a propósito (decisión del usuario, 14/12/2026):
+# - Recordatorios (🔔) → su calendario PERSONAL.
+# - Todo lo demás (planes, entrenos, viajes…) → "Nuestro Calendario", el que comparte con María.
+# Antes se elegía "el primero de la lista" y los recordatorios acababan en el compartido.
+PERSONAL_CALENDAR_ID = "javitrucas@gmail.com"
+PERSONAL_CALENDAR_NAME = "Personal"
+SHARED_CALENDAR_ID = "8d68680eae0507ba053c423c32465279a6aa7544d314425903a5968e15b9a785@group.calendar.google.com"
+SHARED_CALENDAR_NAME = "Nuestro Calendario"
+REMINDER_PREFIX = "🔔"
+
+_PERSONAL_ALIASES = ("personal", "mío", "mio", "mi calendario", "principal", "javi", "javitrucas", "privado")
+_SHARED_ALIASES = ("nuestr", "compart", "maria", "maría", "meri", "pareja", "común", "comun")
+
+
+def _hardcoded_calendars(extra_raw: str) -> list[dict[str, str]]:
+    calendars = [
+        {"name": SHARED_CALENDAR_NAME, "id": SHARED_CALENDAR_ID},
+        {"name": PERSONAL_CALENDAR_NAME, "id": PERSONAL_CALENDAR_ID},
+    ]
+    seen = {SHARED_CALENDAR_ID, PERSONAL_CALENDAR_ID}
+    for cal in _parse_calendars("", extra_raw)[1:]:
+        if cal["id"] not in seen:
+            calendars.append(cal)
+            seen.add(cal["id"])
+    return calendars
+
+
 def _parse_calendars(primary_id: str, extra_raw: str) -> list[dict[str, str]]:
     calendars: list[dict[str, str]] = [{"name": "Principal", "id": primary_id}]
     seen = {primary_id}
@@ -107,8 +134,13 @@ class CalendarService:
         self.mock_file = Path(data_dir) / "mock_calendar.json"
         self.credentials_path = credentials_path
         self.token_path = token_path
-        self.calendar_id = calendar_id
-        self.calendars = _parse_calendars(calendar_id, extra_calendars)
+        if use_mock:
+            self.calendar_id = calendar_id
+            self.calendars = _parse_calendars(calendar_id, extra_calendars)
+        else:
+            # Real Google account: fixed calendars, whatever GOOGLE_CALENDAR_ID says.
+            self.calendars = _hardcoded_calendars(extra_calendars)
+            self.calendar_id = SHARED_CALENDAR_ID
         self.timezone_name = timezone_name
         self._service: Any = None
         self._thread_local = threading.local()
@@ -123,6 +155,34 @@ class CalendarService:
         with self._cache_lock:
             self._list_cache.clear()
 
+    def reset_api_client(self) -> None:
+        """Drop cached Google clients (stale keep-alive sockets → Broken pipe / SSL EOF)."""
+        self._service = None
+        self._thread_local = threading.local()
+
+    def personal_calendar(self) -> dict[str, str]:
+        """Javi's personal calendar: where reminders live."""
+        for cal in self.calendars:
+            if cal["id"] == PERSONAL_CALENDAR_ID:
+                return cal
+        for cal in self.calendars:
+            if any(a in cal["name"].lower() for a in ("personal", "principal")):
+                return cal
+        return self.calendars[0]
+
+    def shared_calendar(self) -> dict[str, str]:
+        """"Nuestro Calendario" (shared with María): default for every non-reminder event."""
+        for cal in self.calendars:
+            if cal["id"] == SHARED_CALENDAR_ID:
+                return cal
+        for cal in self.calendars:
+            if any(a in cal["name"].lower() for a in ("nuestr", "compart")):
+                return cal
+        return self.calendars[0]
+
+    def default_calendar_for(self, title: str) -> dict[str, str]:
+        return self.personal_calendar() if (title or "").strip().startswith(REMINDER_PREFIX) else self.shared_calendar()
+
     def _get_api_service(self) -> Any:
         if self._service is not None:
             return self._service
@@ -136,11 +196,18 @@ class CalendarService:
     def _resolve_target_calendar(self, calendar_name_or_id: str = "") -> dict[str, str]:
         q = calendar_name_or_id.strip().lower()
         if not q:
-            return self.calendars[0]
+            return self.shared_calendar()
         for cal in self.calendars:
-            if q == cal["id"].lower() or q == cal["name"].lower() or q in cal["name"].lower():
+            if q == cal["id"].lower() or q == cal["name"].lower():
                 return cal
-        return self.calendars[0]
+        if any(a in q for a in _SHARED_ALIASES):
+            return self.shared_calendar()
+        if any(a in q for a in _PERSONAL_ALIASES):
+            return self.personal_calendar()
+        for cal in self.calendars:
+            if q in cal["name"].lower():
+                return cal
+        return self.shared_calendar()
 
     def _ensure_mock_seed(self) -> None:
         self.mock_file.parent.mkdir(parents=True, exist_ok=True)
@@ -573,7 +640,9 @@ class CalendarService:
                     "conflicts": availability["conflicts"],
                 }
 
-        target_cal = self._resolve_target_calendar(calendar_name)
+        target_cal = (
+            self._resolve_target_calendar(calendar_name) if calendar_name.strip() else self.default_calendar_for(title)
+        )
 
         if self.use_mock:
             events = self._load_mock_events()
@@ -685,7 +754,10 @@ class CalendarService:
                 ),
             }
 
-        if not allow_overlap:
+        time_changed = (
+            proposed["start_iso"] != existing["start"] or proposed["end_iso"] != existing["end"]
+        )
+        if not allow_overlap and time_changed:
             availability = self.check_availability(
                 proposed["start_iso"], proposed["end_iso"], ignore_event_id=event_id
             )
@@ -833,6 +905,106 @@ class CalendarService:
         self.db.resolve_pending_confirmation(confirmation_id, "cancelled")
         return {"status": "cancelled", "summary_text": row["summary_text"]}
 
+    def move_events_to_calendar(
+        self,
+        target_calendar: str,
+        event_ids: list[str] | None = None,
+        title_query: str = "",
+        start_iso: str = "",
+        end_iso: str = "",
+        only_reminders: bool = False,
+    ) -> dict[str, Any]:
+        """Move events between calendars (Personal ↔ Nuestro Calendario) WITHOUT changing their time.
+
+        Reversible and time-neutral, so it runs directly (no approval, no overlap check). Pick events
+        by `event_ids`, or by `title_query` / `only_reminders` inside [start_iso, end_iso]
+        (default: next 60 days). Recurring instances move their whole series.
+        """
+        dest = self._resolve_target_calendar(target_calendar)
+        ids = [str(i).strip() for i in (event_ids or []) if str(i).strip()]
+        if not ids and not title_query.strip() and not only_reminders:
+            return {
+                "status": "error",
+                "message": "Indica event_ids, title_query u only_reminders=true para saber qué eventos mover.",
+            }
+        if not ids:
+            now = datetime.now(_get_tz(self.timezone_name))
+            s_iso = start_iso.strip() or now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+            e_iso = end_iso.strip() or (now + timedelta(days=60)).isoformat()
+            listed = self.list_events(start_iso=s_iso, end_iso=e_iso, max_results=250)
+            if listed.get("error"):
+                return {"status": "error", "message": listed["error"]}
+            q = title_query.strip().lower()
+            for ev in listed.get("events", []):
+                title = str(ev.get("title") or "")
+                if ev.get("calendar_id") == dest["id"]:
+                    continue
+                if only_reminders and not title.startswith(REMINDER_PREFIX):
+                    continue
+                if q and q not in title.lower():
+                    continue
+                ids.append(str(ev["id"]))
+
+        moved: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        done_series: set[str] = set()
+        for ev_id in ids:
+            try:
+                existing, cal = self._get_event_by_id(ev_id)
+                if not existing or not cal:
+                    errors.append({"event_id": ev_id, "error": "no encontrado"})
+                    continue
+                if cal["id"] == dest["id"]:
+                    skipped.append({"event_id": ev_id, "title": existing["title"], "reason": f"ya está en {dest['name']}"})
+                    continue
+                if self.use_mock:
+                    events = self._load_mock_events()
+                    for ev in events:
+                        if ev["id"] == ev_id:
+                            ev["calendar_id"] = dest["id"]
+                            ev["calendar_name"] = dest["name"]
+                    self._save_mock_events(events)
+                    moved.append({"event_id": ev_id, "title": existing["title"], "from": cal["name"], "to": dest["name"]})
+                    continue
+                service = self._get_api_service()
+                raw = service.events().get(calendarId=cal["id"], eventId=ev_id).execute()
+                move_id = str(raw.get("recurringEventId") or ev_id)
+                if move_id in done_series:
+                    skipped.append({"event_id": ev_id, "title": existing["title"], "reason": "serie ya movida"})
+                    continue
+                service.events().move(calendarId=cal["id"], eventId=move_id, destination=dest["id"]).execute()
+                done_series.add(move_id)
+                moved.append(
+                    {
+                        "event_id": move_id,
+                        "title": existing["title"],
+                        "from": cal["name"],
+                        "to": dest["name"],
+                        "whole_series": move_id != ev_id,
+                    }
+                )
+            except HttpError as exc:
+                errors.append({"event_id": ev_id, "error": f"Google {getattr(exc.resp, 'status', '?')}: {exc}"[:300]})
+            except Exception as exc:  # noqa: BLE001
+                errors.append({"event_id": ev_id, "error": str(exc)[:300]})
+        if moved:
+            self._invalidate_cache()
+        status = "moved" if moved and not errors else ("partial" if moved else ("error" if errors else "nothing_to_move"))
+        return {
+            "status": status,
+            "target_calendar": dest["name"],
+            "moved_count": len(moved),
+            "moved": moved,
+            "skipped": skipped,
+            "errors": errors,
+            "message": (
+                f"Movidos {len(moved)} evento(s) a {dest['name']}"
+                + (f"; {len(errors)} con error (NO movidos)" if errors else "")
+                + ". Informa al usuario exactamente de estas cifras."
+            ),
+        }
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose Calendar tools as provider-agnostic ToolSpecs."""
         return [
@@ -896,7 +1068,7 @@ class CalendarService:
                         "end_iso": {"type": "string", "description": "Fin ISO-8601 local (sin 'Z') o AAAA-MM-DD si es todo el día."},
                         "description": {"type": "string", "description": "Descripción opcional."},
                         "location": {"type": "string", "description": "Ubicación opcional."},
-                        "calendar_name": {"type": "string", "description": "Calendario destino opcional (ej. 'Nuestra Calendario')."},
+                        "calendar_name": {"type": "string", "description": "Calendario destino opcional: 'Personal' o 'Nuestro Calendario'. Si lo omites: recordatorios (🔔) → Personal; el resto → Nuestro Calendario."},
                         "allow_overlap": {
                             "type": "boolean",
                             "description": "True solo si el usuario confirmó explícitamente crear el evento aunque haya solapamiento.",
@@ -905,6 +1077,29 @@ class CalendarService:
                     "required": ["title", "start_iso", "end_iso"],
                 },
                 func=self.create_event,
+            ),
+            ToolSpec(
+                name="move_events_to_calendar",
+                description=(
+                    "Mueve uno o varios eventos a otro calendario SIN cambiar su hora (no pide confirmación: es "
+                    "reversible). Calendarios: 'Personal' (de Javi; ahí van los recordatorios 🔔) y "
+                    "'Nuestro Calendario' (compartido con María; ahí va todo lo demás). Elige eventos por "
+                    "event_ids, o por title_query/only_reminders en un rango (por defecto los próximos 60 días). "
+                    "Reporta exactamente moved_count y errors: nunca digas que se movió algo que no está en `moved`."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "target_calendar": {"type": "string", "description": "'Personal' o 'Nuestro Calendario'."},
+                        "event_ids": {"type": "array", "items": {"type": "string"}, "description": "IDs de eventos (de list_events)."},
+                        "title_query": {"type": "string", "description": "Fragmento del título para elegir eventos."},
+                        "start_iso": {"type": "string", "description": "Inicio del rango de búsqueda (ISO local)."},
+                        "end_iso": {"type": "string", "description": "Fin del rango de búsqueda (ISO local)."},
+                        "only_reminders": {"type": "boolean", "description": "True para mover solo recordatorios (título con 🔔)."},
+                    },
+                    "required": ["target_calendar"],
+                },
+                func=self.move_events_to_calendar,
             ),
             ToolSpec(
                 name="update_event",
@@ -924,7 +1119,7 @@ class CalendarService:
                         "calendar_id": {"type": "string", "description": "ID del calendario actual al que pertenece el evento."},
                         "target_calendar": {
                             "type": "string",
-                            "description": "Calendario destino opcional si hay que mover el evento a otro calendario (ej. 'Nuestra Calendario').",
+                            "description": "Calendario destino si hay que moverlo ('Personal' o 'Nuestro Calendario'). Para solo cambiar de calendario usa mejor move_events_to_calendar.",
                         },
                         "confirmed": {
                             "type": "boolean",
@@ -952,7 +1147,7 @@ class CalendarService:
                         "event_query": {"type": "string", "description": "Título o fragmento del evento a mover."},
                         "new_start_iso": {"type": "string", "description": "Nuevo inicio ISO-8601 local o AAAA-MM-DD."},
                         "new_end_iso": {"type": "string", "description": "Nuevo fin opcional (si se omite conserva la duración original)."},
-                        "target_calendar": {"type": "string", "description": "Calendario destino opcional (ej. 'Nuestra Calendario')."},
+                        "target_calendar": {"type": "string", "description": "Calendario destino opcional: 'Personal' o 'Nuestro Calendario'. Si lo omites: recordatorios (🔔) → Personal; el resto → Nuestro Calendario."},
                         "confirmed": {"type": "boolean", "description": "False inicialmente; true solo si el usuario confirmó."},
                         "allow_overlap": {"type": "boolean", "description": "True solo si el usuario pidió ignorar solapamientos."},
                     },
