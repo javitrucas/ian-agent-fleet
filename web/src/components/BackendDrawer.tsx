@@ -528,14 +528,15 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                   </button>
                 </div>
 
+                <p className="text-[11px] text-slate-400">
+                  Correo, viajes, lluvia en entrenos, gastos y el resto de automáticas se programan y pausan en{" "}
+                  <span className="text-slate-200">Más → Tareas programadas</span>.
+                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   {(
                     [
                       ["garmin_to_calendar", "Garmin → Calendario (clima + Spotify)"],
                       ["garmin_to_obsidian", "Garmin → Obsidian (Gimnasio/)"],
-                      ["outdoor_weather_alerts", "Alertas lluvia en entrenos outdoor"],
-                      ["gmail_triage_alerts", "Alertas correos Gmail prioritarios"],
-                      ["travel_from_email", "Viajes del correo → Calendario"],
                       ["garmin_notify", "Avisar en Telegram tras cada entreno"],
                     ] as const
                   ).map(([key, label]) => {

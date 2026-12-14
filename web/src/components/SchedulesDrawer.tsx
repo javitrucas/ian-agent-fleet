@@ -118,6 +118,8 @@ interface FormState {
   windowEnd: string;
   cron: string;
   deliverTelegram: boolean;
+  /** Built-in automation (mail, travel, expenses…): only the timing can be edited. */
+  system: boolean;
 }
 
 function pad(n: number): string {
@@ -147,6 +149,7 @@ function emptyForm(): FormState {
     windowEnd: "22:00",
     cron: "30 8 * * 1-5",
     deliverTelegram: true,
+    system: false,
   };
 }
 
@@ -163,6 +166,7 @@ function formFromSchedule(s: AgentSchedule): FormState {
     ...base,
     id: s.id,
     name: s.name,
+    system: s.action === "system",
     prompt: s.prompt,
     agent: s.agent,
     preset,
@@ -372,13 +376,15 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
     if (!form) return;
     setSaving(true);
     setFormError(null);
-    const payload: ScheduleInput = {
-      name: form.name.trim(),
-      prompt: form.prompt.trim(),
-      agent: form.agent,
-      deliver_telegram: form.deliverTelegram,
-      ...(ruleParams(form) as { kind: ScheduleKind }),
-    };
+    const payload: ScheduleInput = form.system
+      ? ({ name: form.name.trim(), ...(ruleParams(form) as { kind: ScheduleKind }) } as ScheduleInput)
+      : {
+          name: form.name.trim(),
+          prompt: form.prompt.trim(),
+          agent: form.agent,
+          deliver_telegram: form.deliverTelegram,
+          ...(ruleParams(form) as { kind: ScheduleKind }),
+        };
     try {
       if (form.id) {
         await apiFetch(`/api/schedules/${encodeURIComponent(form.id)}`, { method: "PATCH", body: JSON.stringify(payload) });
@@ -714,6 +720,13 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
               </div>
             </div>
 
+            {form.system ? (
+              <p className="text-xs text-slate-300 bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2">
+                <span className="text-[10px] uppercase tracking-wider text-cyan-300/80 block mb-0.5">Automática de Ian</span>
+                {form.prompt}
+              </p>
+            ) : (
+            <>
             <label className="block space-y-1">
               <span className="text-[11px] text-slate-400">Agente</span>
               <div className="flex items-center gap-2">
@@ -766,6 +779,8 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                 {form.deliverTelegram ? "ON" : "OFF"}
               </span>
             </button>
+            </>
+            )}
 
             {formError && (
               <p className="text-xs text-rose-200 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{formError}</p>
@@ -820,6 +835,11 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                     <span className="text-[10px] text-slate-400" style={{ color: agent?.color }}>
                       {agent ? agent.name : s.agent_name}
                     </span>
+                    {s.action === "system" && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/25 text-cyan-200 bg-cyan-500/10">
+                        Automática
+                      </span>
+                    )}
                     {s.running && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded border border-sky-400/30 text-sky-300 bg-sky-500/10 animate-pulse">
                         Ejecutando…
@@ -897,7 +917,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                       No
                     </button>
                   </>
-                ) : (
+                ) : s.action === "system" ? null : (
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(s.id)}
@@ -944,7 +964,9 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                       );
                     })
                   )}
-                  <p className="text-[10px] text-slate-500 break-words">Prompt: {s.prompt}</p>
+                  <p className="text-[10px] text-slate-500 break-words">
+                    {s.action === "system" ? s.prompt : `Prompt: ${s.prompt}`}
+                  </p>
                 </div>
               )}
             </div>

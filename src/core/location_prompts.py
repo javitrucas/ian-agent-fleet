@@ -67,6 +67,11 @@ class TravelArrivalPrompt:
         if self._last_check is not None and now - self._last_check < CHECK_EVERY:
             return []
         self._last_check = now
+        return self.check(now)
+
+    def check(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Unthrottled check (the scheduled automation calls this every 10 min)."""
+        now = now or self.now_fn()
         if self.calendar_service is None:
             return []
         listed = self.calendar_service.list_events(

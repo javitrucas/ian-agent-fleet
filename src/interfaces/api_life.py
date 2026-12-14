@@ -251,7 +251,12 @@ def build_life_overview(container: Any) -> dict[str, Any]:
         svc = getattr(container, "schedule_service", None)
         if svc is None:
             return None
-        upcoming = [svc.to_public(s) for s in svc.list() if s.get("enabled") and s.get("next_run_at")]
+        # Built-in automations (every 10-15 min) would bury the real plans: they live in Tareas programadas.
+        upcoming = [
+            svc.to_public(s)
+            for s in svc.list()
+            if s.get("enabled") and s.get("next_run_at") and s.get("action") != "system"
+        ]
         upcoming.sort(key=lambda s: str(s.get("next_run_at")))
         items = [
             {k: s.get(k) for k in ("id", "name", "agent_name", "description", "next_run_local", "next_run_local_iso")}

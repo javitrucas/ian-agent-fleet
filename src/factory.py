@@ -30,6 +30,7 @@ from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
 from src.core.expenses_autofill import ExpenseAutofillService
 from src.core.location_prompts import TravelArrivalPrompt
+from src.core.system_automations import install_system_automations
 from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
 from src.core.langfuse_export import LangfuseExporter
@@ -426,7 +427,7 @@ def build_app_container(settings: Settings) -> AppContainer:
 
     _register_location_listeners(schedule_service, context_snapshot)
 
-    return AppContainer(
+    container = AppContainer(
         settings=settings,
         db=db,
         vault_service=vault_service,
@@ -460,6 +461,10 @@ def build_app_container(settings: Settings) -> AppContainer:
         expenses_autofill=expenses_autofill,
         arrival_prompt=TravelArrivalPrompt(db, calendar_service),
     )
+    # Built-in automations become editable schedules (Tareas programadas); the loops stop running them.
+    if install_system_automations(container) and autonomy_engine is not None:
+        autonomy_engine.scheduled_externally = True
+    return container
 
 
 def format_interrupted_jobs(jobs: list[dict[str, Any]]) -> str:

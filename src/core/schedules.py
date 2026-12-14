@@ -43,7 +43,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 SCHEDULE_KINDS: tuple[str, ...] = ("once", "daily", "weekly", "interval", "cron")
-SCHEDULE_ACTIONS: tuple[str, ...] = ("prompt", "flashcards_review")
+SCHEDULE_ACTIONS: tuple[str, ...] = ("prompt", "flashcards_review", "system")
+# Built-in automations (mail triage, travel, expenses…) run as `action="system"`, `params={"task": key}`.
+SystemTask = Callable[[], dict[str, Any]]
+RUNS_KEPT_PER_SCHEDULE = 60
 RUN_STATUSES: tuple[str, ...] = ("ok", "error", "confirmation_required", "skipped")
 
 # Agent keys a schedule can target (Ian + specialists, incl. future ones).
@@ -542,6 +545,7 @@ class ScheduleService:
         self.timezone_name = timezone_name or "Europe/Madrid"
         self.runner = runner
         self.flashcards_hook = flashcards_hook
+        self.system_tasks: dict[str, SystemTask] = {}
         self.now_fn = now_fn or _utc_now
         # Used by run_now() (web/tools) when no send fn is passed; set by the entrypoint.
         self.default_telegram_send_fn: Callable[[str], Any] | None = None
@@ -556,6 +560,9 @@ class ScheduleService:
     # -- wiring helpers -------------------------------------------------
     def set_runner(self, runner: Runner | None) -> None:
         self.runner = runner
+
+    def register_system_task(self, key: str, task: SystemTask) -> None:
+        self.system_tasks[key] = task
 
     def set_flashcards_hook(self, hook: FlashcardsHook | None) -> None:
         self.flashcards_hook = hook
@@ -679,6 +686,8 @@ class ScheduleService:
         action = str(data.get("action") or "prompt").strip().lower()
         if action not in SCHEDULE_ACTIONS:
             raise ScheduleError(f"Acción '{action}' no válida. Usa 'prompt' o 'flashcards_review'.")
+        if action == "system" and str((data.get("params") or {}).get("task") or "") not in self.system_tasks:
+            raise ScheduleError("Automatización del sistema desconocida.")
         prompt = str(data.get("prompt") or "").strip()
         if action == "prompt" and not prompt:
             raise ScheduleError("Describe qué debe hacer el agente (el prompt no puede estar vacío).")
@@ -801,6 +810,9 @@ class ScheduleService:
         return self.update(schedule_id, {"enabled": True})
 
     def delete(self, schedule_id: str) -> bool:
+        current = self.get(schedule_id)
+        if current and current.get("action") == "system":
+            raise ScheduleError("Las automáticas de Ian no se borran: páusala si no la quieres.")
         with self.db.transaction() as conn:
             cur = conn.execute("DELETE FROM agent_schedules WHERE id = ?", (str(schedule_id),))
             conn.execute("DELETE FROM agent_schedule_runs WHERE schedule_id = ?", (str(schedule_id),))
@@ -984,6 +996,17 @@ class ScheduleService:
                 self._running.discard(sched["id"])
 
     def _call_target(self, sched: dict[str, Any]) -> dict[str, Any]:
+        if sched.get("action") == "system":
+            task = self.system_tasks.get(str((sched.get("params") or {}).get("task") or ""))
+            if task is None:
+                return {"status": "error", "error": "Automatización no disponible en este proceso."}
+            res = task() or {}
+            return {
+                "status": str(res.get("status") or "ok"),
+                "summary": str(res.get("summary") or ""),
+                "reply": str(res.get("summary") or ""),
+                "error": str(res.get("error") or ""),
+            }
         if sched.get("action") == "flashcards_review":
             if self.flashcards_hook is None:
                 return {"status": "error", "error": "módulo de flashcards no disponible"}
@@ -1033,9 +1056,17 @@ class ScheduleService:
                 "run_count = run_count + 1, updated_at = ? WHERE id = ?",
                 (now_iso, status, summary, now_iso, sched["id"]),
             )
+            # Frequent automations (every 10-15 min) must not grow the history forever.
+            conn.execute(
+                "DELETE FROM agent_schedule_runs WHERE schedule_id = ? AND id NOT IN "
+                "(SELECT id FROM agent_schedule_runs WHERE schedule_id = ? ORDER BY id DESC LIMIT ?)",
+                (sched["id"], sched["id"], RUNS_KEPT_PER_SCHEDULE),
+            )
         if sched["kind"] == "once" and trigger == "schedule":
             self._finish_once(sched["id"])
 
+        if sched.get("action") == "system":
+            return  # built-in automations already notify on their own (only the run history is recorded)
         body = reply or (f"No se pudo completar: {error}" if status == "error" else summary)
         if pending:
             lines = [f"• {p.get('summary_text') or p.get('action_type') or 'acción'}" for p in pending]

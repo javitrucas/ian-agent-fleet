@@ -306,6 +306,7 @@ def test_travel_is_idempotent_across_ticks(tmp_path: Path) -> None:
     dep, arr = _future_flight()
     calls: list[str] = []
     container, engine = _container_with_mail(tmp_path, _ryanair_booking_mails(), llm_fn=_fake_extractor(dep, arr, calls))
+    engine.scheduled_externally = False  # exercise the legacy loop path (normally the schedule runs it)
 
     import asyncio
 
