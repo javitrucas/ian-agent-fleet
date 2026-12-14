@@ -792,22 +792,3 @@
 .agent-delivered {
   animation: agent-delivered-glow 1.6s ease-out both;
 }
-
-/* Pecera: rayo animado entre quien habla y quien trabaja */
-.aquarium-beam {
-  fill: none;
-  stroke-width: 1.6;
-  stroke-dasharray: 3 7;
-  transition: opacity 400ms ease;
-  animation: aquarium-flow 0.9s linear infinite;
-}
-@keyframes aquarium-flow {
-  to {
-    stroke-dashoffset: -10;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .aquarium-beam {
-    animation: none;
-  }
-}

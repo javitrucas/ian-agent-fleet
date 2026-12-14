@@ -27,7 +27,7 @@ import {
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { AgentSwarmLayer } from "./components/AgentSwarmLayer";
-import { IanFace, ROLE_PROFILES, type AvatarRole, type SubagentOrbItem } from "./components/IanFace";
+import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
 import { usePresence } from "./components/uiMotion";
 import { useChatStream } from "./hooks/useChatStream";
@@ -42,11 +42,8 @@ import { ConversationSidebar } from "./components/chat/ConversationSidebar";
 import { QuickActions } from "./components/chat/QuickActions";
 import { SuggestionChips } from "./components/chat/SuggestionChips";
 import { TurnSummary } from "./components/chat/TurnSummary";
-import { Aquarium } from "./components/chat/Aquarium";
 import { MiniOrb } from "./components/chat/MiniOrb";
 import { ConversationMenu } from "./components/chat/ConversationMenu";
-import { mentionedAgent } from "./components/chat/agentMeta";
-import { useReducedMotion } from "./components/uiMotion";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -140,18 +137,6 @@ const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.Compone
 ];
 
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
-
-/** The aquarium needs room for two lanes beside the chat column. */
-function useWideScreen(query = "(min-width: 1024px)"): boolean {
-  const [wide, setWide] = useState(() => (typeof window !== "undefined" ? window.matchMedia(query).matches : false));
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setWide(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, [query]);
-  return wide;
-}
 
 function getSpanishGreeting(): string {
   const h = new Date().getHours();
@@ -320,13 +305,7 @@ export function App() {
     }
   });
   const [conversations, setConversations] = useState<ChatConversationItem[]>([]);
-  const [historyOpen, setHistoryOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem("ian_history_open") === "1" && window.innerWidth >= 1024;
-    } catch {
-      return false;
-    }
-  });
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   const scrollTargetRef = useRef<{ sid: string; id: string; expanded: boolean } | null>(null);
@@ -397,13 +376,6 @@ export function App() {
   const speakingTimeoutRef = useRef<number | null>(null);
   const auraRef = useRef<HTMLDivElement | null>(null);
   const voiceEnergyRef = useRef<number>(0);
-  const isWideScreen = useWideScreen();
-  // In the aquarium layout the history is an overlay: never restore it open on load.
-  useEffect(() => {
-    if (isWideScreen) setHistoryOpen(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const reducedMotion = useReducedMotion();
   const voiceBarRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   // Stable refs for callbacks & abort controllers
@@ -935,14 +907,6 @@ export function App() {
   );
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem("ian_history_open", historyOpen ? "1" : "0");
-    } catch {
-      // ignore storage failure
-    }
-  }, [historyOpen]);
-
-  useEffect(() => {
     const target = scrollTargetRef.current;
     if (!target || target.sid !== activeSessionId || messages.length === 0) return;
     const el = chatScrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.id)}"]`);
@@ -1448,38 +1412,6 @@ export function App() {
           ]),
         )
       : [];
-  const aquariumMode = isWideScreen;
-  const isBusy = avatarState === "thinking" || avatarState === "working";
-  const knownRole = (a: string | undefined | null): a is AvatarRole => Boolean(a && a in ROLE_PROFILES);
-  const lastUserText = (() => {
-    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i].content;
-    return "";
-  })();
-  const lastAssistantAgent = (() => {
-    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "assistant") return messages[i].agent_id;
-    return null;
-  })();
-  const directAgent = mentionedAgent(lastUserText);
-  const busySpecialists = activeAgents.filter((a): a is AvatarRole => a !== "orchestrator" && knownRole(a));
-  const aquariumSpeaker: AvatarRole = isBusy
-    ? knownRole(directAgent) && (busySpecialists.length === 0 || busySpecialists.includes(directAgent))
-      ? directAgent
-      : "orchestrator"
-    : streamingContent && knownRole(streamingAgent)
-      ? streamingAgent
-      : knownRole(lastAssistantAgent)
-        ? lastAssistantAgent
-        : "orchestrator";
-  const aquariumHelpers: AvatarRole[] = isBusy ? busySpecialists.filter((a) => a !== aquariumSpeaker) : [];
-  const aquariumSayings: Partial<Record<string, string>> = {};
-  for (const st of processSteps) {
-    if (st.status === "active") aquariumSayings[st.agent && knownRole(st.agent) ? st.agent : "orchestrator"] = st.label;
-  }
-  if (isBusy && !aquariumSayings[aquariumSpeaker]) aquariumSayings[aquariumSpeaker] = activeToolLabel || "";
-  const nextReminder =
-    (notificationsData?.reminders || [])
-      .filter((r) => r.status === "pending" && r.due_at)
-      .sort((a, b) => a.due_at.localeCompare(b.due_at))[0] || null;
   const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
   const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
 
@@ -1491,18 +1423,18 @@ export function App() {
       activeSessionId={activeSessionId}
       onSelect={(sid) => {
         handleSelectConversation(sid);
-        if (aquariumMode) setHistoryOpen(false);
+        setHistoryOpen(false);
       }}
-      overlay={aquariumMode}
+      overlay
       onCreate={() => {
         handleCreateConversation();
-        if (aquariumMode) setHistoryOpen(false);
+        setHistoryOpen(false);
       }}
       onRename={handleRenameConversation}
       onDelete={handleDeleteConversation}
       onOpenResult={(sid, messageId) => {
         handleOpenSearchResult(sid, messageId);
-        if (aquariumMode) setHistoryOpen(false);
+        setHistoryOpen(false);
       }}
       searchFocusToken={searchFocusToken}
     />
@@ -1672,29 +1604,7 @@ export function App() {
           isResizingStage ? "cursor-col-resize select-none" : ""
         }`}
       >
-        {aquariumMode && (
-          <Aquarium
-            chatRef={chatSectionRef}
-            speaker={aquariumSpeaker}
-            helpers={aquariumHelpers}
-            sayings={aquariumSayings}
-            busy={isBusy}
-            state={avatarState}
-            paused={stageCovered || page !== "chat"}
-            reducedMotion={reducedMotion}
-            voiceEnergyRef={voiceEnergyRef}
-            nextReminder={nextReminder}
-            onOpenReminders={() => {
-              if (openDrawer !== "notifications") toggleDrawer("notifications");
-            }}
-            errorMessage={errorMsg}
-            onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
-            onInspect={openAgentInspector}
-          />
-        )}
-
         {/* Left Living Fleet Stage (compact horizontal dock on mobile, drifting orbital spheres on desktop) */}
-        {!aquariumMode && (
         <aside
           aria-label="Flota de agentes"
           style={{ "--stage-width": `${stageWidthPct}%` } as React.CSSProperties}
@@ -1728,10 +1638,8 @@ export function App() {
             onInterruptVoice={() => stopAudioPlayback(true)}
           />
         </aside>
-        )}
 
         {/* Tactile Draggable Split Handle (Desktop) */}
-        {!aquariumMode && (
         <div
           role="separator"
           tabIndex={0}
@@ -1772,19 +1680,13 @@ export function App() {
             }`}
           />
         </div>
-        )}
 
         {/* Central Chat Column (Gemini / ChatGPT style reading flow + Multi-Conversation Bar) */}
         <section
           ref={chatSectionRef}
           aria-label="Conversación con Ian"
-          className={
-            aquariumMode
-              ? "relative z-10 mx-auto h-full min-h-0 flex w-[min(880px,calc(100%-400px))] bg-[color:var(--glass-bg)] backdrop-blur-md border-x border-[color:var(--border-subtle)]"
-              : `flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`
-          }
+          className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
-          {!aquariumMode && historySidebar}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
@@ -2216,10 +2118,10 @@ export function App() {
         </section>
       </main>
 
-      {aquariumMode && historySidebar}
+      {historySidebar}
 
       <AgentSwarmLayer
-        enabled={swarmEnabled && !aquariumMode}
+        enabled={swarmEnabled}
         state={avatarState}
         activeAgents={activeAgents}
         steps={processSteps}
