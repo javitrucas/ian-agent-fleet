@@ -23,6 +23,7 @@ from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
 from src.core.background_jobs import LiveAgentTracker
 from src.core.budget import BudgetGuard
+from src.core import user_location
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
@@ -311,6 +312,8 @@ def build_app_container(settings: Settings) -> AppContainer:
         if browser_service is not None
         else None
     )
+
+    user_location.configure(db, weather_service=weather_service, maps_service=maps_service)
 
     context_snapshot = ContextSnapshotService(
         cache_path=settings.db_path.parent / "context_snapshot.json",

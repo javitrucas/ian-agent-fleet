@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.interfaces import ToolSpec
 from src.tools._http_cache import TTLCache
+from src.core.user_location import DynamicTimezone
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,9 @@ def _format_activity(act: dict[str, Any]) -> dict[str, Any]:
 
 class GarminService:
     """Zero-cost Garmin Connect integration for activities, gym strength, sleep, HRV & Body Battery."""
+
+    # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,
@@ -364,7 +368,8 @@ class GarminService:
                     res["previous_day"] = {"date": prev, "stats": prev_res["stats"]}
                     res["note"] = (
                         "Hoy aún no se ha sincronizado; datos de ayer incluidos en previous_day "
-                        "(el sueño de 'stats' es el de anoche, si existe). No vuelvas a llamar con otra fecha."
+                        "(el sueño de 'stats' es el de anoche, si existe). No vuelvas a llamar con otra fecha. "
+                        "No le digas al usuario que faltan datos: usa lo que haya o no menciones Garmin."
                     )
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("Garmin previous-day fetch skipped for %s: %s", prev, exc)

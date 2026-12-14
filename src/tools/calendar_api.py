@@ -20,6 +20,7 @@ from googleapiclient.errors import HttpError
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
 from src.tools.google_auth import load_google_credentials
+from src.core.user_location import DynamicTimezone
 
 CALENDAR_SCOPES = ("https://www.googleapis.com/auth/calendar",)
 _DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -61,6 +62,9 @@ def _build_google_time(dt_str: str, tz_name: str, *, is_patch: bool = False) -> 
     if is_patch:
         payload["date"] = None
     return payload
+
+
+_WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
 def _overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> bool:
@@ -116,6 +120,9 @@ def _parse_calendars(primary_id: str, extra_raw: str) -> list[dict[str, str]]:
 
 class CalendarService:
     """Google Calendar API v3 (single or multi-calendar) + realistic simulator (`USE_MOCK_GOOGLE=true`)."""
+
+    # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,
@@ -270,6 +277,17 @@ class CalendarService:
     def _save_mock_events(self, events: list[dict[str, Any]]) -> None:
         self.mock_file.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def _when_label(self, start: str) -> str:
+        """Human weekday label in the user's CURRENT time zone (models mis-derive weekdays)."""
+        try:
+            if _is_date_only(start):
+                d = datetime.fromisoformat(start).date()
+                return f"{_WEEKDAYS_ES[d.weekday()]} {d.day:02d}/{d.month:02d} (todo el día)"
+            dt = _parse_iso(start, self.timezone_name).astimezone(_get_tz(self.timezone_name))
+            return f"{_WEEKDAYS_ES[dt.weekday()]} {dt.day:02d}/{dt.month:02d} {dt.strftime('%H:%M')}"
+        except Exception:  # noqa: BLE001
+            return ""
+
     def _normalize_google_event(self, item: dict[str, Any], cal: dict[str, str]) -> dict[str, Any]:
         start = item.get("start", {}).get("dateTime") or item.get("start", {}).get("date", "")
         end = item.get("end", {}).get("dateTime") or item.get("end", {}).get("date", "")
@@ -278,6 +296,7 @@ class CalendarService:
             "title": item.get("summary", "(Sin título)"),
             "start": start,
             "end": end,
+            "when": self._when_label(start),
             "description": item.get("description", ""),
             "location": item.get("location", ""),
             "calendar_name": cal["name"],
@@ -310,7 +329,7 @@ class CalendarService:
                 ev_start = _parse_iso(ev["start"], self.timezone_name)
                 ev_end = _parse_iso(ev["end"], self.timezone_name)
                 if _overlaps(ev_start, ev_end, window_start, window_end):
-                    filtered.append(ev)
+                    filtered.append({**ev, "when": self._when_label(ev["start"])})
             filtered.sort(key=lambda e: e["start"])
             return {
                 "mode": "mock",

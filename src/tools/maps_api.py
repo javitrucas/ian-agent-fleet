@@ -319,6 +319,8 @@ class MapsService:
                 "latitude": lat,
                 "longitude": lon,
                 "short_location": short_location,
+                "city": str(city).strip(),
+                "country_code": str(addr.get("country_code") or "").lower(),
                 "display_name": str(raw.get("display_name") or short_location),
                 "osm_url": osm_url,
             }
@@ -649,6 +651,22 @@ class MapsService:
 
         loc = get_client_location(current_session_var.get() or "")
         if loc is None:
+            from src.core.user_location import get_location
+
+            saved = get_location()
+            if saved:
+                return {
+                    "status": "ok",
+                    "source": f"ultima_ubicacion_conocida ({saved.get('source')})",
+                    "place": saved.get("city"),
+                    "region": saved.get("region"),
+                    "country": saved.get("country"),
+                    "latitude": saved.get("latitude"),
+                    "longitude": saved.get("longitude"),
+                    "timezone": saved.get("timezone"),
+                    "updated_at": saved.get("updated_at"),
+                    "note": "Última ubicación conocida de Javi (no es GPS en directo). Úsala salvo que él diga otra cosa.",
+                }
             return {
                 "status": "unavailable",
                 "message": (
@@ -658,6 +676,9 @@ class MapsService:
                     "No supongas la ubicación por la zona horaria ni por datos antiguos."
                 ),
             }
+        from src.core.user_location import update_from_coordinates_async
+
+        update_from_coordinates_async(loc.latitude, loc.longitude, source="gps_web")
         place = self.reverse_geocode(loc.latitude, loc.longitude)
         out: dict[str, Any] = {
             "status": "ok",
@@ -672,18 +693,38 @@ class MapsService:
             out["osm_url"] = place.get("osm_url")
         return out
 
+    def set_current_location(self, city: str) -> dict[str, Any]:
+        """Javi says where he is now ("estoy en Granada"): updates city + time zone for the whole fleet."""
+        from src.core.user_location import set_location_by_city
+
+        return set_location_by_city(city, source="usuario")
+
     def build_tools(self) -> list[ToolSpec]:
         """Return ToolSpecs for geocoding, place search, and OSRM route calculation."""
         return [
             ToolSpec(
                 name="get_user_current_location",
                 description=(
-                    "Devuelve dónde está AHORA el usuario (barrio/ciudad y coordenadas) a partir del GPS de su "
-                    "navegador, si lo ha compartido. Úsala para '¿dónde estoy?', 'cerca de mí', 'desde aquí'. "
-                    "Si devuelve `unavailable`, no inventes ni deduzcas la ubicación."
+                    "Devuelve dónde está AHORA el usuario: GPS del navegador si lo acaba de compartir o, si no, su "
+                    "última ubicación conocida (GPS web/Telegram, entreno de Garmin o lo que él dijo). Úsala para "
+                    "'¿dónde estoy?', el tiempo de 'mi ciudad', 'cerca de mí'. Si devuelve `unavailable`, no inventes la ubicación."
                 ),
                 parameters={"type": "object", "properties": {}},
                 func=self.get_user_current_location,
+            ),
+            ToolSpec(
+                name="set_current_location",
+                description=(
+                    "Guarda la ciudad donde está Javi ahora (ej. cuando dice 'estoy en Granada', 'ya he llegado a Cork', "
+                    "'me voy a Granada' y ya está allí). Actualiza su zona horaria y la ciudad que usa toda la flota "
+                    "(tiempo, entrenos, horas de eventos)."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {"city": {"type": "string", "description": "Ciudad (ej. 'Granada', 'Cork')."}},
+                    "required": ["city"],
+                },
+                func=self.set_current_location,
             ),
             ToolSpec(
                 name="geocode_place",

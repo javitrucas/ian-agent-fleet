@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
+from src.core.user_location import DynamicTimezone
 
 logger = logging.getLogger(__name__)
 
@@ -524,6 +525,9 @@ class ScheduleService:
     ``flashcards_hook(params) -> {"status", "summary", "telegram_text"}`` handles
     ``action='flashcards_review'`` schedules.
     """
+
+    # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,

@@ -21,6 +21,15 @@ from pydantic import BaseModel, Field
 
 from src.core.stt import STT_FAILURE_REPLY, TranscriptionError, report_stt_failure
 from src.core.client_location import set_client_location
+from src.core.user_location import get_location as get_user_location
+from src.core.user_location import update_from_coordinates_async
+
+
+def _remember_client_location(session_id: str, payload: Any) -> None:
+    """Keep the GPS for this chat (15 min) AND update Javi's persistent current location/time zone."""
+    loc = set_client_location(session_id, payload)
+    if loc is not None:
+        update_from_coordinates_async(loc.latitude, loc.longitude, source="gps_web")
 from src.tools.data_analysis import dataset_prompt, is_data_file
 from src.core.agent_catalog import (
     AGENT_CATALOG,
@@ -342,7 +351,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         async def _runner() -> None:
             try:
                 _emit({"type": "thinking", "agent": "orchestrator"})
-                set_client_location(req.session_id, req.client_location)
+                _remember_client_location(req.session_id, req.client_location)
                 result = await asyncio.to_thread(
                     container.orchestrator.handle_user_message,
                     req.session_id,
@@ -449,7 +458,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                         "detail": "Iniciando turno...",
                     }
                 )
-                set_client_location(req.session_id, req.client_location)
+                _remember_client_location(req.session_id, req.client_location)
                 result = await asyncio.to_thread(
                     container.orchestrator.handle_user_message,
                     req.session_id,
@@ -918,6 +927,24 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             raise HTTPException(status_code=404, detail="Recurso no encontrado.")
         guessed_type = mimetypes.guess_type(resolved.name)[0] or "application/octet-stream"
         return FileResponse(path=resolved, media_type=guessed_type)
+
+    @app.get("/api/location")
+    async def get_current_location() -> dict[str, Any]:
+        """Javi's last known location (city + time zone) used by the whole fleet."""
+        return {"location": get_user_location()}
+
+    @app.post("/api/location")
+    async def post_current_location(payload: dict[str, Any]) -> dict[str, Any]:
+        """The web app reports the device GPS on load (only if the browser already granted permission)."""
+        try:
+            lat = float(payload.get("latitude"))
+            lon = float(payload.get("longitude"))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="latitude/longitude inválidas") from exc
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            raise HTTPException(status_code=400, detail="latitude/longitude fuera de rango")
+        update_from_coordinates_async(lat, lon, source="gps_web")
+        return {"status": "accepted"}
 
     @app.get("/api/finances")
     async def get_finances(month: str = Query("")) -> dict[str, Any]:
@@ -1466,6 +1493,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     from src.interfaces.api_browser import build_browser_router
     from src.interfaces.api_engineering import build_engineering_router
     from src.interfaces.api_flashcards import build_flashcards_router
+    from src.interfaces.api_life import build_life_router
     from src.interfaces.api_schedules import build_schedules_router
 
     for build_router in (
@@ -1473,6 +1501,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_engineering_router,
         build_flashcards_router,
         build_browser_router,
+        build_life_router,
     ):
         app.include_router(build_router(container))
 
