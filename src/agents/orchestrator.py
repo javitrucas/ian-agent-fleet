@@ -45,7 +45,7 @@ from src.core.background_jobs import LiveAgentTracker
 from src.core.confirmations import begin_turn_trust, end_turn_trust, guard_tools
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
-from src.core.fast_router import FastPathRouter
+from src.core.fast_router import FastPathRouter, parse_leading_mention
 from src.core.media_staging import MediaStagingService, StagedMediaItem
 from src.core.interfaces import (
     AgentExecutionResult,
@@ -122,6 +122,15 @@ _FORCE_OVERLAP_RE = re.compile(
     r"^(no importa que se solapen?|da igual que se solape|ignora(r)? (el )?solapamiento|forzar|adelante con solapamiento)[\s!.]*$",
     re.IGNORECASE,
 )
+
+
+
+def _task_without_mention(text: str, route: Any) -> str:
+    """Drop a leading "@Agente" when the router chose that agent because of it."""
+    if not str(getattr(route, "reason", "")).startswith("mention:"):
+        return text
+    parsed = parse_leading_mention(text)
+    return parsed[1] if parsed and parsed[1] else text
 
 
 class OrchestratorService:
@@ -1337,7 +1346,7 @@ class OrchestratorService:
                     sp_res = spec.run(
                         session_id=session_id,
                         turn_id=turn_id,
-                        task=cleaned_text,
+                        task=_task_without_mention(cleaned_text, route),
                         on_event=_sp_event,
                         tracer=tracer,
                         stream_tokens=True,
@@ -1776,6 +1785,7 @@ class OrchestratorService:
             visual_artifacts=persisted_artifacts or None,
             # Misma regla que la web en directo (`primary_agent`): firma el último especialista.
             agent_id=next((a for a in reversed(collected_agents) if a != "orchestrator"), "orchestrator"),
+            turn_id=turn_id,
         )
 
         pressure_fn = getattr(self.llm_client, "is_under_quota_pressure", None)

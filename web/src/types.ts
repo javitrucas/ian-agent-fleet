@@ -131,6 +131,34 @@ export interface ChatMessageRecord {
   audio_b64?: string | null;
   audio_mime?: string | null;
   is_voice?: boolean;
+  /** Persisted link to `turn_traces` (assistant messages only). */
+  turn_id?: string;
+  /** Compact trace summary from /api/chat/history. */
+  turn_summary?: TurnSummaryInfo;
+  /** Full trace captured live from the SSE `trace` event. */
+  trace?: TurnTrace | null;
+}
+
+export interface TurnSummaryInfo {
+  route: string;
+  routed_agent: string;
+  total_ms: number;
+  llm_calls: number;
+  cost_usd: number;
+  status: string;
+  agents: string[];
+  tool_count: number;
+  error_count: number;
+}
+
+export interface MessageSearchResult {
+  id: number;
+  session_id: string;
+  role: "user" | "assistant";
+  created_at: string;
+  agent_id?: string;
+  conversation_title: string;
+  snippet: string;
 }
 
 export interface ChatConversationItem {
