@@ -73,7 +73,7 @@ def test_fast_path_router_classifies_direct_single_and_multi() -> None:
 
 def test_parallel_fan_out_runs_concurrently_and_isolates_errors() -> None:
     def _slow(val: int) -> int:
-        time.sleep(0.12)
+        time.sleep(0.4)
         return val * 2
 
     def _boom() -> int:
@@ -83,7 +83,8 @@ def test_parallel_fan_out_runs_concurrently_and_isolates_errors() -> None:
     results = run_parallel_sync([lambda: _slow(1), lambda: _slow(2), _boom, lambda: _slow(3)])
     elapsed = time.perf_counter() - t0
 
-    assert elapsed < 0.30  # Sequential would take >= 0.36s
+    # Sequential would take >= 1.2 s; a generous bound keeps slow CI runners from flaking.
+    assert elapsed < 0.9
     assert results[0] == 2
     assert results[1] == 4
     assert isinstance(results[2], ValueError)
