@@ -44,6 +44,7 @@ import { SuggestionChips } from "./components/chat/SuggestionChips";
 import { TurnSummary } from "./components/chat/TurnSummary";
 import { MiniOrb } from "./components/chat/MiniOrb";
 import { ConversationMenu } from "./components/chat/ConversationMenu";
+import { MobileTabBar } from "./components/MobileTabBar";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -306,6 +307,13 @@ export function App() {
   });
   const [conversations, setConversations] = useState<ChatConversationItem[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [isPhone, setIsPhone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const on = () => setIsPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   const scrollTargetRef = useRef<{ sid: string; id: string; expanded: boolean } | null>(null);
@@ -1415,6 +1423,41 @@ export function App() {
   const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
   const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
 
+  const conversationMenu = (
+  <ConversationMenu
+    title={
+      conversations.find((c) => c.session_id === activeSessionId)?.title ||
+      (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")
+    }
+    contextInfo={messages.length > 0 ? `ctx ${maxHistoryContext}` : undefined}
+    canClear={messages.length > 0}
+    onNew={handleCreateConversation}
+    onRename={(t) => handleRenameConversation(activeSessionId, t)}
+    onClear={handleClearHistory}
+    onOpenHistory={() => setHistoryOpen(true)}
+  />
+  );
+
+  const bellButton = (
+    <button
+      type="button"
+      onClick={() => toggleDrawer("notifications")}
+      aria-label="Abrir buzón de avisos y recordatorios"
+      className={`relative pressable glass-pill min-w-[42px] min-h-[42px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+        openDrawer === "notifications"
+          ? "border-amber-400/50 text-amber-200 bg-white/10"
+          : "text-slate-300 hover:text-white hover:border-white/25"
+      }`}
+    >
+      <Bell className="w-4 h-4" aria-hidden="true" />
+      {(notificationsData?.unread_count || 0) > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-semibold flex items-center justify-center leading-none shadow">
+          {notificationsData!.unread_count > 9 ? "9+" : notificationsData!.unread_count}
+        </span>
+      )}
+    </button>
+  );
+
   const historySidebar = (
     <ConversationSidebar
       open={historyOpen}
@@ -1446,7 +1489,27 @@ export function App() {
       <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
-      <header className="relative z-20 shrink-0 flex items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
+      {/* Phone header: one row under the notch (safe-area) */}
+      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
+        {page === "chat" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="Mostrar historial de conversaciones"
+              className="pressable glass-pill w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-slate-300"
+            >
+              <PanelLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <div className="flex-1 min-w-0 text-[13px]">{conversationMenu}</div>
+          </>
+        ) : (
+          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-slate-100">{page === "agents" ? "Agentes" : "Vida"}</h1>
+        )}
+        {bellButton}
+      </header>
+
+      <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
         <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-slate-400">
           <span
             aria-hidden="true"
@@ -1487,23 +1550,7 @@ export function App() {
 
         <div className="flex items-center gap-2">
           <BrowserStatusPill />
-          <button
-            type="button"
-            onClick={() => toggleDrawer("notifications")}
-            aria-label="Abrir buzón de avisos y recordatorios"
-            className={`relative pressable glass-pill min-w-[42px] min-h-[42px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-              openDrawer === "notifications"
-                ? "border-amber-400/50 text-amber-200 bg-white/10"
-                : "text-slate-300 hover:text-white hover:border-white/25"
-            }`}
-          >
-            <Bell className="w-4 h-4" aria-hidden="true" />
-            {(notificationsData?.unread_count || 0) > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-semibold flex items-center justify-center leading-none shadow">
-                {notificationsData!.unread_count > 9 ? "9+" : notificationsData!.unread_count}
-              </span>
-            )}
-          </button>
+          {bellButton}
 
           <div className="relative" ref={menuRef}>
             <button
@@ -1688,7 +1735,7 @@ export function App() {
           className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
@@ -1700,18 +1747,7 @@ export function App() {
               >
                 <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
-              <ConversationMenu
-                title={
-                  conversations.find((c) => c.session_id === activeSessionId)?.title ||
-                  (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")
-                }
-                contextInfo={messages.length > 0 ? `ctx ${maxHistoryContext}` : undefined}
-                canClear={messages.length > 0}
-                onNew={handleCreateConversation}
-                onRename={(t) => handleRenameConversation(activeSessionId, t)}
-                onClear={handleClearHistory}
-                onOpenHistory={() => setHistoryOpen(true)}
-              />
+              {conversationMenu}
             </div>
 
             <span className="text-[10.5px] text-slate-500 shrink-0">
@@ -2045,8 +2081,8 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder="Escríbele a Ian…  (@ especialista · / comandos)"
-                  className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
+                  placeholder={isPhone ? "Escríbele a Ian…" : "Escríbele a Ian…  (@ especialista · / comandos)"}
+                  className="flex-1 bg-transparent text-base md:text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
 
@@ -2076,47 +2112,22 @@ export function App() {
             </form>
           </div>
 
-          {/* Mobile Thumb Navigation Dock: 1-tap access to Chat & primary Drawers */}
-          <nav
-            aria-label="Navegación rápida móvil"
-            className="md:hidden shrink-0 border-t border-white/10 bg-black/25 backdrop-blur-md px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1"
-          >
-            {(
-              [
-                { id: "chat", label: "Chat", icon: MessageSquare, activeColor: "text-amber-200" },
-                { id: "calendar", label: "Agenda", icon: Calendar, activeColor: "text-sky-300" },
-                { id: "notes", label: "Notas", icon: BookOpen, activeColor: "text-amber-300" },
-                { id: "finances", label: "Finanzas", icon: Wallet, activeColor: "text-emerald-300" },
-                { id: "settings", label: "Ajustes", icon: SlidersHorizontal, activeColor: "text-orange-300" },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const isActive = tab.id === "chat" ? openDrawer === null : openDrawer === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    if (tab.id === "chat") {
-                      setOpenDrawer(null);
-                    } else {
-                      toggleDrawer(tab.id);
-                    }
-                  }}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`pressable min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
-                    isActive ? `${tab.activeColor} bg-white/[0.06]` : "text-slate-400"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" aria-hidden="true" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
           </div>
         </section>
       </main>
+
+      <MobileTabBar
+        page={page}
+        openDrawer={openDrawer}
+        groups={DRAWER_MENU_GROUPS}
+        onPage={(p) => {
+          setOpenDrawer(null);
+          setPage(p);
+        }}
+        onDrawer={(kind) => {
+          if (openDrawer !== kind) toggleDrawer(kind);
+        }}
+      />
 
       {historySidebar}
 

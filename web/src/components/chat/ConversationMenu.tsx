@@ -114,7 +114,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
           {canClear &&
             (confirmClear ? (
               <div className="px-3 py-2 text-xs text-slate-300 space-y-2">
-                <p>¿Limpiar el contexto? Ian olvidará esta conversación (los mensajes se quedan en el historial).</p>
+                <p>¿Vaciar esta conversación? Se borran sus mensajes y Ian empieza de cero. No se puede deshacer.</p>
                 <div className="flex gap-1.5">
                   <button
                     type="button"
@@ -124,7 +124,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
                       onClear();
                     }}
                   >
-                    Limpiar
+                    Vaciar
                   </button>
                   <button
                     type="button"
@@ -137,7 +137,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
               </div>
             ) : (
               <button role="menuitem" type="button" className={item} onClick={() => setConfirmClear(true)}>
-                <Eraser className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" /> Limpiar contexto
+                <Eraser className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" /> Vaciar conversación
                 {contextInfo && <span className="ml-auto text-[10.5px] text-slate-500">{contextInfo}</span>}
               </button>
             ))}

@@ -792,3 +792,15 @@
 .agent-delivered {
   animation: agent-delivered-glow 1.6s ease-out both;
 }
+
+/* Phone "Más" sheet */
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
