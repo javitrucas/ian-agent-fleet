@@ -605,3 +605,40 @@ def test_restart_recovery_marks_inflight_tasks(tmp_path: Path) -> None:
         time.sleep(0)
     finally:
         db.close()
+
+
+def test_publish_task_pushes_a_local_only_branch_and_opens_pr(tmp_path: Path) -> None:
+    origin, repo = _make_repo(tmp_path)
+    gh = FakeGitHub(["success"])
+    llm = ScriptedLLM(_add_sub_steps())
+    svc, db, _notes = _service(
+        tmp_path,
+        repo,
+        llm,
+        github_client_factory=lambda token, slug: gh,
+        settings_overrides={"github_token": FAKE_TOKEN, "github_repo": "o/r"},
+    )
+    # First run without a usable GitHub remote: the branch stays local in the VPS.
+    svc._remote_info = lambda: RemoteInfo(kind="local", url=str(repo), slug="o/r", note="sin GITHUB_TOKEN")  # type: ignore[method-assign]
+    try:
+        task = svc.start_task("Añadir resta", "Añade la función sub(a, b) en src/calc.py con su test.")
+        assert svc.wait_idle(120)
+        local = svc.get_task(task["id"])
+        assert local["status"] == "ready" and not local["pr_url"]
+        with pytest.raises(subprocess.CalledProcessError):
+            _git("rev-parse", "--verify", f"refs/heads/{local['branch']}", cwd=origin)
+
+        # Token configured later → publish without re-coding.
+        svc._remote_info = lambda: RemoteInfo(kind="github", url=str(origin), slug="o/r")  # type: ignore[method-assign]
+        res = svc.publish_task(task["id"])
+        assert res["status"] == "published", res
+        assert res["pr_url"] == "https://github.com/o/r/pull/7"
+        assert res["branch_url"] == f"https://github.com/o/r/tree/{local['branch']}"
+        assert _git("rev-parse", f"refs/heads/{local['branch']}", cwd=origin) == local["head_sha"]
+        after = svc.get_task(task["id"])
+        assert after["status"] == "pr_open" and after["pr_number"] == 7 and after["remote_kind"] == "github"
+        assert gh.prs[0]["draft"] is False
+        assert svc.publish_task(task["id"])["status"] == "already_published"
+    finally:
+        svc.shutdown()
+        db.close()

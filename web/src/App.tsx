@@ -1027,6 +1027,12 @@ export function App() {
         const data = await res.json();
 
         setActiveToolLabel(null);
+        if (data.stt_status === "stt_error" || data.stt_status === "error") {
+          setCallHint(String(data.reply || "No he podido procesar tu nota de voz. Inténtalo otra vez."));
+          setAvatarState(callActiveRef.current ? "listening" : "idle");
+          setActiveAgents([]);
+          return;
+        }
         if (data.stt_status === "no_speech" || !data.transcript) {
           setCallHint("No se detectó voz clara — habla un poco más cerca");
           if (callActiveRef.current) {

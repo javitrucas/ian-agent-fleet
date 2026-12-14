@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import asyncio
 import base64
 import io
@@ -19,6 +20,7 @@ from telegram.ext import (
     filters,
 )
 
+from src.core.stt import STT_FAILURE_REPLY, TranscriptionError, report_stt_failure
 from src.agents.orchestrator import OrchestratorService
 from src.config import Settings
 from src.core.database import Database
@@ -447,6 +449,7 @@ class TelegramBotAdapter:
 
         await context.bot.send_chat_action(chat_id=update.effective_chat.id, action=ChatAction.TYPING)
 
+        stt_t0 = time.perf_counter()
         try:
             tg_file = await context.bot.get_file(voice_or_audio.file_id)
             raw_bytes = bytes(await tg_file.download_as_bytearray())
@@ -457,9 +460,21 @@ class TelegramBotAdapter:
                 mime_type,
                 caption,
             )
-        except Exception as exc:
+        except TranscriptionError as exc:
+            logger.warning("STT falló para la nota de voz de %s: %s", session_id, exc)
+            report_stt_failure(
+                getattr(self.orchestrator, "trace_exporter", None),
+                session_id=session_id,
+                error=exc,
+                duration_ms=int((time.perf_counter() - stt_t0) * 1000),
+            )
+            await self._send_reply(update, f"⚠️ {STT_FAILURE_REPLY}")
+            return
+        except Exception:
             logger.exception("Error procesando audio en STT/Orquestador")
-            await self._send_reply(update, f"⚠️ Error procesando el audio: {exc}")
+            await self._send_reply(
+                update, "⚠️ He entendido tu nota de voz pero algo falló al procesarla. Inténtalo otra vez en un momento."
+            )
             return
 
         keyboard = _build_confirmation_keyboard(result.pending_confirmations)

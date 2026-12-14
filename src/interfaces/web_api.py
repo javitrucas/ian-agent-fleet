@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import asyncio
 import base64
 import hmac
@@ -18,6 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from src.core.stt import STT_FAILURE_REPLY, TranscriptionError, report_stt_failure
 from src.core.client_location import set_client_location
 from src.tools.data_analysis import dataset_prompt, is_data_file
 from src.core.agent_catalog import (
@@ -252,6 +254,20 @@ def _should_speak(policy: str, input_was_voice: bool, explicit_speak: bool | Non
         return True
     return bool(input_was_voice)
 
+
+def _audio_failure_payload(status: str, reply: str) -> dict[str, Any]:
+    """Graceful /api/chat/audio answer when STT or the turn failed (never a bare 500)."""
+    return {
+        "stt_status": status,
+        "transcript": "",
+        "reply": f"⚠️ {reply}",
+        "agents_used": [],
+        "primary_agent": "orchestrator",
+        "pending_confirmations": [],
+        "visual_artifacts": [],
+        "audio_b64": None,
+        "audio_mime": None,
+    }
 
 def _serialize_artifacts(artifacts: list[Any]) -> list[dict[str, Any]]:
     from src.core.artifacts import public_artifact_dict
@@ -541,12 +557,28 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             raise HTTPException(status_code=400, detail="Audio vacío.")
         mime_type = (audio.content_type or "audio/wav").split(";")[0].strip()
 
-        transcript, result = await asyncio.to_thread(
-            container.orchestrator.handle_user_audio,
-            session_id,
-            raw_bytes,
-            mime_type,
-        )
+        stt_t0 = time.perf_counter()
+        try:
+            transcript, result = await asyncio.to_thread(
+                container.orchestrator.handle_user_audio,
+                session_id,
+                raw_bytes,
+                mime_type,
+            )
+        except TranscriptionError as exc:
+            logger.warning("/api/chat/audio STT falló: %s", exc)
+            report_stt_failure(
+                getattr(container.orchestrator, "trace_exporter", None),
+                session_id=session_id,
+                error=exc,
+                duration_ms=int((time.perf_counter() - stt_t0) * 1000),
+            )
+            return _audio_failure_payload("stt_error", STT_FAILURE_REPLY)
+        except Exception:
+            logger.exception("/api/chat/audio falló tras la transcripción")
+            return _audio_failure_payload(
+                "error", "He entendido tu nota de voz pero algo falló al procesarla. Inténtalo otra vez en un momento."
+            )
         logger.info("/api/chat/audio bytes=%s mime=%s transcript=%r", len(raw_bytes), mime_type, transcript[:80])
 
         voice_policy = await asyncio.to_thread(_get_voice_reply_policy, container)

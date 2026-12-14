@@ -155,7 +155,12 @@ class ReminderNotificationService:
         calendar_result: dict[str, Any] | None = None
 
         if due_dt is not None and sync_to_personal_calendar and self.calendar_service is not None:
-            personal_cal = self.calendar_service.calendars[0]["name"] if getattr(self.calendar_service, "calendars", None) else ""
+            # Reminders ALWAYS go to Javi's personal calendar (never the one shared with María).
+            picker = getattr(self.calendar_service, "personal_calendar", None)
+            if callable(picker):
+                personal_cal = picker()["id"]
+            else:
+                personal_cal = self.calendar_service.calendars[0]["name"] if getattr(self.calendar_service, "calendars", None) else ""
             end_dt = due_dt + timedelta(minutes=30)
             try:
                 cal_res = self.calendar_service.create_event(
@@ -265,13 +270,28 @@ class ReminderNotificationService:
             try:
                 # Google Calendar is a blocking HTTP call: run it off the event loop so a slow
                 # API doesn't freeze Telegram polling and the web server every 45 s.
-                upcoming = await asyncio.to_thread(
-                    self.calendar_service.list_events,
-                    start_iso=(now - timedelta(minutes=2)).isoformat(),
-                    end_iso=(now + timedelta(minutes=20)).isoformat(),
-                    max_results=20,
-                    calendar_id=personal_cal_id,
-                )
+                list_kwargs = {
+                    "start_iso": (now - timedelta(minutes=2)).isoformat(),
+                    "end_iso": (now + timedelta(minutes=20)).isoformat(),
+                    "max_results": 20,
+                    "calendar_id": personal_cal_id,
+                }
+                try:
+                    upcoming = await asyncio.to_thread(self.calendar_service.list_events, **list_kwargs)
+                except Exception as first_exc:
+                    if not _is_stale_connection_error(first_exc):
+                        raise
+                    # httplib2 reused a connection the server already closed (Broken pipe /
+                    # SSL EOF): drop the cached client and retry once with a fresh one.
+                    logger.info("Calendar proactive check: conexión caducada (%s); reconectando.", first_exc)
+                    cal_svc = self.calendar_service
+
+                    def _fresh_list() -> dict[str, Any]:
+                        # Reset inside the worker thread: the cached client is thread-local.
+                        _reset_google_client(cal_svc)
+                        return cal_svc.list_events(**list_kwargs)
+
+                    upcoming = await asyncio.to_thread(_fresh_list)
                 for ev in upcoming.get("events", []):
                     start_raw = str(ev.get("start") or "").strip()
                     if not start_raw or re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_raw):
@@ -418,3 +438,47 @@ class ReminderNotificationService:
                 func=self.complete_reminder,
             ),
         ]
+
+
+_STALE_CONNECTION_MARKERS = (
+    "broken pipe",
+    "unexpected_eof",
+    "unexpected eof",
+    "eof occurred",
+    "connection reset",
+    "connection aborted",
+    "remote end closed",
+    "record_layer_failure",
+)
+
+
+def _is_stale_connection_error(exc: BaseException) -> bool:
+    """True for errors caused by a reused HTTP connection that the server already closed."""
+    import ssl
+
+    if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError)):
+        return True
+    low = str(exc).lower()
+    return any(m in low for m in _STALE_CONNECTION_MARKERS)
+
+
+def _reset_google_client(service: Any) -> None:
+    """Drop a Google API service's cached client so the next call opens a fresh connection."""
+    reset = getattr(service, "reset_api_client", None)
+    if callable(reset):
+        try:
+            reset()
+            return
+        except Exception:  # noqa: BLE001
+            logger.debug("reset_api_client falló; limpiando atributos a mano", exc_info=True)
+    if hasattr(service, "_service"):
+        try:
+            service._service = None
+        except Exception:  # noqa: BLE001
+            pass
+    tl = getattr(service, "_thread_local", None)
+    if tl is not None and hasattr(tl, "service"):
+        try:
+            del tl.service
+        except AttributeError:
+            pass

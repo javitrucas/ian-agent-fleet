@@ -15,7 +15,9 @@ import base64
 import json
 import logging
 import queue
+import re
 import secrets
+import time
 import threading
 import urllib.request
 from typing import Any
@@ -41,6 +43,54 @@ def _attr(key: str, value: Any) -> dict[str, Any]:
     return {"key": key, "value": {"stringValue": str(value)}}
 
 
+_SECRET_PATTERNS = (
+    re.compile(r"ghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"gh[ousr]_[A-Za-z0-9]{20,}"),
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"\b(?:pk|sk)-lf-[A-Za-z0-9-]{8,}"),
+    re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}"),
+    re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+)
+
+_ERROR_STATUSES = {"error", "loop_prevented", "conflict_detected", "failed", "timeout"}
+_SCHEDULE_NAME_RE = re.compile(r"«([^»]{1,80})»")
+TRACE_USER_ID = "javi"
+
+
+def redact_secrets(text: Any) -> str:
+    """Mask API keys / tokens so they never leave the box inside a trace."""
+    out = "" if text is None else str(text)
+    for pat in _SECRET_PATTERNS:
+        out = pat.sub("[REDACTED]", out)
+    return out
+
+
+def _channel(session_id: str) -> str:
+    head = (session_id or "").split(":", 1)[0].strip().lower()
+    return head or "unknown"
+
+
+def build_trace_name(trace: dict[str, Any]) -> str:
+    """Readable trace name: '<agent> · <first words>' or 'schedule · <task name>'."""
+    session_id = str(trace.get("session_id") or "")
+    message = redact_secrets(trace.get("user_message") or "").strip()
+    if _channel(session_id) == "schedule":
+        m = _SCHEDULE_NAME_RE.search(message)
+        return f"schedule · {m.group(1).strip() if m else session_id.split(':', 1)[-1]}"
+    agent = str(trace.get("routed_agent") or "orchestrator")
+    words = message.split()
+    snippet = " ".join(words[:6])
+    if len(words) > 6:
+        snippet += "…"
+    snippet = snippet[:80]
+    return f"{agent} · {snippet}" if snippet else f"turno · {agent}"
+
+
+def _is_failed(status: Any) -> bool:
+    return str(status or "ok").strip().lower() in _ERROR_STATUSES
+
+
 def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: str = "ian-agent-fleet") -> dict[str, Any]:
     """Translate a ``TurnTracer.finalize()`` dict into an OTLP/JSON ``ExportTraceServiceRequest``."""
     trace_id = secrets.token_hex(16)
@@ -48,16 +98,31 @@ def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: 
     t0_ns = int(trace.get("started_at_unix_ms") or 0) * 1_000_000
     total_ns = int(trace.get("total_ms") or 0) * 1_000_000
     session_id = str(trace.get("session_id") or "")
-    trace_name = f"turno · {trace.get('routed_agent') or 'orchestrator'}"
+    trace_name = str(trace.get("trace_name") or "") or build_trace_name(trace)
+    route = str(trace.get("route") or "")
+    tags = [t for t in (route, _channel(session_id), str(trace.get("routed_agent") or "")) if t]
 
     # Trace-level attributes are propagated to every span, as Langfuse v4 recommends.
     common = [
         _attr("langfuse.session.id", session_id),
         _attr("langfuse.trace.name", trace_name),
+        _attr("langfuse.user.id", TRACE_USER_ID),
+        {"key": "langfuse.trace.tags", "value": {"arrayValue": {"values": [{"stringValue": t} for t in tags]}}},
         _attr("langfuse.trace.metadata.route", trace.get("route") or ""),
         _attr("langfuse.trace.metadata.turn_id", trace.get("turn_id") or ""),
     ]
     status_error = str(trace.get("status") or "ok") != "ok"
+    failed_spans = [sp for sp in (trace.get("spans") or []) if _is_failed(sp.get("status"))]
+    root_level_attrs: list[dict[str, Any]] = []
+    if status_error or failed_spans:
+        first = failed_spans[0] if failed_spans else {}
+        msg = str(trace.get("error") or "") or (
+            f"{first.get('name')}: {first.get('detail') or first.get('status')}" if first else str(trace.get("status"))
+        )
+        root_level_attrs = [
+            _attr("langfuse.observation.level", "ERROR" if status_error else "WARNING"),
+            _attr("langfuse.observation.status_message", redact_secrets(msg)[:500]),
+        ]
     spans: list[dict[str, Any]] = [
         {
             "traceId": trace_id,
@@ -69,10 +134,18 @@ def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: 
             "attributes": [
                 *common,
                 _attr("langfuse.observation.type", "agent"),
-                _attr("langfuse.observation.input", json.dumps(trace.get("user_message") or "", ensure_ascii=False)),
-                _attr("langfuse.observation.output", json.dumps(reply[:4000], ensure_ascii=False)),
+                _attr("langfuse.trace.input", json.dumps(redact_secrets(trace.get("user_message") or ""), ensure_ascii=False)),
+                _attr("langfuse.trace.output", json.dumps(redact_secrets(reply[:4000]), ensure_ascii=False)),
+                _attr("langfuse.observation.input", json.dumps(redact_secrets(trace.get("user_message") or ""), ensure_ascii=False)),
+                _attr("langfuse.observation.output", json.dumps(redact_secrets(reply[:4000]), ensure_ascii=False)),
                 _attr("langfuse.observation.metadata.ttft_ms", int(trace.get("ttft_ms") or 0)),
+                _attr("langfuse.observation.metadata.llm_calls", int(trace.get("llm_calls") or 0)),
+                _attr("langfuse.observation.metadata.tokens_in", int(trace.get("tokens_in") or 0)),
+                _attr("langfuse.observation.metadata.tokens_out", int(trace.get("tokens_out") or 0)),
                 _attr("langfuse.observation.metadata.estimated_cost_usd", float(trace.get("estimated_cost_usd") or 0.0)),
+                _attr("langfuse.trace.metadata.total_tokens", int(trace.get("tokens_in") or 0) + int(trace.get("tokens_out") or 0)),
+                _attr("langfuse.trace.metadata.estimated_cost_usd", float(trace.get("estimated_cost_usd") or 0.0)),
+                *root_level_attrs,
             ],
             "status": {"code": 2 if status_error else 1},
         }
@@ -87,7 +160,7 @@ def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: 
             _attr("langfuse.observation.metadata.agent", span.get("agent") or ""),
         ]
         if span.get("detail"):
-            attrs.append(_attr("langfuse.observation.metadata.detail", span["detail"]))
+            attrs.append(_attr("langfuse.observation.metadata.detail", redact_secrets(span["detail"])))
         if span.get("model"):
             attrs.append(_attr("langfuse.observation.model.name", span["model"]))
         if obs_type == "generation":
@@ -97,9 +170,15 @@ def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: 
                     json.dumps({"input": int(span.get("tokens_in") or 0), "output": int(span.get("tokens_out") or 0)}),
                 )
             )
-        failed = str(span.get("status") or "ok") in {"error", "loop_prevented"}
+        failed = _is_failed(span.get("status"))
         if failed:
             attrs.append(_attr("langfuse.observation.level", "ERROR"))
+            attrs.append(
+                _attr(
+                    "langfuse.observation.status_message",
+                    redact_secrets(span.get("detail") or f"status={span.get('status')}")[:500],
+                )
+            )
         spans.append(
             {
                 "traceId": trace_id,
@@ -120,6 +199,31 @@ def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: 
                 "scopeSpans": [{"scope": {"name": "ian-agent-fleet.tracing"}, "spans": spans}],
             }
         ]
+    }
+
+
+def build_error_trace(
+    *, session_id: str, name: str, error: str, user_message: str = "", duration_ms: int = 0
+) -> dict[str, Any]:
+    """A minimal trace dict (TurnTracer.finalize() shape) for failures that happen outside a turn."""
+    now_ms = int(time.time() * 1000)
+    return {
+        "turn_id": secrets.token_hex(6),
+        "session_id": session_id,
+        "started_at_unix_ms": now_ms - max(0, int(duration_ms)),
+        "user_message": user_message,
+        "route": "error",
+        "routed_agent": "",
+        "total_ms": max(0, int(duration_ms)),
+        "ttft_ms": 0,
+        "llm_calls": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "estimated_cost_usd": 0.0,
+        "status": "error",
+        "error": error,
+        "trace_name": name,
+        "spans": [],
     }
 
 
@@ -156,6 +260,14 @@ class LangfuseExporter:
             logger.debug("Cola de Langfuse llena: se descarta una traza")
         except Exception:  # noqa: BLE001 - observability must never break a turn
             logger.debug("No se pudo preparar la traza para Langfuse", exc_info=True)
+
+    def export_error(self, *, session_id: str, name: str, error: str, user_message: str = "", duration_ms: int = 0) -> None:
+        """Report a failure that never became a turn (e.g. speech-to-text) as an ERROR trace."""
+        self.export(
+            build_error_trace(
+                session_id=session_id, name=name, error=error, user_message=user_message, duration_ms=duration_ms
+            )
+        )
 
     def _post(self, payload: dict[str, Any]) -> None:
         req = urllib.request.Request(
