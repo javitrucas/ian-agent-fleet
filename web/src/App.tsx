@@ -2325,6 +2325,10 @@ export function App() {
             await fetch("/api/notifications/read-all", { method: "POST" });
             fetchNotifications();
           }}
+          onMuteSender={async (id) => {
+            await fetch(`/api/notifications/${id}/mute-sender`, { method: "POST" });
+            fetchNotifications();
+          }}
           onCompleteReminder={async (id) => {
             await fetch(`/api/reminders/${id}/complete`, { method: "POST" });
             fetchNotifications();

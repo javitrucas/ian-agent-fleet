@@ -342,6 +342,7 @@ export interface AutonomyConfig {
   garmin_poll_minutes: number;
   outdoor_weather_alerts: boolean;
   gmail_triage_alerts: boolean;
+  travel_from_email: boolean;
   default_city: string;
   has_webhook_secret?: boolean;
 }
