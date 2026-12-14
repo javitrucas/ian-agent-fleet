@@ -10,6 +10,7 @@ import html as html_lib
 import json
 import logging
 import mimetypes
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -43,6 +44,7 @@ from src.core.agent_catalog import (
     resolve_model_alias,
 )
 from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
+from src.core.email_triage import MutedSenderStore
 from src.core.vault_provenance import personal_writer
 from src.factory import AppContainer
 from src.interfaces.mcp_server import install_mcp
@@ -63,6 +65,30 @@ class NoteLinkReview(BaseModel):
     source: str = Field(min_length=1, max_length=400)
     target: str = Field(min_length=1, max_length=400)
     action: Literal["accept", "reject", "link"]
+
+
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_NOISE_RE = re.compile(r"[*_`#>|~]+")
+
+
+def speech_text(markdown: str, max_chars: int = 700) -> str:
+    """Markdown reply → something Siri can read aloud (no symbols, links or tables, not too long)."""
+    text = re.sub(r"```.*?```", " ", markdown or "", flags=re.DOTALL)
+    text = _MD_LINK_RE.sub(r"\1", text)
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or set(line) <= set("-|: "):
+            continue
+        line = re.sub(r"^[-*•]\s+|^\d+\.\s+", "", line)
+        if "|" in line:  # table row → "a, b, c"
+            line = ", ".join(cell.strip() for cell in line.strip("|").split("|") if cell.strip())
+        lines.append(_MD_NOISE_RE.sub("", line).strip())
+    spoken = ". ".join(ln.rstrip(".:") for ln in lines if ln)
+    if len(spoken) > max_chars:
+        cut = spoken[:max_chars].rsplit(". ", 1)[0]
+        spoken = f"{cut}. Te dejo el resto en el chat."
+    return spoken
 
 
 # Root files of the built SPA (from web/public) that the browser/iOS fetch by fixed URL.
@@ -161,6 +187,7 @@ class AutonomyUpdateRequest(BaseModel):
     garmin_poll_minutes: int | None = None
     outdoor_weather_alerts: bool | None = None
     gmail_triage_alerts: bool | None = None
+    travel_from_email: bool | None = None
     default_city: str | None = None
     webhook_secret: str | None = None
 
@@ -939,6 +966,22 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         """Javi's last known location (city + time zone) used by the whole fleet."""
         return {"location": get_user_location()}
 
+    # --- iPhone: "Oye Siri, Ian" shortcut ----------------------------------------------------
+
+    @app.post("/api/shortcuts/ask")
+    async def shortcut_ask(payload: dict[str, Any]) -> dict[str, Any]:
+        """"Oye Siri, Ian": the Shortcut dictates, posts the text and speaks back `reply`.
+
+        Same conversation as the web chat (Principal), so the exchange also shows up in the app.
+        """
+        text = str(payload.get("text") or payload.get("message") or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="No he oído nada.")
+        session_id = str(payload.get("session_id") or _DEFAULT_WEB_SESSION)
+        result = await asyncio.to_thread(container.orchestrator.handle_user_message, session_id, text[:4000], None)
+        full = str(result.reply or "").strip()
+        return {"reply": speech_text(full) or "Hecho.", "full_reply": full}
+
     @app.post("/api/location")
     async def post_current_location(payload: dict[str, Any]) -> dict[str, Any]:
         """The web app reports the device GPS on load (only if the browser already granted permission)."""
@@ -1409,6 +1452,43 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         await asyncio.to_thread(container.db.mark_all_notifications_read)
         return await asyncio.to_thread(container.db.list_notifications, 50)
 
+    # --- Gmail triage feedback: «No me interesa este remitente» ------------------------------
+
+    muted_senders = MutedSenderStore(container.db)
+
+    def _mute_sender_from_notification(notification_id: int, scope: str) -> dict[str, Any]:
+        notif = container.db.get_notification(notification_id)
+        if notif is None:
+            raise HTTPException(status_code=404, detail="Aviso no encontrado.")
+        event_uid = str(notif.get("event_uid") or "")
+        if notif.get("kind") != "autonomy_gmail" or not event_uid.startswith("auto:gmail:important:"):
+            raise HTTPException(status_code=400, detail="Este aviso no viene de un correo.")
+        processed = container.db.get_external_event(event_uid.removeprefix("auto:"))
+        raw_from = str((processed.get("metadata") or {}).get("from") or "")
+        try:
+            muted = muted_senders.mute(raw_from, scope=scope, source_notification_id=notification_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        container.db.mark_notification_read(notification_id)
+        return {"muted": muted, **container.db.list_notifications(50)}
+
+    @app.post("/api/notifications/{notification_id}/mute-sender")
+    async def mute_notification_sender(
+        notification_id: int,
+        scope: Literal["address", "domain"] = Query("address"),
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(_mute_sender_from_notification, notification_id, scope)
+
+    @app.get("/api/muted-senders")
+    async def list_muted_senders() -> dict[str, Any]:
+        return {"muted_senders": await asyncio.to_thread(muted_senders.list)}
+
+    @app.delete("/api/muted-senders/{pattern}")
+    async def unmute_sender(pattern: str) -> dict[str, Any]:
+        if not await asyncio.to_thread(muted_senders.unmute, pattern):
+            raise HTTPException(status_code=404, detail="Ese remitente no estaba silenciado.")
+        return {"muted_senders": await asyncio.to_thread(muted_senders.list)}
+
     @app.post("/api/reminders/{reminder_id}/complete")
     async def complete_reminder_api(reminder_id: int) -> dict[str, Any]:
         res = await asyncio.to_thread(container.reminder_service.complete_reminder, str(reminder_id))
@@ -1536,6 +1616,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "weather": "weather_check",
             "calendar": "weather_check",
             "gmail": "gmail_triage",
+            "travel": "travel_email",
             "all": "all",
         }
         target_trigger = mapping.get(src_clean, "all")
@@ -1550,6 +1631,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     from src.interfaces.api_flashcards import build_flashcards_router
     from src.interfaces.api_life import build_life_router
     from src.interfaces.api_schedules import build_schedules_router
+    from src.interfaces.api_shortcuts import build_shortcuts_router
 
     for build_router in (
         build_schedules_router,
@@ -1559,6 +1641,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_life_router,
         build_agent_activity_router,
         build_chat_extras_router,
+        build_shortcuts_router,
     ):
         app.include_router(build_router(container))
 
@@ -1577,6 +1660,18 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     await svc.run_due(None)
                 except Exception:
                     logger.exception("Error en el bucle de programación (web)")
+                expenses = getattr(container, "expenses_autofill", None)
+                if expenses is not None:
+                    try:
+                        await asyncio.to_thread(expenses.run_due)
+                    except Exception:
+                        logger.exception("Error en la revisión diaria de gastos (web)")
+                arrival = getattr(container, "arrival_prompt", None)
+                if arrival is not None:
+                    try:
+                        await asyncio.to_thread(arrival.run_due)
+                    except Exception:
+                        logger.exception("Error comprobando llegadas de viajes (web)")
                 await asyncio.sleep(45.0)
 
         app.state.schedule_task = asyncio.create_task(_tick())

@@ -29,7 +29,7 @@ Una flota de agentes con cuerpo propio: cada especialista tiene cara, voz, ofici
 ## Capabilities and Constraints
 
 - Frontend: React 18 + Vite + Tailwind v4, servido por FastAPI desde `web/dist` dentro de Docker. Backend y APIs (`/api/*`) no se tocan en el rediseño.
-- Agentes: Ian (Orquestador), Claudia (Secretaria · calendario), Aitor (Bibliotecario · Obsidian), Jaime (Economista · finanzas solo lectura), Valencia (Ingeniero), Natalia (Grafista · visualizaciones), Maia (Memoria · preferencias).
+- Agentes: Ian (Orquestador), Claudia (Secretaria · calendario), Aitor (Bibliotecario · Obsidian), Jaime (Economista · finanzas; solo añade gastos nuevos), Valencia (Ingeniero), Natalia (Grafista · visualizaciones), Maia (Memoria · preferencias).
 - Estados del avatar: idle, listening, thinking, speaking, error.
 - Datos: Google Calendar / Google Sheets reales o simulador; vault de Obsidian con Git.
 

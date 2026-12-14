@@ -540,7 +540,6 @@ class ScheduleService:
     ) -> None:
         self.db = db
         self.timezone_name = timezone_name or "Europe/Madrid"
-        self.tz = _safe_tz(self.timezone_name)
         self.runner = runner
         self.flashcards_hook = flashcards_hook
         self.now_fn = now_fn or _utc_now
@@ -613,6 +612,28 @@ class ScheduleService:
     # -- description / timing ------------------------------------------
     def describe(self, schedule: dict[str, Any]) -> str:
         return describe_spec(str(schedule.get("kind")), dict(schedule.get("spec") or {}), self.tz, now=self.now_fn())
+
+    @property
+    def tz(self):  # type: ignore[no-untyped-def]
+        """Javi's current zone (Cork ↔ Granada): read on every use, never frozen at startup."""
+        return _safe_tz(self.timezone_name)
+
+    def realign_to_timezone(self) -> int:
+        """After a location change, move pending calendar-style runs to the new local time.
+
+        "Daily at 08:30" must mean 08:30 where Javi is now. Interval schedules are left alone.
+        Returns how many schedules moved.
+        """
+        moved = 0
+        now = self.now_fn()
+        for sched in self.list():
+            if not sched.get("enabled") or sched.get("kind") in {"interval", "once"}:
+                continue
+            nxt = self.compute_next_run(sched, after=now)
+            new_iso = _iso(nxt) if nxt is not None else None
+            if new_iso and new_iso != sched.get("next_run_at") and self._claim(sched, new_iso):
+                moved += 1
+        return moved
 
     def compute_next_run(self, schedule: dict[str, Any], after: datetime | None = None) -> datetime | None:
         return next_occurrence(

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bell, Calendar, Check, CheckCheck, FileText, RefreshCw, X } from "lucide-react";
+import { Bell, BellOff, Calendar, Check, CheckCheck, FileText, RefreshCw, X } from "lucide-react";
 import type { NotificationsResponse } from "../types";
 import { DrawerShell } from "./uiMotion";
 
@@ -10,10 +10,18 @@ interface NotificationsDrawerProps {
   onRefresh: () => void;
   onMarkRead: (id: number) => void;
   onMarkAllRead: () => void;
+  onMuteSender: (id: number) => Promise<void> | void;
   onCompleteReminder: (id: number) => void;
   onOpenNote: (path: string) => void;
   onClose: () => void;
 }
+
+const KIND_LABELS: Record<string, string> = {
+  calendar: "Agenda",
+  reminder: "Recordatorio",
+  autonomy_gmail: "Correo",
+  autonomy_travel: "Viaje",
+};
 
 function formatShortDate(iso: string): string {
   if (!iso) return "";
@@ -38,11 +46,22 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   onRefresh,
   onMarkRead,
   onMarkAllRead,
+  onMuteSender,
   onCompleteReminder,
   onOpenNote,
   onClose,
 }) => {
   const [tab, setTab] = useState<"inbox" | "reminders">("inbox");
+  const [mutingId, setMutingId] = useState<number | null>(null);
+
+  const handleMute = async (id: number) => {
+    setMutingId(id);
+    try {
+      await onMuteSender(id);
+    } finally {
+      setMutingId(null);
+    }
+  };
 
   const notifications = data?.notifications || [];
   const reminders = data?.reminders || [];
@@ -156,17 +175,29 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                       {!n.is_read && <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />}
                       <span
                         className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
-                          n.kind === "calendar"
+                          n.kind === "calendar" || n.kind === "autonomy_travel"
                             ? "border-sky-400/30 text-sky-300 bg-sky-500/10"
                             : "border-amber-400/30 text-amber-300 bg-amber-500/10"
                         }`}
                       >
-                        {n.kind === "calendar" ? "Agenda" : "Recordatorio"}
+                        {KIND_LABELS[n.kind] ?? "Recordatorio"}
                       </span>
                       <span className="text-[11px] text-slate-400">{formatShortDate(n.created_at)}</span>
                     </div>
                     <h3 className="text-sm font-medium text-white truncate">{n.title}</h3>
-                    <p className="text-xs text-slate-300 leading-relaxed">{n.body}</p>
+                    <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-line">{n.body}</p>
+                    {n.kind === "autonomy_gmail" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleMute(n.id)}
+                        disabled={mutingId === n.id}
+                        className="pressable mt-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300 hover:text-rose-200 flex items-center gap-1.5 disabled:opacity-40"
+                        title="No volveré a avisarte de correos de este remitente"
+                      >
+                        <BellOff className="w-3 h-3 text-rose-300" />
+                        No me interesa este remitente
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">

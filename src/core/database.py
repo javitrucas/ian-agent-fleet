@@ -1446,6 +1446,11 @@ class Database:
             "notifications": [dict(r) for r in rows],
         }
 
+    def get_notification(self, notification_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM notifications WHERE id = ?", (notification_id,)).fetchone()
+        return dict(row) if row else None
+
     def mark_notification_read(self, notification_id: int) -> None:
         with self._lock, self._conn:
             self._conn.execute("UPDATE notifications SET is_read = 1 WHERE id = ?", (notification_id,))
@@ -1466,6 +1471,7 @@ class Database:
         "garmin_poll_minutes": 20,
         "outdoor_weather_alerts": True,
         "gmail_triage_alerts": True,
+        "travel_from_email": True,
         "sleep_cycle_enabled": True,
         "sleep_cycle_hour": 3,
         "sleep_cycle_minute": 0,
@@ -1560,6 +1566,15 @@ class Database:
             row = self._conn.execute(
                 "SELECT id, event_key, source, summary, metadata_json, created_at FROM processed_external_events WHERE event_key = ?",
                 (clean_key,),
+            ).fetchone()
+        return self._hydrate_external_event(row)
+
+    def get_external_event(self, event_key: str) -> dict[str, Any]:
+        """Return a processed external event (with decoded metadata) or `{}`."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, event_key, source, summary, metadata_json, created_at FROM processed_external_events WHERE event_key = ?",
+                ((event_key or "").strip(),),
             ).fetchone()
         return self._hydrate_external_event(row)
 

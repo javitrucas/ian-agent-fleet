@@ -1,8 +1,9 @@
-"""Google Sheets strictly read-only Finance tools with realistic mock data."""
+"""Google Sheets Finance tools (analysis is read-only; `add_expense` appends rows) with realistic mock data."""
 
 from __future__ import annotations
 
 import calendar
+import json
 import logging
 import re
 import ssl
@@ -12,16 +13,20 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from googleapiclient.discovery import build
 
 from src.core.interfaces import ToolSpec
+from src.core.user_location import DynamicTimezone
+from src.tools.expense_inference import ExpenseInference, describe_row, format_eur, fold, parse_amount_text
 from src.tools.google_auth import load_google_credentials
 
 logger = logging.getLogger(__name__)
 
-# Strictly readonly scope as required
+# Reads always use the readonly scope; the full scope is only requested to append rows.
 SHEETS_READONLY_SCOPES = ("https://www.googleapis.com/auth/spreadsheets.readonly",)
+SHEETS_WRITE_SCOPES = ("https://www.googleapis.com/auth/spreadsheets",)
 
 _DATE_PREFIX_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})")
 
@@ -95,6 +100,139 @@ def _normalize_date(raw: Any) -> str:
     return text
 
 
+# ---------------------------------------------------------------------------
+# Writing rows that look like the ones typed by hand
+# ---------------------------------------------------------------------------
+
+_HEADER_ALIASES: dict[str, tuple[str, ...]] = {
+    "fecha": ("fecha", "date", "dia"),
+    "concepto": ("concepto", "descripcion", "description", "detalle"),
+    "categoria": ("categoria", "category"),
+    "importe": ("importe", "monto", "importe_eur", "amount", "cantidad"),
+    "tipo": ("tipo", "type"),
+    "metodo": ("metodo", "metodo_pago", "metodo de pago", "method", "pago", "cuenta"),
+    "notas": ("notas", "notes", "nota"),
+}
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(.*)$")
+_DMY_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})(.*)$")
+_TIME_SUFFIX_RE = re.compile(r"^(,?\s+)(\d{1,2}):(\d{2})")
+# Locales whose decimal separator is the comma (fallback when the sheet has no decimals yet).
+_DOT_DECIMAL_LOCALES = ("en", "ga", "ja", "zh", "ko", "th", "he", "hi")
+
+
+def _header_key(header: str) -> str:
+    folded = fold(header)
+    for key, aliases in _HEADER_ALIASES.items():
+        if folded in aliases:
+            return key
+    return ""
+
+
+def _detect_date_style(samples: list[str]) -> dict[str, Any]:
+    """Infer how dates are typed ("14/12/2026", "9/9/26, 20:39", "2026-12-14") from existing cells."""
+    for raw in reversed(samples):
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        m = _ISO_DATE_RE.match(text)
+        if m:
+            t = _TIME_SUFFIX_RE.match(m.group(4))
+            return {"kind": "iso", "time_sep": t.group(1) if t else ""}
+        m = _DMY_DATE_RE.match(text)
+        if m:
+            t = _TIME_SUFFIX_RE.match(m.group(4))
+            unpadded = any(
+                re.match(r"^\d/|^\d{1,2}/\d/", str(s).strip()) for s in samples if _DMY_DATE_RE.match(str(s).strip())
+            )
+            return {
+                "kind": "dmy",
+                "pad": not unpadded,
+                "year_digits": 2 if len(m.group(3)) == 2 else 4,
+                "time_sep": t.group(1) if t else "",
+            }
+    return {"kind": "iso", "time_sep": ""}
+
+
+def _format_date(iso_day: str, style: dict[str, Any], hora: str = "") -> str:
+    m = _ISO_DATE_RE.match(str(iso_day or "").strip())
+    if not m:
+        return str(iso_day or "")
+    year, month, day = m.group(1), int(m.group(2)), int(m.group(3))
+    if style.get("kind") == "dmy":
+        if style.get("pad", True):
+            text = f"{day:02d}/{month:02d}/"
+        else:
+            text = f"{day}/{month}/"
+        text += year[-2:] if style.get("year_digits") == 2 else year
+    else:
+        text = f"{year}-{month:02d}-{day:02d}"
+    if style.get("time_sep") and re.fullmatch(r"\d{1,2}:\d{2}", str(hora or "")):
+        text += f"{style['time_sep']}{hora}"
+    return text
+
+
+def _detect_amount_style(samples: list[str]) -> dict[str, Any]:
+    """Decimal separator, fixed decimals and € placement as seen in the existing cells."""
+    comma = dot = fixed2 = with_decimals = 0
+    prefix = suffix = 0
+    for raw in samples:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        if text.startswith("€"):
+            prefix += 1
+        elif text.endswith("€"):
+            suffix += 1
+        core = re.sub(r"[^\d,.]", "", text)
+        m = re.search(r"([.,])(\d{1,2})$", core)
+        if m and not re.fullmatch(r"\d{1,3}([.,]\d{3})+", core):
+            with_decimals += 1
+            if m.group(1) == ",":
+                comma += 1
+            else:
+                dot += 1
+            if len(m.group(2)) == 2:
+                fixed2 += 1
+    total = len([s for s in samples if str(s or "").strip()])
+    return {
+        "decimal": "," if comma > dot else ("." if dot > comma else ""),
+        "fixed2": with_decimals == 0 or fixed2 >= max(1, with_decimals) * 0.8,
+        "currency": "prefix" if total and prefix > total / 2 else ("suffix" if total and suffix > total / 2 else ""),
+    }
+
+
+def _format_amount(value: float, style: dict[str, Any]) -> str:
+    text = f"{float(value):.2f}"
+    if not style.get("fixed2", True):
+        text = text.rstrip("0").rstrip(".") if "." in text else text
+    if style.get("decimal") == ",":
+        text = text.replace(".", ",")
+    if style.get("currency") == "prefix":
+        text = f"€{text}"
+    elif style.get("currency") == "suffix":
+        text = f"{text} €"
+    return text
+
+
+def _append_range(sheet_range: str) -> str:
+    """"Hoja 1!A1:F200" → "Hoja 1!A:F": search the whole columns so rows past the read window count."""
+    if "!" not in sheet_range:
+        return sheet_range
+    sheet, cells = sheet_range.rsplit("!", 1)
+    cols = re.findall(r"[A-Za-z]+", cells)
+    if not cols:
+        return sheet_range
+    return f"{sheet}!{cols[0]}:{cols[-1]}" if len(cols) > 1 else f"{sheet}!{cols[0]}:{cols[0]}"
+
+
+def _http_status(exc: BaseException) -> int | None:
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    try:
+        return int(status) if status is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _build_mock_expenses() -> list[dict[str, Any]]:
     today = date.today()
     cur_ym = today.strftime("%Y-%m")
@@ -118,7 +256,14 @@ def _build_mock_expenses() -> list[dict[str, Any]]:
 
 
 class FinanceService:
-    """Strictly read-only Google Sheets expenses service (plus realistic mock mode)."""
+    """Google Sheets expenses service (plus realistic mock mode).
+
+    Every read uses the `spreadsheets.readonly` scope. The only write is appending new
+    expense rows (`append_expense_rows` / `add_expense`), with the full scope requested
+    just for that call; existing rows are never modified or deleted.
+    """
+
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,
@@ -128,32 +273,39 @@ class FinanceService:
         sheet_range: str,
         credentials_path: Path,
         token_path: Path,
+        timezone_name: str = "Europe/Madrid",
+        llm_client: Any = None,
     ) -> None:
         self.use_mock = use_mock
         self.sheet_id = sheet_id
         self.sheet_range = sheet_range
         self.credentials_path = credentials_path
         self.token_path = token_path
+        self.timezone_name = timezone_name or "Europe/Madrid"
+        # Optional cheap LLM used only as a last resort to pick a category.
+        self.llm_client = llm_client
         self._service: Any = None
         self._thread_local = threading.local()
+        self._mock_appended: list[dict[str, Any]] = []
         self._cache_lock = threading.Lock()
         self._rows_cache: list[dict[str, Any]] | None = None
         self._rows_cache_ts: float = 0.0
         self._cache_ttl_sec: float = 20.0
 
-    def _get_api_service(self) -> Any:
+    def _get_api_service(self, *, write: bool = False) -> Any:
         # googleapiclient/httplib2 is not thread-safe: sharing one client between the web
         # request threads and the context snapshot caused `SSLError: RECORD_LAYER_FAILURE`.
         # Keep one client per thread (same pattern as CalendarService).
         if self._service is not None:  # injected in tests
             return self._service
-        svc = getattr(self._thread_local, "service", None)
+        attr = "write_service" if write else "service"
+        svc = getattr(self._thread_local, attr, None)
         if svc is None:
             creds = load_google_credentials(
-                self.credentials_path, self.token_path, SHEETS_READONLY_SCOPES
+                self.credentials_path, self.token_path, SHEETS_WRITE_SCOPES if write else SHEETS_READONLY_SCOPES
             )
             svc = build("sheets", "v4", credentials=creds, cache_discovery=False)
-            self._thread_local.service = svc
+            setattr(self._thread_local, attr, svc)
         return svc
 
     def get_sheet_metadata(self) -> dict[str, Any]:
@@ -195,7 +347,7 @@ class FinanceService:
 
     def _fetch_all_rows(self) -> list[dict[str, Any]]:
         if self.use_mock:
-            return _build_mock_expenses()
+            return _build_mock_expenses() + [dict(r) for r in self._mock_appended]
 
         now = time.monotonic()
         with self._cache_lock:
@@ -676,8 +828,205 @@ class FinanceService:
             "pace_status": pace_status,
         }
 
+    # ------------------------------------------------------------------
+    # Writes (append only)
+    # ------------------------------------------------------------------
+    def all_rows(self) -> list[dict[str, Any]]:
+        """Every parsed movement row (cached ~20 s); used by the Apple Pay autofill."""
+        return list(self._fetch_all_rows())
+
+    def inference(self) -> ExpenseInference:
+        """Category/method inference fed with the sheet's own history."""
+        try:
+            history = self._fetch_all_rows()
+        except Exception as exc:  # noqa: BLE001 - still propose something if the read fails
+            logger.warning("No se pudo leer el histórico de gastos para inferir categorías: %s", exc)
+            history = []
+        return ExpenseInference(history, llm_client=self.llm_client)
+
+    def _service_account_email(self) -> str:
+        try:
+            raw = json.loads(Path(self.credentials_path).read_text(encoding="utf-8"))
+            return str(raw.get("client_email") or "") if isinstance(raw, dict) else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _permission_error(self) -> dict[str, Any]:
+        email = self._service_account_email()
+        who = f"la cuenta de servicio {email}" if email else "la cuenta de servicio de Google de Ian"
+        return {
+            "status": "error",
+            "error": "permission_denied",
+            "message": (
+                f"No tengo permiso para escribir en la hoja de gastos. Compártela como Editor con {who} "
+                "(Compartir → añadir ese email → Editor) y vuelve a intentarlo."
+            ),
+        }
+
+    def _spreadsheet_locale(self, service: Any) -> str:
+        try:
+            meta = _execute_with_retry(
+                lambda: service.spreadsheets().get(spreadsheetId=self.sheet_id, fields="properties.locale")
+            )
+            return str(meta.get("properties", {}).get("locale") or "")
+        except Exception:  # noqa: BLE001
+            return ""
+
+    @staticmethod
+    def _validate_row(row: dict[str, Any]) -> dict[str, Any]:
+        amount = parse_amount_text(row.get("importe"))
+        fecha = _normalize_date(row.get("fecha"))
+        concepto = str(row.get("concepto") or "").strip()
+        if amount is None:
+            raise ValueError(f"Importe no válido: {row.get('importe')!r}")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha):
+            raise ValueError(f"Fecha no válida: {row.get('fecha')!r}")
+        if not concepto:
+            raise ValueError("Falta el concepto del gasto.")
+        return {
+            "fecha": fecha,
+            "concepto": concepto[:120],
+            "categoria": str(row.get("categoria") or "").strip() or "Otros",
+            "importe": amount,
+            "tipo": "Ingreso" if fold(row.get("tipo")) == "ingreso" else "Gasto",
+            "metodo": str(row.get("metodo") or "").strip(),
+            "notas": str(row.get("notas") or "").strip(),
+            "hora": str(row.get("hora") or "").strip(),
+        }
+
+    def append_expense_rows(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        """Append rows at the end of the sheet, following its header order and how cells are typed.
+
+        Each row: `fecha` (YYYY-MM-DD), `concepto`, `categoria`, `importe`, `tipo`, `metodo`
+        (optional `notas`, `hora` HH:MM). Uses `values.append` + `USER_ENTERED`, so dates and
+        amounts become real dates/numbers exactly as if Javi had typed them.
+        """
+        try:
+            clean = [self._validate_row(r) for r in (rows or [])]
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}
+        if not clean:
+            return {"status": "error", "message": "No hay filas que apuntar."}
+        public = [{k: v for k, v in r.items() if k != "hora"} for r in clean]
+
+        if self.use_mock:
+            self._mock_appended.extend(dict(r) for r in public)
+            return {"status": "ok", "mode": "mock", "appended": len(public), "rows": public}
+
+        try:
+            read_svc = self._get_api_service()
+            current = _execute_with_retry(
+                lambda: read_svc.spreadsheets().values().get(spreadsheetId=self.sheet_id, range=self.sheet_range)
+            )
+            values = current.get("values", [])
+            if not values or not any(str(h).strip() for h in values[0]):
+                return {"status": "error", "message": "La hoja de gastos no tiene fila de cabeceras; no sé en qué columnas escribir."}
+            headers = [str(h).strip() for h in values[0]]
+            keys = [_header_key(h) for h in headers]
+            data_rows = [r for r in values[1:] if any(str(c).strip() for c in r)][-40:]
+
+            def _column(key: str) -> list[str]:
+                if key not in keys:
+                    return []
+                idx = keys.index(key)
+                return [str(r[idx]) for r in data_rows if idx < len(r) and str(r[idx]).strip()]
+
+            date_style = _detect_date_style(_column("fecha"))
+            amount_style = _detect_amount_style(_column("importe"))
+            if not amount_style["decimal"]:
+                locale = self._spreadsheet_locale(read_svc).lower()
+                amount_style["decimal"] = "." if (not locale or locale.startswith(_DOT_DECIMAL_LOCALES)) else ","
+
+            out_values: list[list[str]] = []
+            for row in clean:
+                cells: list[str] = []
+                for key in keys:
+                    if key == "fecha":
+                        cells.append(_format_date(row["fecha"], date_style, row.get("hora", "")))
+                    elif key == "importe":
+                        cells.append(_format_amount(row["importe"], amount_style))
+                    elif key in {"concepto", "categoria", "tipo", "metodo", "notas"}:
+                        cells.append(str(row.get(key) or ""))
+                    else:
+                        cells.append("")
+                out_values.append(cells)
+
+            write_svc = self._get_api_service(write=True)
+            res = _execute_with_retry(
+                lambda: write_svc.spreadsheets().values().append(
+                    spreadsheetId=self.sheet_id,
+                    range=_append_range(self.sheet_range),
+                    valueInputOption="USER_ENTERED",
+                    insertDataOption="INSERT_ROWS",
+                    body={"values": out_values},
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            low = str(exc).lower()
+            if _http_status(exc) == 403 or ("permission" in low and "denied" in low):
+                logger.warning("Sin permiso de escritura en la hoja de gastos: %s", exc)
+                return self._permission_error()
+            logger.exception("No se pudieron apuntar los gastos en la hoja")
+            return {"status": "error", "message": f"No pude escribir en la hoja de gastos: {exc}"}
+        finally:
+            with self._cache_lock:
+                self._rows_cache = None
+
+        return {
+            "status": "ok",
+            "mode": "google_sheets",
+            "appended": len(public),
+            "updated_range": str((res or {}).get("updates", {}).get("updatedRange", "")),
+            "rows": public,
+            "written_values": out_values,
+        }
+
+    def _resolve_fecha(self, fecha: str) -> str:
+        today = datetime.now(ZoneInfo(self.timezone_name)).date()
+        text = fold(fecha)
+        if not text or text == "hoy":
+            return today.isoformat()
+        if text == "ayer":
+            return (today - timedelta(days=1)).isoformat()
+        if text == "anteayer":
+            return (today - timedelta(days=2)).isoformat()
+        return _normalize_date(fecha)
+
+    def add_expense(
+        self,
+        concepto: str,
+        importe: Any,
+        categoria: str = "",
+        metodo: str = "",
+        fecha: str = "",
+        tipo: str = "Gasto",
+    ) -> dict[str, Any]:
+        """Append ONE movement to the sheet, inferring category/method from history when missing."""
+        amount = parse_amount_text(importe)
+        if amount is None:
+            return {"status": "error", "message": f"No entiendo el importe {importe!r}. Dímelo como 12,50."}
+        if not str(concepto or "").strip():
+            return {"status": "error", "message": "Falta el concepto (qué compraste o dónde)."}
+        day = self._resolve_fecha(fecha)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            return {"status": "error", "message": f"No entiendo la fecha {fecha!r}. Usa AAAA-MM-DD, DD/MM/AAAA, hoy o ayer."}
+        inf = self.inference()
+        row = inf.propose_row(
+            concepto=str(concepto), importe=amount, fecha=day, categoria=categoria, metodo=metodo, tipo=tipo
+        )
+        res = self.append_expense_rows([row])
+        if res.get("status") != "ok":
+            return res
+        return {
+            "status": "ok",
+            "mode": res.get("mode"),
+            "row": row,
+            "message": f"Apuntado en la hoja: {describe_row(row)}.",
+            "category_is_new": bool(inf.categories) and not inf.match_category(row["categoria"]),
+        }
+
     def build_tools(self) -> list[ToolSpec]:
-        """Expose all 6 strictly read-only Finance tools as ToolSpecs."""
+        """Expose the read-only analysis tools plus `add_expense` (append one row) as ToolSpecs."""
         return [
             ToolSpec(
                 name="get_sheet_metadata",
@@ -757,6 +1106,30 @@ class FinanceService:
                     },
                 },
                 func=self.forecast_month_end,
+            ),
+            ToolSpec(
+                name="add_expense",
+                description=(
+                    "Apunta UN movimiento nuevo al final de la hoja de gastos (no modifica ni borra filas). "
+                    "Si no indicas categoría o método, se deducen del histórico de la hoja (p. ej. 'Revolut', 'BBVA'). "
+                    "Úsalo cuando el usuario diga 'apunta 12 € del súper con Revolut'. Devuelve la fila escrita."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "concepto": {"type": "string", "description": "Qué o dónde (ej: 'Mercadona', 'cena con amigos')."},
+                        "importe": {"type": "number", "description": "Importe en EUR, positivo (ej: 12.5)."},
+                        "categoria": {
+                            "type": "string",
+                            "description": "Categoría EXISTENTE en la hoja (ej: Ocio, Alquiler). Vacío = deducirla.",
+                        },
+                        "metodo": {"type": "string", "description": "Método de pago (Revolut, BBVA…). Vacío = el habitual."},
+                        "fecha": {"type": "string", "description": "AAAA-MM-DD, 'hoy' o 'ayer'. Vacío = hoy."},
+                        "tipo": {"type": "string", "enum": ["Gasto", "Ingreso"], "description": "Por defecto Gasto."},
+                    },
+                    "required": ["concepto", "importe"],
+                },
+                func=self.add_expense,
             ),
         ]
 

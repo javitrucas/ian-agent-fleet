@@ -69,15 +69,17 @@ agents:
     rate: +6%
     pitch: +4Hz
   skills:
-  - Lectura estricta de Google Sheets (readonly)
+  - Lectura de Google Sheets y apunte de gastos nuevos (solo añade filas)
+  - Pagos de Apple Pay apuntados con tu aprobación
   - Separación consumo vs inversión y fijos vs variables
   - Comparativa histórica y detección de anomalías/recurrentes
   - Previsión de cierre de mes y flujo Sankey
   delegate_tool: delegate_to_finance
   brief: |-
-    `delegate_to_finance` (**Jaime · Economista**, Google Sheets solo lectura):
+    `delegate_to_finance` (**Jaime · Economista**, Google Sheets; analiza en solo lectura y solo AÑADE filas nuevas):
        - Analiza gastos, ingresos y ahorro (`summarize_expenses`, `read_expense_rows`) separando Consumo vs Inversión y Fijos vs Variables.
        - Compara meses o vs media histórica (`compare_periods`), detecta anomalías/suscripciones (`detect_anomalies_and_recurring`) y proyecta el cierre de mes (`forecast_month_end`).
+       - Apunta gastos que el usuario le dicta («apunta 12 € del súper con Revolut») con `add_expense`, deduciendo categoría y método del histórico.
 - id: engineer
   name: Valencia
   profession: Ingeniero

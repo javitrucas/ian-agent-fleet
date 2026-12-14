@@ -130,6 +130,8 @@ class Settings:
     browser_idle_timeout_sec: int = 120
     # Pending approvals older than this expire instead of running out of context.
     confirmation_ttl_hours: int = 24
+    # Local time of the daily "¿apunto los gastos de hoy?" check (HH:MM, "off" disables it).
+    expenses_check_time: str = "21:30"
     # Daily LLM spend guard (USD, estimated from token usage). 0 disables it.
     daily_budget_usd: float = 0.0
     # Optional Langfuse export of turn traces (empty = disabled).
@@ -252,6 +254,7 @@ class Settings:
             use_mock_browser=_as_bool(os.getenv("USE_MOCK_BROWSER"), False),
             browser_idle_timeout_sec=max(30, min(900, _as_int(os.getenv("BROWSER_IDLE_TIMEOUT_SEC"), 120))),
             confirmation_ttl_hours=max(1, min(24 * 14, _as_int(os.getenv("CONFIRMATION_TTL_HOURS"), 24))),
+            expenses_check_time=os.getenv("EXPENSES_CHECK_TIME", "21:30").strip() or "21:30",
             daily_budget_usd=max(0.0, _as_float(os.getenv("DAILY_BUDGET_USD"), 0.0)),
             langfuse_host=(os.getenv("LANGFUSE_HOST", "").strip().rstrip("/")),
             langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),

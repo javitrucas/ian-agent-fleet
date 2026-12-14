@@ -28,6 +28,8 @@ from src.core import user_location
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
+from src.core.expenses_autofill import ExpenseAutofillService
+from src.core.location_prompts import TravelArrivalPrompt
 from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
 from src.core.langfuse_export import LangfuseExporter
@@ -92,6 +94,8 @@ class AppContainer:
     interrupted_jobs: list[dict[str, Any]] = field(default_factory=list)
     budget_guard: BudgetGuard | None = None
     push_service: PushService | None = None
+    expenses_autofill: ExpenseAutofillService | None = None
+    arrival_prompt: TravelArrivalPrompt | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -163,6 +167,14 @@ def build_app_container(settings: Settings) -> AppContainer:
         sheet_range=settings.expenses_sheet_range,
         credentials_path=settings.google_credentials_path,
         token_path=settings.google_token_path,
+        timezone_name=settings.timezone,
+        llm_client=None if settings.use_mock_llm else llm_client,
+    )
+    expenses_autofill = ExpenseAutofillService(
+        db,
+        finance_service,
+        timezone_name=settings.timezone,
+        check_time=settings.expenses_check_time,
     )
     engineering_service = EngineeringTaskService(db, settings, llm_client)
     engineer_service = RepoEngineerService(
@@ -405,11 +417,14 @@ def build_app_container(settings: Settings) -> AppContainer:
         gmail_service=gmail_service,
         context_snapshot=context_snapshot,
         gardener_service=gardener_service,
+        llm_fn=make_autonomy_llm_fn(llm_client, settings),
         sleep_cycle_hour=settings.sleep_cycle_hour,
         sleep_cycle_minute=settings.sleep_cycle_minute,
         vault_gardening_weekday=settings.vault_gardening_weekday,
         timezone_name=settings.timezone,
     )
+
+    _register_location_listeners(schedule_service, context_snapshot)
 
     return AppContainer(
         settings=settings,
@@ -442,6 +457,8 @@ def build_app_container(settings: Settings) -> AppContainer:
         interrupted_jobs=interrupted_jobs,
         budget_guard=budget_guard,
         push_service=push_service,
+        expenses_autofill=expenses_autofill,
+        arrival_prompt=TravelArrivalPrompt(db, calendar_service),
     )
 
 
@@ -454,6 +471,28 @@ def format_interrupted_jobs(jobs: list[dict[str, Any]]) -> str:
     if len(jobs) > 10:
         lines.append(f"- … y {len(jobs) - 10} más")
     return "\n".join(lines)
+
+
+def _register_location_listeners(schedule_service: ScheduleService | None, context_snapshot: Any) -> None:
+    """When Javi says he is somewhere else, re-adjust what depended on the old place."""
+    import threading
+
+    def _schedules(new: dict[str, Any], old: dict[str, Any] | None) -> str:
+        if schedule_service is None or (old and old.get("timezone") == new.get("timezone")):
+            return ""
+        moved = schedule_service.realign_to_timezone()
+        return f"{moved} programación(es) movidas a la hora local" if moved else ""
+
+    def _context(new: dict[str, Any], old: dict[str, Any] | None) -> str:
+        if context_snapshot is None:
+            return ""
+        threading.Thread(
+            target=lambda: context_snapshot.refresh(force=True), daemon=True, name="location-context-refresh"
+        ).start()
+        return f"tiempo y contexto de {new.get('city')}"
+
+    user_location.add_change_listener(_schedules)
+    user_location.add_change_listener(_context)
 
 
 def _make_engineering_notifier(db: Database, schedule_service: ScheduleService):
@@ -473,3 +512,27 @@ def _make_engineering_notifier(db: Database, schedule_service: ScheduleService):
             schedule_service._send_telegram(send_fn, f"{title}\n\n{body}"[:3900], schedule_service._loop)
 
     return _notify
+
+
+def make_autonomy_llm_fn(llm_client: LLMClient, settings: Settings):
+    """Cheap one-shot JSON call for the autonomy engine (email triage tiebreaker, travel extraction).
+
+    Returns None in mock mode so the engine falls back to its zero-token rules.
+    """
+    if settings.use_mock_llm or llm_client is None:
+        return None
+
+    def _call(system_instruction: str, user_text: str, max_output_tokens: int = 600) -> str:
+        chooser = getattr(llm_client, "choose_best_model", None)
+        model = chooser("auto") if callable(chooser) else settings.gemini_model
+        turn = llm_client.generate(
+            model=model,
+            system_instruction=system_instruction,
+            messages=[llm_client.make_user_message(user_text)],
+            tools=None,
+            max_output_tokens=max_output_tokens,
+            thinking_budget=0,
+        )
+        return turn.text or ""
+
+    return _call

@@ -15,7 +15,7 @@ import logging
 import math
 import threading
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -28,6 +28,27 @@ _db: Any = None
 _weather: Any = None
 _maps: Any = None
 _cached: dict[str, Any] | None = None
+# Called when the city or time zone really changes; each returns a short Spanish note of what it updated.
+_change_listeners: list[Callable[[dict[str, Any], dict[str, Any] | None], str]] = []
+
+
+def add_change_listener(listener: Callable[[dict[str, Any], dict[str, Any] | None], str]) -> None:
+    _change_listeners.append(listener)
+
+
+def _notify_change(new: dict[str, Any], old: dict[str, Any] | None) -> list[str]:
+    if old and old.get("city") == new.get("city") and old.get("timezone") == new.get("timezone"):
+        return []
+    notes: list[str] = []
+    for listener in list(_change_listeners):
+        try:
+            note = listener(new, old)
+        except Exception:  # noqa: BLE001 - one consumer failing must not block the rest
+            logger.exception("Location change listener failed")
+            continue
+        if note:
+            notes.append(note)
+    return notes
 
 
 def configure(db: Any, *, weather_service: Any = None, maps_service: Any = None) -> None:
@@ -36,6 +57,7 @@ def configure(db: Any, *, weather_service: Any = None, maps_service: Any = None)
     with _lock:
         _db, _weather, _maps = db, weather_service, maps_service
         _cached = None
+        _change_listeners.clear()  # the new container registers its own
         try:
             saved = db.get_runtime_settings().get(_SETTINGS_KEY) if db is not None else None
             if isinstance(saved, dict) and saved.get("city"):
@@ -47,6 +69,7 @@ def configure(db: Any, *, weather_service: Any = None, maps_service: Any = None)
 def reset() -> None:
     """Forget everything (tests)."""
     configure(None)
+    _change_listeners.clear()
 
 
 def get_location() -> dict[str, Any] | None:
@@ -84,6 +107,7 @@ def _distance_km(a: tuple[float, float], b: tuple[float, float]) -> float:
 def _persist(loc: dict[str, Any]) -> dict[str, Any]:
     global _cached
     with _lock:
+        previous = dict(_cached) if _cached else None
         _cached = dict(loc)
         if _db is not None:
             try:
@@ -91,7 +115,11 @@ def _persist(loc: dict[str, Any]) -> dict[str, Any]:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("No se pudo guardar la ubicación del usuario: %s", exc)
     logger.info("Ubicación del usuario: %s (%s, fuente %s)", loc.get("city"), loc.get("timezone"), loc.get("source"))
-    return dict(loc)
+    out = dict(loc)
+    updated = _notify_change(out, previous)
+    if updated:
+        out["updated"] = updated
+    return out
 
 
 def set_location_by_city(city: str, *, source: str = "usuario") -> dict[str, Any]:
