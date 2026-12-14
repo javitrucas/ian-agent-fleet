@@ -1493,6 +1493,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     from src.interfaces.api_browser import build_browser_router
     from src.interfaces.api_engineering import build_engineering_router
     from src.interfaces.api_flashcards import build_flashcards_router
+    from src.interfaces.api_life import build_life_router
     from src.interfaces.api_schedules import build_schedules_router
 
     for build_router in (
@@ -1500,6 +1501,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_engineering_router,
         build_flashcards_router,
         build_browser_router,
+        build_life_router,
     ):
         app.include_router(build_router(container))
 

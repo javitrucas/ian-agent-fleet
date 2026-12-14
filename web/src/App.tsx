@@ -3,6 +3,8 @@ import { MarkdownContent } from "./components/MarkdownContent";
 import {
   Activity,
   Bell,
+  Bot,
+  HeartPulse,
   BookOpen,
   Calendar,
   Check,
@@ -36,6 +38,8 @@ import { useChatStream } from "./hooks/useChatStream";
 import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
 import { BrowserStatusPill } from "./components/BrowserStatusPill";
+import { syncLocationIfGranted } from "./utils/clientLocation";
+import { usePage, useShowSubagents, type AppPage } from "./utils/route";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -89,22 +93,46 @@ const FlashcardsDrawer = lazy(() =>
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
 );
+const AgentsPage = lazy(() => import("./pages/AgentsPage").then((m) => ({ default: m.AgentsPage })));
+const LifePage = lazy(() => import("./pages/LifePage").then((m) => ({ default: m.LifePage })));
 const VisualArtifactModal = lazy(() =>
   import("./components/VisualArtifactModal").then((m) => ({ default: m.VisualArtifactModal })),
 );
 
 const DEFAULT_WEB_SESSION_ID = "web:local";
 
-const DRAWER_MENU_ITEMS = [
-  { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
-  { id: "notes", label: "Notas", dot: "bg-amber-400" },
-  { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
-  { id: "schedules", label: "Programación", dot: "bg-cyan-400" },
-  { id: "workshop", label: "Taller (Valencia)", dot: "bg-purple-400" },
-  { id: "flashcards", label: "Flashcards (Mr. Che)", dot: "bg-indigo-400" },
-  { id: "backend", label: "Backend & Gestión", dot: "bg-violet-400" },
-  { id: "settings", label: "Configuración", dot: "bg-orange-400" },
+// The views menu is split by purpose: your life vs. the app/fleet itself.
+const DRAWER_MENU_GROUPS = [
+  {
+    id: "personal",
+    label: "Personal",
+    items: [
+      { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
+      { id: "notes", label: "Notas", dot: "bg-amber-400" },
+      { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
+      { id: "flashcards", label: "Flashcards (Mr. Che)", dot: "bg-indigo-400" },
+      { id: "notifications", label: "Avisos y recordatorios", dot: "bg-rose-400" },
+    ],
+  },
+  {
+    id: "app",
+    label: "App · Sistema",
+    items: [
+      { id: "schedules", label: "Tareas programadas", dot: "bg-cyan-400" },
+      { id: "workshop", label: "Taller (Valencia)", dot: "bg-purple-400" },
+      { id: "backend", label: "Backend, trazas y costes", dot: "bg-violet-400" },
+      { id: "settings", label: "Configuración", dot: "bg-orange-400" },
+    ],
+  },
 ] as const;
+
+const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "chat", label: "Chat", icon: MessageSquare },
+  { id: "agents", label: "Agentes", icon: Bot },
+  { id: "life", label: "Vida", icon: HeartPulse },
+];
+
+const LOCATION_SYNC_MS = 30 * 60 * 1000;
 
 const QUICK_PROMPTS = [
   "¿Qué tengo hoy en agenda?",
@@ -302,6 +330,18 @@ export function App() {
 
   const [openDrawer, setOpenDrawer] = useState<DrawerKind>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [page, setPage] = usePage();
+  const [showSubagents, setShowSubagents] = useShowSubagents();
+
+  // Keep Ian's idea of "where Javi is" fresh (Cork, Granada…) without ever prompting:
+  // only when geolocation was already granted; the chat still asks when a message needs it.
+  useEffect(() => {
+    syncLocationIfGranted();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") syncLocationIfGranted();
+    }, LOCATION_SYNC_MS);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Settings & theme
   const [runtimeSettings, setRuntimeSettings] = useState<RuntimeSettingsResponse | null>(null);
@@ -1232,7 +1272,7 @@ export function App() {
   );
 
   const voicePolicy = runtimeSettings?.voice_reply_policy || "match_input";
-  const stageCovered = openDrawer !== null || inspectorOpen || Boolean(fullscreenVisual);
+  const stageCovered = openDrawer !== null || inspectorOpen || Boolean(fullscreenVisual) || page !== "chat";
   // Modo libre: los especialistas activos salen del escenario a los márgenes del chat
   // (solo si caben; en móvil o con el escenario muy ancho se quedan en su sitio).
   const swarmEnabled = agentLife.effective === "free" && !stageCovered;
@@ -1272,6 +1312,28 @@ export function App() {
             {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
           </span>
         </div>
+
+        <nav aria-label="Páginas" className="glass-pill rounded-full p-1 flex items-center gap-0.5">
+          {PAGE_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = page === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPage(tab.id)}
+                aria-current={active ? "page" : undefined}
+                aria-label={tab.label}
+                className={`pressable rounded-full min-h-[34px] px-2.5 sm:px-3.5 text-xs font-medium inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+                  active ? "bg-amber-500/20 text-amber-100 border border-amber-400/40" : "text-slate-300 hover:text-white border border-transparent"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
         <div className="flex items-center gap-2">
           <BrowserStatusPill />
@@ -1319,9 +1381,12 @@ export function App() {
                 role="menu"
                 data-state={menuPresence.state}
                 onKeyDown={handleMenuKeyDown}
-                className="dropdown-panel absolute right-0 mt-2 w-52 glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
+                className="dropdown-panel absolute right-0 mt-2 w-60 max-h-[75vh] overflow-y-auto glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
               >
-                {DRAWER_MENU_ITEMS.map((item) => {
+                {DRAWER_MENU_GROUPS.map((group, gIdx) => (
+                  <div key={group.id} role="group" aria-label={group.label} className={gIdx > 0 ? "mt-1 pt-1 border-t border-white/8" : ""}>
+                    <p className="px-3.5 pt-1.5 pb-1 text-[10px] uppercase tracking-[0.16em] text-slate-500">{group.label}</p>
+                {group.items.map((item) => {
                   const isActive = openDrawer === item.id;
                   return (
                     <button
@@ -1341,6 +1406,8 @@ export function App() {
                     </button>
                   );
                 })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -1348,9 +1415,36 @@ export function App() {
       </header>
 
       {/* Main Split Workspace: Resizable Left Living Fleet Stage + Central Hero Chat Column */}
+      {page === "agents" && (
+        <Suspense fallback={<div className="flex-1" />}>
+          <AgentsPage
+            liveJobs={liveJobsSnap}
+            activeAgents={activeAgents}
+            showSubagents={showSubagents}
+            onToggleSubagents={setShowSubagents}
+            onInspect={openAgentInspector}
+          />
+        </Suspense>
+      )}
+      {page === "life" && (
+        <Suspense fallback={<div className="flex-1" />}>
+          <LifePage
+            onOpenDrawer={(kind) => {
+              if (openDrawer !== kind) toggleDrawer(kind);
+            }}
+            onOpenNote={(path) => {
+              if (openDrawer !== "notes") toggleDrawer("notes");
+              selectNote(path);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* The chat stays mounted on other pages so a reply in flight is never lost. */}
       <main
         ref={workspaceRef}
-        className={`relative z-10 flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden ${
+        aria-hidden={page !== "chat" ? true : undefined}
+        className={`relative z-10 flex-1 min-h-0 flex-col md:flex-row overflow-hidden ${page === "chat" ? "flex" : "hidden"} ${
           isResizingStage ? "cursor-col-resize select-none" : ""
         }`}
       >
@@ -1364,7 +1458,7 @@ export function App() {
             layoutMode="rail"
             state={avatarState}
             activeAgents={activeAgents}
-            activeSubagents={[
+            activeSubagents={showSubagents ? [
               ...sseSubagents,
               ...liveJobsSnap.running
                 .filter((j) => j.is_subagent && !sseSubagents.some((s) => s.job_id === j.job_id))
@@ -1373,14 +1467,14 @@ export function App() {
                   parent_agent: j.parent_agent || j.agent_name,
                   role_name: j.role_name || "Subagente",
                 })),
-            ]}
+            ] : []}
             activeToolLabel={activeToolLabel}
             steps={processSteps}
             errorMessage={errorMsg}
             voiceEnergyRef={voiceEnergyRef}
             auraRef={auraRef}
             callActive={callActive}
-            paused={stageCovered}
+            paused={stageCovered || page !== "chat"}
             lifeMode={agentLife.effective}
             detachedRoles={detachedRoles}
             onInspectAgent={openAgentInspector}

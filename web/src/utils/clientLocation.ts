@@ -43,3 +43,60 @@ export function getClientLocation(timeoutMs = 6000): Promise<ClientLocationPaylo
     );
   });
 }
+
+export interface ServerLocation {
+  city?: string;
+  region?: string;
+  country?: string;
+  latitude?: number;
+  longitude?: number;
+  timezone?: string;
+  source?: string;
+  updated_at?: string;
+}
+
+/** True only if the user already granted geolocation (never triggers a permission prompt). */
+export async function geolocationGranted(): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.permissions?.query) return false;
+    const status = await navigator.permissions.query({ name: "geolocation" as PermissionName });
+    return status.state === "granted";
+  } catch {
+    return false;
+  }
+}
+
+/** POST the device position so Ian knows the real city (Cork, Granada…) instead of a default. */
+export async function pushLocation(payload: ClientLocationPayload): Promise<ServerLocation | null> {
+  try {
+    const res = await fetch("/api/location", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data?.location as ServerLocation) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchServerLocation(): Promise<ServerLocation | null> {
+  try {
+    const res = await fetch("/api/location");
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data?.location as ServerLocation) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Silent sync: only when permission is already granted. Returns the updated server location. */
+export async function syncLocationIfGranted(): Promise<ServerLocation | null> {
+  if (!(await geolocationGranted())) return null;
+  const pos = await getClientLocation(8000);
+  if (!pos) return null;
+  return pushLocation(pos);
+}
