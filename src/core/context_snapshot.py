@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.parallel import run_parallel_sync
-from src.core import live_location
 from src.core.user_location import DynamicTimezone, current_city
 
 if TYPE_CHECKING:
@@ -266,9 +265,6 @@ class ContextSnapshotService:
         if stale and auto_refresh:
             snap = self.refresh(force=False)
         block = str((snap or {}).get("prompt_block") or "").strip()
-        live = live_location.describe_for_prompt()
-        if live:
-            block = f"{block}\n{live}".strip()
         if not block:
             return ""
         return f"\n\nCONTEXTO EN VIVO (RAM):\n{block}"

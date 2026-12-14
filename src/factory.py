@@ -24,11 +24,12 @@ from src.core.autonomy import FleetAutonomyEngine
 from src.core.background_jobs import LiveAgentTracker
 from src.core.push import PushService
 from src.core.budget import BudgetGuard
-from src.core import live_location, user_location
+from src.core import user_location
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
 from src.core.expenses_autofill import ExpenseAutofillService
+from src.core.location_prompts import TravelArrivalPrompt
 from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
 from src.core.langfuse_export import LangfuseExporter
@@ -94,6 +95,7 @@ class AppContainer:
     budget_guard: BudgetGuard | None = None
     push_service: PushService | None = None
     expenses_autofill: ExpenseAutofillService | None = None
+    arrival_prompt: TravelArrivalPrompt | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -328,7 +330,6 @@ def build_app_container(settings: Settings) -> AppContainer:
     )
 
     user_location.configure(db, weather_service=weather_service, maps_service=maps_service)
-    live_location.configure(db, maps_service=maps_service)
 
     context_snapshot = ContextSnapshotService(
         cache_path=settings.db_path.parent / "context_snapshot.json",
@@ -422,6 +423,8 @@ def build_app_container(settings: Settings) -> AppContainer:
         timezone_name=settings.timezone,
     )
 
+    _register_location_listeners(schedule_service, context_snapshot)
+
     return AppContainer(
         settings=settings,
         db=db,
@@ -454,6 +457,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         budget_guard=budget_guard,
         push_service=push_service,
         expenses_autofill=expenses_autofill,
+        arrival_prompt=TravelArrivalPrompt(db, calendar_service),
     )
 
 
@@ -466,6 +470,28 @@ def format_interrupted_jobs(jobs: list[dict[str, Any]]) -> str:
     if len(jobs) > 10:
         lines.append(f"- … y {len(jobs) - 10} más")
     return "\n".join(lines)
+
+
+def _register_location_listeners(schedule_service: ScheduleService | None, context_snapshot: Any) -> None:
+    """When Javi says he is somewhere else, re-adjust what depended on the old place."""
+    import threading
+
+    def _schedules(new: dict[str, Any], old: dict[str, Any] | None) -> str:
+        if schedule_service is None or (old and old.get("timezone") == new.get("timezone")):
+            return ""
+        moved = schedule_service.realign_to_timezone()
+        return f"{moved} programación(es) movidas a la hora local" if moved else ""
+
+    def _context(new: dict[str, Any], old: dict[str, Any] | None) -> str:
+        if context_snapshot is None:
+            return ""
+        threading.Thread(
+            target=lambda: context_snapshot.refresh(force=True), daemon=True, name="location-context-refresh"
+        ).start()
+        return f"tiempo y contexto de {new.get('city')}"
+
+    user_location.add_change_listener(_schedules)
+    user_location.add_change_listener(_context)
 
 
 def _make_engineering_notifier(db: Database, schedule_service: ScheduleService):

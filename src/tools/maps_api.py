@@ -716,8 +716,9 @@ class MapsService:
                 name="set_current_location",
                 description=(
                     "Guarda la ciudad donde está Javi ahora (ej. cuando dice 'estoy en Granada', 'ya he llegado a Cork', "
-                    "'me voy a Granada' y ya está allí). Actualiza su zona horaria y la ciudad que usa toda la flota "
-                    "(tiempo, entrenos, horas de eventos)."
+                    "'me voy a Granada' y ya está allí, o responde al aviso '¿Ya estás en…?'). Actualiza su zona horaria "
+                    "y la ciudad que usa toda la flota, y reajusta lo que dependía de la ubicación anterior: "
+                    "programaciones a la nueva hora local, tiempo y contexto. Cuéntale qué se ha actualizado (campo `updated`)."
                 ),
                 parameters={
                     "type": "object",

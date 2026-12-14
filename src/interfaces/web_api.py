@@ -21,7 +21,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.core.stt import STT_FAILURE_REPLY, TranscriptionError, report_stt_failure
-from src.core import live_location
 from src.core.client_location import set_client_location
 from src.core.user_location import get_location as get_user_location
 from src.core.user_location import update_from_coordinates_async
@@ -965,7 +964,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         """Javi's last known location (city + time zone) used by the whole fleet."""
         return {"location": get_user_location()}
 
-    # --- iPhone integrations: Siri shortcut and OwnTracks live location --------------------
+    # --- iPhone: "Oye Siri, Ian" shortcut ----------------------------------------------------
 
     @app.post("/api/shortcuts/ask")
     async def shortcut_ask(payload: dict[str, Any]) -> dict[str, Any]:
@@ -980,32 +979,6 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         result = await asyncio.to_thread(container.orchestrator.handle_user_message, session_id, text[:4000], None)
         full = str(result.reply or "").strip()
         return {"reply": speech_text(full) or "Hecho.", "full_reply": full}
-
-    @app.post("/api/owntracks")
-    async def owntracks(payload: dict[str, Any]) -> list[Any]:
-        """OwnTracks HTTP mode (iPhone, background). Must answer a JSON array."""
-        kind = str(payload.get("_type") or "")
-        if kind == "location":
-            await asyncio.to_thread(
-                live_location.record_fix,
-                payload.get("lat"),
-                payload.get("lon"),
-                ts=payload.get("tst"),
-                accuracy_m=payload.get("acc"),
-                battery=payload.get("batt"),
-                velocity_kmh=payload.get("vel"),
-                regions=[str(r) for r in payload.get("inregions") or []],
-            )
-        elif kind == "transition":
-            await asyncio.to_thread(
-                live_location.record_transition,
-                str(payload.get("event") or ""),
-                str(payload.get("desc") or ""),
-                ts=payload.get("tst"),
-                latitude=payload.get("lat"),
-                longitude=payload.get("lon"),
-            )
-        return []
 
     @app.post("/api/location")
     async def post_current_location(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1653,6 +1626,12 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                         await asyncio.to_thread(expenses.run_due)
                     except Exception:
                         logger.exception("Error en la revisión diaria de gastos (web)")
+                arrival = getattr(container, "arrival_prompt", None)
+                if arrival is not None:
+                    try:
+                        await asyncio.to_thread(arrival.run_due)
+                    except Exception:
+                        logger.exception("Error comprobando llegadas de viajes (web)")
                 await asyncio.sleep(45.0)
 
         app.state.schedule_task = asyncio.create_task(_tick())
