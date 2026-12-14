@@ -8,6 +8,13 @@ if (import.meta.env.DEV && new URLSearchParams(location.search).has("notch")) {
   document.documentElement.classList.add("sim-notch");
 }
 
+// Service worker for Web Push (installed app on the iPhone).
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 
 def _utc_now_iso() -> str:
@@ -58,7 +59,12 @@ class Database:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        # Called with each new inbox row (e.g. web push). Run outside the DB lock.
+        self._notification_listeners: list[Callable[[dict[str, Any]], None]] = []
         self._init_schema()
+
+    def add_notification_listener(self, listener: Callable[[dict[str, Any]], None]) -> None:
+        self._notification_listeners.append(listener)
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -1410,7 +1416,13 @@ class Database:
             )
             nid = int(cur.lastrowid)
             row = self._conn.execute("SELECT * FROM notifications WHERE id = ?", (nid,)).fetchone()
-        return dict(row) if row else {"id": nid, "title": title}
+        notification = dict(row) if row else {"id": nid, "title": title, "body": body}
+        for listener in self._notification_listeners:
+            try:
+                listener(notification)
+            except Exception:  # noqa: BLE001 - a delivery failure must never break the inbox
+                logging.getLogger(__name__).exception("Notification listener failed")
+        return notification
 
     def has_event_notification(self, event_uid: str) -> bool:
         if not event_uid.strip():

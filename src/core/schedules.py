@@ -1019,7 +1019,8 @@ class ScheduleService:
         if pending:
             lines = [f"• {p.get('summary_text') or p.get('action_type') or 'acción'}" for p in pending]
             body += "\n\n⚠️ Necesita tu confirmación:\n" + "\n".join(lines) + "\nPídemelo en el chat para ejecutarlo."
-        if sched.get("deliver_web"):
+        # Telegram-only schedules still reach the app when proactive Telegram is off.
+        if sched.get("deliver_web") or (sched.get("deliver_telegram") and send_fn is None):
             try:
                 self.db.create_notification(
                     title=f"⏰ {sched['name']}",

@@ -850,6 +850,32 @@ export function App() {
     if (kind === "notifications") fetchNotifications();
   };
 
+  // Tapping a push notification opens the app on "#/chat?avisos=1": show the inbox.
+  useEffect(() => {
+    const openInbox = () => {
+      if (!window.location.hash.includes("avisos=1")) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash.replace(/[?&]avisos=1/, ""));
+      setPage("chat");
+      setOpenDrawer("notifications");
+      fetchNotifications();
+    };
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; url?: string } | null;
+      if (data?.type === "open-url" && data.url) {
+        window.location.hash = data.url.replace(/^\/?#/, "#");
+        openInbox();
+      }
+    };
+    openInbox();
+    window.addEventListener("hashchange", openInbox);
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("hashchange", openInbox);
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleSaveSettings = async (patch: Partial<RuntimeSettingsResponse>) => {
     const res = await fetch("/api/settings", {
       method: "PATCH",
