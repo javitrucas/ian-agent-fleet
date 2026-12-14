@@ -43,6 +43,7 @@ from src.core.agent_catalog import (
     resolve_model_alias,
 )
 from src.core.agy_bridge_client import check_agy_bridge_health, fetch_agy_bridge_usage
+from src.core.email_triage import MutedSenderStore
 from src.core.vault_provenance import personal_writer
 from src.factory import AppContainer
 from src.interfaces.mcp_server import install_mcp
@@ -161,6 +162,7 @@ class AutonomyUpdateRequest(BaseModel):
     garmin_poll_minutes: int | None = None
     outdoor_weather_alerts: bool | None = None
     gmail_triage_alerts: bool | None = None
+    travel_from_email: bool | None = None
     default_city: str | None = None
     webhook_secret: str | None = None
 
@@ -1409,6 +1411,43 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         await asyncio.to_thread(container.db.mark_all_notifications_read)
         return await asyncio.to_thread(container.db.list_notifications, 50)
 
+    # --- Gmail triage feedback: «No me interesa este remitente» ------------------------------
+
+    muted_senders = MutedSenderStore(container.db)
+
+    def _mute_sender_from_notification(notification_id: int, scope: str) -> dict[str, Any]:
+        notif = container.db.get_notification(notification_id)
+        if notif is None:
+            raise HTTPException(status_code=404, detail="Aviso no encontrado.")
+        event_uid = str(notif.get("event_uid") or "")
+        if notif.get("kind") != "autonomy_gmail" or not event_uid.startswith("auto:gmail:important:"):
+            raise HTTPException(status_code=400, detail="Este aviso no viene de un correo.")
+        processed = container.db.get_external_event(event_uid.removeprefix("auto:"))
+        raw_from = str((processed.get("metadata") or {}).get("from") or "")
+        try:
+            muted = muted_senders.mute(raw_from, scope=scope, source_notification_id=notification_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        container.db.mark_notification_read(notification_id)
+        return {"muted": muted, **container.db.list_notifications(50)}
+
+    @app.post("/api/notifications/{notification_id}/mute-sender")
+    async def mute_notification_sender(
+        notification_id: int,
+        scope: Literal["address", "domain"] = Query("address"),
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(_mute_sender_from_notification, notification_id, scope)
+
+    @app.get("/api/muted-senders")
+    async def list_muted_senders() -> dict[str, Any]:
+        return {"muted_senders": await asyncio.to_thread(muted_senders.list)}
+
+    @app.delete("/api/muted-senders/{pattern}")
+    async def unmute_sender(pattern: str) -> dict[str, Any]:
+        if not await asyncio.to_thread(muted_senders.unmute, pattern):
+            raise HTTPException(status_code=404, detail="Ese remitente no estaba silenciado.")
+        return {"muted_senders": await asyncio.to_thread(muted_senders.list)}
+
     @app.post("/api/reminders/{reminder_id}/complete")
     async def complete_reminder_api(reminder_id: int) -> dict[str, Any]:
         res = await asyncio.to_thread(container.reminder_service.complete_reminder, str(reminder_id))
@@ -1536,6 +1575,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "weather": "weather_check",
             "calendar": "weather_check",
             "gmail": "gmail_triage",
+            "travel": "travel_email",
             "all": "all",
         }
         target_trigger = mapping.get(src_clean, "all")

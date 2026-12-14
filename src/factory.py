@@ -405,6 +405,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         gmail_service=gmail_service,
         context_snapshot=context_snapshot,
         gardener_service=gardener_service,
+        llm_fn=make_autonomy_llm_fn(llm_client, settings),
         sleep_cycle_hour=settings.sleep_cycle_hour,
         sleep_cycle_minute=settings.sleep_cycle_minute,
         vault_gardening_weekday=settings.vault_gardening_weekday,
@@ -473,3 +474,27 @@ def _make_engineering_notifier(db: Database, schedule_service: ScheduleService):
             schedule_service._send_telegram(send_fn, f"{title}\n\n{body}"[:3900], schedule_service._loop)
 
     return _notify
+
+
+def make_autonomy_llm_fn(llm_client: LLMClient, settings: Settings):
+    """Cheap one-shot JSON call for the autonomy engine (email triage tiebreaker, travel extraction).
+
+    Returns None in mock mode so the engine falls back to its zero-token rules.
+    """
+    if settings.use_mock_llm or llm_client is None:
+        return None
+
+    def _call(system_instruction: str, user_text: str, max_output_tokens: int = 600) -> str:
+        chooser = getattr(llm_client, "choose_best_model", None)
+        model = chooser("auto") if callable(chooser) else settings.gemini_model
+        turn = llm_client.generate(
+            model=model,
+            system_instruction=system_instruction,
+            messages=[llm_client.make_user_message(user_text)],
+            tools=None,
+            max_output_tokens=max_output_tokens,
+            thinking_budget=0,
+        )
+        return turn.text or ""
+
+    return _call

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -11,6 +12,17 @@ from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.database import Database
+from src.core.email_triage import MutedSenderStore, classify_email
+from src.core.travel_email import (
+    EXTRACTION_SYSTEM,
+    TRAVEL_GMAIL_QUERY,
+    TravelSegment,
+    build_extraction_prompt,
+    fallback_extract_flight,
+    find_duplicate_event,
+    is_travel_booking_candidate,
+    parse_extraction,
+)
 from src.core.vault_provenance import autonomous_writer
 from src.core.user_location import DynamicTimezone, current_city, update_from_coordinates
 
@@ -29,10 +41,18 @@ _OUTDOOR_SPORT_RE = re.compile(
     r"\b(run(?:ning)?|correr|carrera|trail|hyrox|bici|ciclismo|cycling|p[aá]del|tenis|senderismo|hiking|monta[ñn]a|outdoor)\b",
     re.IGNORECASE,
 )
-_IMPORTANT_EMAIL_RE = re.compile(
-    r"\b(vuelo|flight|boarding|billete|renfe|ave|iryo|ouigo|reserva|booking|hotel|factura|invoice|recibo|banco|transferencia|cita|urgente|entrevista|contrato|hacienda|env[ií]o|paquete|vinted|dhl|correos)\b",
-    re.IGNORECASE,
+# Search for the important-mail triage: Gmail's own noisy categories never reach the rules.
+_TRIAGE_GMAIL_QUERY = "newer_than:2d -category:promotions -category:social -category:forums"
+_TRIAGE_LLM_SYSTEM = (
+    "Decides si un correo merece interrumpir al usuario con una notificación en el móvil. "
+    "Sí: dinero movido, citas, contratos, trámites oficiales, problemas con cuentas, personas reales escribiéndole. "
+    "No: publicidad, newsletters, redes sociales, avisos rutinarios, encuestas. "
+    'Responde SOLO con JSON: {"important": true|false}'
 )
+# Max LLM calls per run (cost guard: the engine is zero-token by default).
+_MAX_TRIAGE_LLM_CALLS = 3
+_MAX_TRAVEL_LLM_CALLS = 5
+_WEEKDAYS_SHORT_ES = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 
 _SPORT_EMOJI: dict[str, str] = {
     "running": "🏃",
@@ -118,6 +138,7 @@ class FleetAutonomyEngine:
         gmail_service: GmailService | None = None,
         context_snapshot: Any | None = None,
         gardener_service: Any | None = None,
+        llm_fn: Callable[[str, str, int], str] | None = None,
         sleep_cycle_hour: int = 3,
         sleep_cycle_minute: int = 0,
         vault_gardening_weekday: int = 6,
@@ -133,6 +154,10 @@ class FleetAutonomyEngine:
         self.gmail_service = gmail_service
         self.context_snapshot = context_snapshot
         self.gardener_service = gardener_service
+        # Optional cheap LLM call `(system_instruction, user_text, max_output_tokens) -> text`.
+        # None (mock mode / no keys) → rules-only triage and rule-based travel extraction.
+        self.llm_fn = llm_fn
+        self.muted_senders = MutedSenderStore(db)
         self.sleep_cycle_hour = max(0, min(23, int(sleep_cycle_hour)))
         self.sleep_cycle_minute = max(0, min(59, int(sleep_cycle_minute)))
         self.vault_gardening_weekday = max(0, min(6, int(vault_gardening_weekday)))
@@ -574,18 +599,24 @@ class FleetAutonomyEngine:
         force: bool = False,
         pending_tg_messages: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Notify once per high-signal unread recent email without mutating Gmail state."""
+        """Notify once per high-signal unread recent email without mutating Gmail state.
+
+        Cheap rules decide (see `src/core/email_triage.py`); senders muted from a notification are
+        skipped; ambiguous mails go to an optional LLM tiebreaker, or are dropped without one.
+        """
         cfg = self.db.get_autonomy_config()
         if not force and not cfg["gmail_triage_alerts"]:
             return {"status": "disabled", "notified": []}
         if not self.gmail_service:
             return {"status": "skipped", "notified": []}
 
-        em = self.gmail_service.search_emails(query="newer_than:2d", max_results=10, unread_only=True)
+        em = self.gmail_service.search_emails(query=_TRIAGE_GMAIL_QUERY, max_results=15, unread_only=True)
         if em.get("status") != "ok":
             return {"status": str(em.get("status") or "error"), "notified": []}
 
         notified: list[dict[str, Any]] = []
+        skipped: dict[str, str] = {}
+        llm_calls = 0
         for msg in list(em.get("messages") or []):
             mid = str(msg.get("id") or "").strip()
             subject = str(msg.get("subject") or "")
@@ -593,18 +624,46 @@ class FleetAutonomyEngine:
             snippet = str(msg.get("snippet") or "")
             if not mid:
                 continue
-            if not _IMPORTANT_EMAIL_RE.search(f"{subject} {sender} {snippet}"):
-                continue
-
             event_key = f"gmail:important:{mid}"
             if not force and self.db.is_external_event_processed(event_key):
+                continue
+
+            verdict = classify_email(
+                msg,
+                is_muted=self.muted_senders.is_muted,
+                travel_workflow_enabled=bool(cfg["travel_from_email"]),
+            )
+            decision, reason = verdict.decision, verdict.reason
+            if decision == "ambiguous":
+                llm_key = f"gmail:triage_llm:{mid}"
+                cached = self.db.get_external_event(llm_key)
+                if cached:
+                    decision = "important" if cached.get("metadata", {}).get("important") else "skip"
+                    reason = "llm_tiebreaker_cached"
+                elif self.llm_fn is not None and llm_calls < _MAX_TRIAGE_LLM_CALLS:
+                    llm_calls += 1
+                    important = self._llm_is_important(msg)
+                    if important is None:
+                        continue  # transient LLM failure: retry on the next tick
+                    self.db.mark_external_event_processed(
+                        event_key=llm_key,
+                        source="gmail_triage_llm",
+                        summary=subject[:100],
+                        metadata={"message_id": mid, "from": sender, "important": important},
+                    )
+                    decision = "important" if important else "skip"
+                    reason = "llm_tiebreaker"
+                else:
+                    decision = "skip"
+            if decision != "important":
+                skipped[mid] = reason
                 continue
 
             self.db.mark_external_event_processed(
                 event_key=event_key,
                 source="gmail_triage",
                 summary=subject[:100] or "Correo importante",
-                metadata={"message_id": mid, "from": sender},
+                metadata={"message_id": mid, "from": sender, "reason": reason},
             )
             self._emit_alert(
                 event_key=f"auto:{event_key}",
@@ -614,9 +673,303 @@ class FleetAutonomyEngine:
                 notify_telegram=True,
                 pending_tg_messages=pending_tg_messages,
             )
-            notified.append({"id": mid, "subject": subject, "from": sender})
+            notified.append({"id": mid, "subject": subject, "from": sender, "reason": reason})
 
-        return {"status": "ok", "notified_count": len(notified), "notified": notified}
+        return {"status": "ok", "notified_count": len(notified), "notified": notified, "skipped": skipped}
+
+    def _llm_is_important(self, msg: dict[str, Any]) -> bool | None:
+        assert self.llm_fn is not None
+        text = (
+            f"De: {msg.get('from', '')}\nAsunto: {msg.get('subject', '')}\n"
+            f"Etiquetas Gmail: {', '.join(msg.get('labels') or [])}\n\n{str(msg.get('snippet') or '')[:400]}"
+        )
+        try:
+            raw = self.llm_fn(_TRIAGE_LLM_SYSTEM, text, 40) or ""
+        except Exception as exc:  # noqa: BLE001 - the tiebreaker is optional
+            logger.info("Gmail triage LLM tiebreaker failed: %s", exc)
+            return None
+        start, end = raw.find("{"), raw.rfind("}")
+        if start == -1 or end <= start:
+            return False
+        try:
+            return bool(json.loads(raw[start : end + 1]).get("important"))
+        except (json.JSONDecodeError, AttributeError):
+            return False
+
+    # ------------------------------------------------------------------
+    # Workflow 5: Travel bookings from email -> Calendar + reminders
+    # ------------------------------------------------------------------
+
+    def sync_travel_from_email(
+        self,
+        *,
+        force: bool = False,
+        pending_tg_messages: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Put flights, trains, buses and hotels booked by email in the calendar, once per segment.
+
+        Dedup layers: the email id, the segment (number + local date, or booking ref + route), and
+        events already in the calendar for that window (same flight/train number or ~same title).
+        `force` only bypasses the config flag: calendar writes must stay idempotent.
+        """
+        cfg = self.db.get_autonomy_config()
+        if not force and not cfg["travel_from_email"]:
+            return {"status": "disabled", "added": []}
+        if not self.gmail_service or not self.calendar_service:
+            return {"status": "skipped", "added": []}
+
+        em = self.gmail_service.search_emails(query=TRAVEL_GMAIL_QUERY, max_results=20, unread_only=False)
+        if em.get("status") != "ok":
+            return {"status": str(em.get("status") or "error"), "added": []}
+
+        now = datetime.now(_safe_tz(self.timezone_name))
+        added: list[dict[str, Any]] = []
+        existing: list[dict[str, Any]] = []
+        llm_calls = 0
+        for msg in list(em.get("messages") or []):
+            mid = str(msg.get("id") or "").strip()
+            if not mid or not is_travel_booking_candidate(msg):
+                continue
+            email_key = f"travel:email:{mid}"
+            if self.db.is_external_event_processed(email_key):
+                continue
+            if self.llm_fn is not None:
+                if llm_calls >= _MAX_TRAVEL_LLM_CALLS:
+                    break  # the rest waits for the next tick
+                llm_calls += 1
+
+            full = self.gmail_service.read_email(message_id=mid)
+            if full.get("status") != "ok" or not isinstance(full.get("message"), dict):
+                continue
+            message = full["message"]
+            segments = self._extract_travel_segments(message, now=now)
+            if segments is None:
+                continue  # transient LLM failure: retry on the next tick
+
+            seg_keys: list[str] = []
+            failed = False
+            for seg in segments:
+                outcome = self._register_travel_segment(
+                    seg, message=message, now=now, pending_tg_messages=pending_tg_messages
+                )
+                if outcome["status"] == "error":
+                    failed = True
+                    continue
+                seg_keys.append(outcome["key"])
+                if outcome["status"] == "created":
+                    added.append(outcome)
+                elif outcome["status"] == "already_in_calendar":
+                    existing.append(outcome)
+            if not failed:
+                self.db.mark_external_event_processed(
+                    event_key=email_key,
+                    source="travel_email",
+                    summary=str(message.get("subject") or "")[:100],
+                    metadata={"message_id": mid, "from": str(message.get("from") or ""), "segments": seg_keys},
+                )
+
+        return {
+            "status": "ok",
+            "added_count": len(added),
+            "added": added,
+            "already_in_calendar": existing,
+            "llm_calls": llm_calls,
+        }
+
+    def _extract_travel_segments(self, message: dict[str, Any], *, now: datetime) -> list[TravelSegment] | None:
+        """LLM JSON extraction; without an LLM, a rule-based parser for simple flight confirmations."""
+        tz = _safe_tz(self.timezone_name)
+        if self.llm_fn is None:
+            return fallback_extract_flight(message, today=now.date(), fallback_tz=tz)
+        prompt = build_extraction_prompt(message, today=now.date(), user_tz_name=str(self.timezone_name))
+        try:
+            raw = self.llm_fn(EXTRACTION_SYSTEM, prompt, 900) or ""
+        except Exception as exc:  # noqa: BLE001 - retried on the next tick
+            logger.info("Travel extraction LLM call failed: %s", exc)
+            return None
+        return parse_extraction(raw, fallback_tz=tz)
+
+    def _register_travel_segment(
+        self,
+        seg: TravelSegment,
+        *,
+        message: dict[str, Any],
+        now: datetime,
+        pending_tg_messages: list[str] | None,
+    ) -> dict[str, Any]:
+        assert self.calendar_service is not None
+        seg_key = seg.dedup_key()
+        title = seg.title()
+        if self.db.is_external_event_processed(seg_key):
+            return {"status": "duplicate_segment", "key": seg_key, "title": title}
+
+        start_iso, end_iso = seg.start_end()
+        tz = _safe_tz(self.timezone_name)
+        start_dt = _parse_local_dt(start_iso, tz)
+        end_dt = _parse_local_dt(end_iso, tz)
+        if start_dt is None or end_dt is None:
+            return {"status": "error", "key": seg_key, "reason": "invalid_dates"}
+        if end_dt <= now:
+            self.db.mark_external_event_processed(
+                event_key=seg_key, source="travel_segment", summary=title, metadata={"skipped": "past"}
+            )
+            return {"status": "past", "key": seg_key, "title": title}
+
+        try:
+            window = self.calendar_service.list_events(
+                start_iso=(start_dt - timedelta(hours=12)).isoformat(),
+                end_iso=(end_dt + timedelta(hours=12)).isoformat(),
+                max_results=50,
+            )
+            duplicate = find_duplicate_event(seg, list(window.get("events") or []))
+        except Exception as exc:  # noqa: BLE001 - never risk a duplicate: retry later
+            logger.warning("Travel dedup calendar lookup failed: %s", exc)
+            return {"status": "error", "key": seg_key, "reason": "calendar_unavailable"}
+
+        if duplicate is not None:
+            event_id = str(duplicate.get("id") or "")
+            event_title = str(duplicate.get("title") or title)
+            created = False
+        else:
+            try:
+                res = self.calendar_service.create_event(
+                    title=title,
+                    start_iso=start_iso,
+                    end_iso=end_iso,
+                    description=seg.description(str(message.get("subject") or "")),
+                    location=seg.location(),
+                    calendar_name="",
+                    allow_overlap=True,
+                )
+            except Exception as exc:  # noqa: BLE001
+                res = {"status": "error", "message": str(exc)}
+            if res.get("status") != "created":
+                logger.warning("Travel event creation failed for %s: %s", seg_key, res.get("message"))
+                return {"status": "error", "key": seg_key, "reason": "calendar_create_failed"}
+            event_id = str((res.get("event") or {}).get("id") or "")
+            event_title = title
+            created = True
+
+        reminders = self._create_travel_reminders(seg, seg_key=seg_key, now=now)
+        self.db.mark_external_event_processed(
+            event_key=seg_key,
+            source="travel_segment",
+            summary=event_title,
+            metadata={
+                "type": seg.type,
+                "number": seg.number,
+                "booking_ref": seg.booking_ref,
+                "start_iso": start_iso,
+                "end_iso": end_iso,
+                "calendar_event_id": event_id,
+                "created": created,
+                "message_id": str(message.get("id") or ""),
+                "reminder_ids": [r["id"] for r in reminders],
+            },
+        )
+
+        reminder_line = ""
+        if reminders:
+            reminder_line = "\nTe aviso: " + " · ".join(
+                f"{r['label']} {r['due'].astimezone(tz).strftime('%d/%m %H:%M')}" for r in reminders
+            )
+        if created:
+            self._emit_alert(
+                event_key=f"auto:{seg_key}",
+                title=f"{seg.emoji} {seg.noun} añadido al calendario",
+                body=self._travel_summary(seg) + reminder_line,
+                kind="autonomy_travel",
+                notify_telegram=True,
+                pending_tg_messages=pending_tg_messages,
+            )
+        elif reminders:
+            # Javi already had it (e.g. typed by hand): only tell him about the new reminders.
+            self._emit_alert(
+                event_key=f"auto:{seg_key}",
+                title=f"⏰ Recordatorios para tu {seg.noun.lower()} {seg.number_key}".rstrip(),
+                body=f"Ya lo tenías en el calendario («{event_title}»).{reminder_line}",
+                kind="autonomy_travel",
+                notify_telegram=True,
+                pending_tg_messages=pending_tg_messages,
+            )
+        return {
+            "status": "created" if created else "already_in_calendar",
+            "key": seg_key,
+            "title": event_title,
+            "calendar_event_id": event_id,
+            "start_iso": start_iso,
+            "reminders": [{"id": r["id"], "title": r["title"], "due_at": r["due"].isoformat()} for r in reminders],
+        }
+
+    @staticmethod
+    def _travel_summary(seg: TravelSegment) -> str:
+        if seg.type == "hotel":
+            parts = [seg.name or seg.address]
+            if seg.check_in:
+                out = f" → {seg.check_out.strftime('%d/%m')}" if seg.check_out else ""
+                parts.append(f"{seg.check_in.strftime('%d/%m')}{out}")
+        else:
+            route = " → ".join(p for p in (seg.origin, seg.destination) if p)
+            parts = [route, seg.number_key if seg.type == "flight" else seg.number]
+            if seg.departure:
+                when = f"{_WEEKDAYS_SHORT_ES[seg.departure.weekday()]} {seg.departure.strftime('%d/%m %H:%M')}"
+                if seg.arrival:
+                    when += f" → {seg.arrival.strftime('%H:%M')}"
+                parts.append(when)
+        if seg.booking_ref:
+            parts.append(f"Reserva {seg.booking_ref}")
+        return " · ".join(p for p in parts if p)
+
+    def _create_travel_reminders(self, seg: TravelSegment, *, seg_key: str, now: datetime) -> list[dict[str, Any]]:
+        """Leave-for-the-airport/station and online check-in reminders (past ones are skipped)."""
+        if not seg.is_transport or seg.departure is None:
+            return []
+        number = seg.number_key if seg.type == "flight" else seg.number
+        route = " → ".join(p for p in (seg.origin, seg.destination) if p)
+        what = " ".join(p for p in (number, route) if p)
+        planned: list[tuple[str, str, datetime, str]] = []
+        if seg.type == "flight":
+            planned.append(
+                ("leave", "salir al aeropuerto", seg.departure - timedelta(hours=2, minutes=30),
+                 f"Sal hacia el aeropuerto ({what})")
+            )
+        else:
+            place = "la estación" if seg.type == "train" else "la estación de autobuses"
+            planned.append(
+                ("leave", "salir hacia la estación", seg.departure - timedelta(minutes=45), f"Sal hacia {place} ({what})")
+            )
+        checkin_at = seg.checkin_opens or (seg.departure - timedelta(hours=24) if seg.type == "flight" else None)
+        if checkin_at is not None and checkin_at < seg.departure:
+            planned.append(("checkin", "check-in", checkin_at, f"Haz el check-in online ({what})"))
+
+        tz = _safe_tz(self.timezone_name)
+        notes = " · ".join(
+            p
+            for p in (
+                f"Salida {seg.departure.strftime('%d/%m %H:%M')} (hora local)",
+                f"Terminal {seg.terminal}" if seg.terminal else "",
+                f"Reserva {seg.booking_ref}" if seg.booking_ref else "",
+            )
+            if p
+        )
+        created: list[dict[str, Any]] = []
+        for kind, short_label, due, title in planned:
+            if due <= now:
+                continue
+            rem_key = f"travel:reminder:{seg_key}:{kind}"
+            if self.db.is_external_event_processed(rem_key):
+                continue
+            rem = self.db.create_reminder(
+                title=title,
+                notes=notes,
+                due_at=due.astimezone(tz).isoformat(),
+                notify_before_minutes=0,
+            )
+            self.db.mark_external_event_processed(
+                event_key=rem_key, source="travel_reminder", summary=title, metadata={"reminder_id": rem["id"]}
+            )
+            created.append({"id": rem["id"], "title": title, "due": due, "label": short_label})
+        return created
 
     # ------------------------------------------------------------------
     # Unified Scheduler Tick & Manual / Webhook Trigger Entrypoints
@@ -652,6 +1005,10 @@ class FleetAutonomyEngine:
             if clean in {"gmail", "gmail_triage", "email", "all"}:
                 results["gmail_triage"] = await asyncio.to_thread(
                     self.triage_important_emails, force=force, pending_tg_messages=pending_tg
+                )
+            if clean in {"travel", "travel_email", "viajes", "trips", "all"}:
+                results["travel_email"] = await asyncio.to_thread(
+                    self.sync_travel_from_email, force=force, pending_tg_messages=pending_tg
                 )
             if clean in {"sleep_cycle", "night", "nightly"} and self.gardener_service is not None:
                 results["sleep_cycle"] = await asyncio.to_thread(
@@ -699,6 +1056,12 @@ class FleetAutonomyEngine:
                 if self._due("gmail", 900.0, mono):
                     executed["gmail_triage"] = await asyncio.to_thread(
                         self.triage_important_emails, force=False, pending_tg_messages=pending_tg
+                    )
+
+            if cfg["travel_from_email"]:
+                if self._due("travel", 900.0, mono):
+                    executed["travel_email"] = await asyncio.to_thread(
+                        self.sync_travel_from_email, force=False, pending_tg_messages=pending_tg
                     )
 
             if self.context_snapshot is not None:

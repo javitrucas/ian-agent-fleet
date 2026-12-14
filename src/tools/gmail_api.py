@@ -73,6 +73,67 @@ def _extract_body_text(payload: dict[str, Any]) -> str:
     return ""
 
 
+# Gmail search operators the mock evaluator understands but cannot evaluate (no real dates or
+# categories in the fixtures): they always match so queries stay usable in mock mode.
+_MOCK_IGNORED_OPERATORS = ("newer_than", "older_than", "after", "before", "category", "in", "label", "has", "larger", "smaller")
+
+
+def _mock_term_matches(term: str, msg: dict[str, Any]) -> bool:
+    negate = term.startswith("-") and len(term) > 1
+    if negate:
+        term = term[1:]
+    term = term.strip('"').lower()
+    if ":" in term:
+        op, _, value = term.partition(":")
+        value = value.strip('"')
+        if op in _MOCK_IGNORED_OPERATORS:
+            return True
+        if op == "is":
+            hit = bool(msg.get("unread")) if value == "unread" else (not msg.get("unread")) if value == "read" else True
+        elif op == "from":
+            hit = value in str(msg.get("from") or "").lower()
+        elif op == "subject":
+            hit = value in str(msg.get("subject") or "").lower()
+        else:
+            hit = True
+    else:
+        hay = f"{msg.get('from', '')} {msg.get('subject', '')} {msg.get('snippet', '')} {msg.get('body', '')}".lower()
+        hit = term in hay
+    return (not hit) if negate else hit
+
+
+def _mock_query_matches(query: str, msg: dict[str, Any]) -> bool:
+    """Tiny evaluator of Gmail query syntax for mock mode: AND of terms, `{a b}` / `a OR b` any-of."""
+    spaced = re.sub(r"([{}()])", r" \1 ", query or "")
+    tokens = re.findall(r'-?\w+:"[^"]*"|"[^"]*"|\S+', spaced)
+    groups: list[list[str]] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in {"{", "("}:
+            closing = "}" if tok == "{" else ")"
+            j = i + 1
+            inner: list[str] = []
+            while j < len(tokens) and tokens[j] != closing:
+                if tokens[j] != "OR":
+                    inner.append(tokens[j])
+                j += 1
+            if inner:
+                # `{a b}` is any-of in Gmail; `(a b)` is all-of unless it uses OR.
+                is_any = tok == "{" or "OR" in tokens[i + 1 : j]
+                groups.extend([inner] if is_any else [[t] for t in inner])
+            i = j + 1
+            continue
+        if tok == "OR" and groups and i + 1 < len(tokens):
+            groups[-1].append(tokens[i + 1])
+            i += 2
+            continue
+        if tok not in {"}", ")"}:
+            groups.append([tok])
+        i += 1
+    return all(any(_mock_term_matches(t, msg) for t in group) for group in groups)
+
+
 def _header_map(headers: list[dict[str, Any]] | None) -> dict[str, str]:
     out: dict[str, str] = {}
     for h in headers or []:
@@ -112,6 +173,7 @@ class GmailService:
                 "subject": "Confirmación vuelo Madrid - Londres (IB3166)",
                 "date": "Thu, 10 Dec 2026 09:15:00 +0100",
                 "unread": True,
+                "labels": ["INBOX", "UNREAD", "IMPORTANT", "CATEGORY_UPDATES"],
                 "snippet": "Tu vuelo IB3166 sale el 15 de diciembre a las 10:30 desde la T4.",
                 "body": (
                     "Hola Javi,\n\n"
@@ -129,6 +191,8 @@ class GmailService:
                 "subject": "Horarios de salida Hyrox Bilbao",
                 "date": "Wed, 09 Dec 2026 18:40:00 +0100",
                 "unread": False,
+                "labels": ["INBOX", "CATEGORY_UPDATES"],
+                "list_unsubscribe": True,
                 "snippet": "Ya puedes consultar tu ola asignada y normativa de check-in.",
                 "body": (
                     "Hola atleta,\n\n"
@@ -144,6 +208,7 @@ class GmailService:
                 "subject": "Invoice R0029182 — CAX11 Cloud Server",
                 "date": "Tue, 08 Dec 2026 08:02:00 +0100",
                 "unread": False,
+                "labels": ["INBOX", "IMPORTANT", "CATEGORY_UPDATES"],
                 "snippet": "Tu factura mensual de diciembre de 4.51 EUR está disponible.",
                 "body": "Gracias por usar Hetzner Cloud. Importe total: 4.51 EUR (IVA incluido).",
             },
@@ -200,15 +265,13 @@ class GmailService:
         limit = max(1, min(20, int(max_results or 10)))
 
         if self.use_mock:
-            low_q = (query or "").strip().lower()
             matched: list[dict[str, Any]] = []
             for m in self._mock_messages:
                 if unread_only and not m.get("unread"):
                     continue
-                if low_q:
-                    hay = f"{m['from']} {m['subject']} {m['snippet']} {m['body']}".lower()
-                    if not all(tok in hay for tok in low_q.split()):
-                        continue
+                if (query or "").strip() and not _mock_query_matches(query, m):
+                    continue
+                labels = list(m.get("labels") or (["INBOX", "UNREAD"] if m.get("unread") else ["INBOX"]))
                 matched.append(
                     {
                         "id": m["id"],
@@ -218,6 +281,9 @@ class GmailService:
                         "date": m["date"],
                         "unread": bool(m.get("unread")),
                         "snippet": m["snippet"],
+                        "labels": labels,
+                        "list_unsubscribe": bool(m.get("list_unsubscribe")),
+                        "precedence": str(m.get("precedence") or ""),
                     }
                 )
             return {
@@ -256,12 +322,12 @@ class GmailService:
                         userId="me",
                         id=mid,
                         format="metadata",
-                        metadataHeaders=["From", "Subject", "Date"],
+                        metadataHeaders=["From", "Subject", "Date", "List-Unsubscribe", "Precedence"],
                     )
                     .execute()
                 )
                 hdrs = _header_map((meta.get("payload") or {}).get("headers"))
-                labels = meta.get("labelIds") or []
+                labels = [str(lbl) for lbl in (meta.get("labelIds") or [])]
                 out_msgs.append(
                     {
                         "id": mid,
@@ -271,6 +337,11 @@ class GmailService:
                         "date": hdrs.get("date", ""),
                         "unread": "UNREAD" in labels,
                         "snippet": html_lib.unescape(str(meta.get("snippet") or "")),
+                        # Gmail label IDs (IMPORTANT, CATEGORY_PROMOTIONS…) and bulk-mail headers,
+                        # used by the autonomy triage to drop newsletters and marketing.
+                        "labels": labels,
+                        "list_unsubscribe": bool(hdrs.get("list-unsubscribe")),
+                        "precedence": hdrs.get("precedence", "").lower(),
                     }
                 )
             result = {

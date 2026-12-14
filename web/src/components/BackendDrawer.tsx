@@ -535,6 +535,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                       ["garmin_to_obsidian", "Garmin → Obsidian (Gimnasio/)"],
                       ["outdoor_weather_alerts", "Alertas lluvia en entrenos outdoor"],
                       ["gmail_triage_alerts", "Alertas correos Gmail prioritarios"],
+                      ["travel_from_email", "Viajes del correo → Calendario"],
                       ["garmin_notify", "Avisar en Telegram tras cada entreno"],
                     ] as const
                   ).map(([key, label]) => {
