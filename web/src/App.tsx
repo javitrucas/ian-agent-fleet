@@ -1,28 +1,24 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { MarkdownContent } from "./components/MarkdownContent";
 import {
-  Activity,
   Bell,
   Bot,
   HeartPulse,
   BookOpen,
   Calendar,
-  Check,
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   LayoutGrid,
   Loader2,
   MessageSquare,
+  PanelLeft,
   Paperclip,
-  Pencil,
   Phone,
   PhoneOff,
   Plus,
   Send,
   SlidersHorizontal,
-  Trash2,
   Volume2,
   VolumeX,
   Wallet,
@@ -40,6 +36,12 @@ import { LiveCallController } from "./utils/liveCallAudio";
 import { BrowserStatusPill } from "./components/BrowserStatusPill";
 import { syncLocationIfGranted } from "./utils/clientLocation";
 import { usePage, useShowSubagents, type AppPage } from "./utils/route";
+import { ConfirmationCard } from "./components/chat/ConfirmationCard";
+import { ComposerAssistMenu, parseCommand, useComposerAssist, type ChatCommandId } from "./components/chat/ComposerAssist";
+import { ConversationSidebar } from "./components/chat/ConversationSidebar";
+import { QuickActions } from "./components/chat/QuickActions";
+import { SuggestionChips } from "./components/chat/SuggestionChips";
+import { TurnSummary } from "./components/chat/TurnSummary";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -134,12 +136,6 @@ const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.Compone
 
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
 
-const QUICK_PROMPTS = [
-  "¿Qué tengo hoy en agenda?",
-  "Resumen de gastos del mes",
-  "Últimas notas del vault",
-] as const;
-
 function getSpanishGreeting(): string {
   const h = new Date().getHours();
   if (h >= 6 && h < 13) return "Buenos días, Javi.";
@@ -182,19 +178,18 @@ interface ChatMessageBubbleProps {
   maxHistoryContext: number;
   onPlayVoice: (text: string, audioB64: string, audioMime: string, agentsUsed: string[]) => void;
   onOpenVisual: (artifact: VisualArtifactItem) => void;
+  onOpenNote: (path: string) => void;
+  onOpenCalendar: () => void;
 }
 
 const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
-  ({ message: m, showContextBoundary, maxHistoryContext, onPlayVoice, onOpenVisual }) => {
-    const [stepsOpen, setStepsOpen] = useState(false);
+  ({ message: m, showContextBoundary, maxHistoryContext, onPlayVoice, onOpenVisual, onOpenNote, onOpenCalendar }) => {
     const prof = m.agent_id
       ? ROLE_PROFILES[m.agent_id as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator
       : ROLE_PROFILES.orchestrator;
-    const stepItems = m.execution_steps || [];
-    const toolsCount = m.tools_executed?.length || stepItems.length;
 
     return (
-      <div className="chat-message-item space-y-2">
+      <div className="chat-message-item space-y-2 rounded-2xl transition-shadow duration-500" data-message-id={String(m.id)}>
         {showContextBoundary && (
           <div className="flex items-center gap-2 py-1 text-[10px] text-cyan-300 uppercase tracking-wider">
             <span className="flex-1 h-px bg-cyan-400/20" />
@@ -220,17 +215,6 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
                   <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
-                  {toolsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setStepsOpen((v) => !v)}
-                      className="pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-400 hover:text-slate-200 transition-colors"
-                    >
-                      <Activity className="w-2.5 h-2.5" aria-hidden="true" />
-                      <span>{toolsCount} {toolsCount === 1 ? "paso" : "pasos"}</span>
-                      {stepsOpen ? <ChevronUp className="w-2.5 h-2.5" /> : <ChevronDown className="w-2.5 h-2.5" />}
-                    </button>
-                  )}
                 </div>
               )}
 
@@ -249,33 +233,6 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               )}
             </div>
 
-            {m.role === "assistant" && stepsOpen && toolsCount > 0 && (
-              <div className="mb-2.5 px-3 py-2 rounded-xl bg-white/[0.025] border border-white/8 space-y-1 text-[11px]">
-                {stepItems.length > 0
-                  ? stepItems.map((st) => (
-                      <div key={st.id} className="flex items-center justify-between gap-2 text-slate-300">
-                        <span className="flex items-center gap-1.5 truncate">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{st.label}</span>
-                        </span>
-                        {st.background && (
-                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-200 text-[9.5px] shrink-0">
-                            paralelo
-                          </span>
-                        )}
-                      </div>
-                    ))
-                  : m.tools_executed?.map((te, idx) => (
-                      <div key={`${te.tool}-${idx}`} className="flex items-center gap-1.5 text-slate-300 font-mono text-[10.5px]">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
-                        <span>
-                          {te.agent}.{te.tool}
-                        </span>
-                      </div>
-                    ))}
-              </div>
-            )}
-
             {m.role === "user" ? (
               <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
             ) : (
@@ -288,6 +245,13 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                   <InlineChatVisual key={art.artifact_id} artifact={art} onExpand={onOpenVisual} />
                 ))}
               </div>
+            )}
+
+            {m.role === "assistant" && (
+              <>
+                <QuickActions message={m} onOpenNote={onOpenNote} onOpenCalendar={onOpenCalendar} />
+                <TurnSummary message={m} />
+              </>
             )}
           </div>
         </div>
@@ -317,16 +281,22 @@ export function App() {
     }
   });
   const [conversations, setConversations] = useState<ChatConversationItem[]>([]);
-  const [convMenuOpen, setConvMenuOpen] = useState(false);
-  const [editingConvId, setEditingConvId] = useState<string | null>(null);
-  const [editingConvTitle, setEditingConvTitle] = useState("");
+  const [historyOpen, setHistoryOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("ian_history_open") === "1" && window.innerWidth >= 1024;
+    } catch {
+      return false;
+    }
+  });
+  const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
+  const scrollTargetRef = useRef<{ sid: string; id: string; expanded: boolean } | null>(null);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
   const [maxHistoryContext, setMaxHistoryContext] = useState(12);
   const [pendingConfs, setPendingConfs] = useState<PendingConfirmation[]>([]);
 
   const activeSessionRef = useRef(activeSessionId);
   activeSessionRef.current = activeSessionId;
-  const convMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [openDrawer, setOpenDrawer] = useState<DrawerKind>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -493,9 +463,9 @@ export function App() {
     }
   }, []);
 
-  const fetchChatHistory = useCallback(async (sid = activeSessionRef.current) => {
+  const fetchChatHistory = useCallback(async (sid = activeSessionRef.current, limit = 80) => {
     try {
-      const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(sid)}&limit=80`);
+      const res = await fetch(`/api/chat/history?session_id=${encodeURIComponent(sid)}&limit=${limit}`);
       if (res.ok) {
         const data: ChatHistoryResponse = await res.json();
         setMessages(data.messages || []);
@@ -513,6 +483,17 @@ export function App() {
       // ignore storage failure
     }
     fetchChatHistory(activeSessionId);
+    // Restore pending confirmations so their cards survive reloads / switching threads.
+    const ctrl = new AbortController();
+    fetch(`/api/confirmations?session_id=${encodeURIComponent(activeSessionId)}`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.pending) && activeSessionRef.current === activeSessionId) {
+          setPendingConfs(data.pending);
+        }
+      })
+      .catch(() => undefined);
+    return () => ctrl.abort();
   }, [activeSessionId, fetchChatHistory]);
 
   const fetchSettings = useCallback(async (refreshUsage = false) => {
@@ -586,10 +567,11 @@ export function App() {
 
   // Auto-scroll central conversation stream
   useEffect(() => {
+    if (scrollTargetRef.current) return; // a search result is about to be scrolled into view
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages, processSteps, avatarState]);
+  }, [messages, processSteps, avatarState, pendingConfs]);
 
   const stopAudioPlayback = useCallback((resumeCallIfActive = true) => {
     if (audioPlayerRef.current) {
@@ -625,10 +607,6 @@ export function App() {
     const onPointerDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
-      }
-      if (convMenuRef.current && !convMenuRef.current.contains(e.target as Node)) {
-        setConvMenuOpen(false);
-        setEditingConvId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -794,6 +772,22 @@ export function App() {
     }
   }, []);
 
+  /** Model / thinking control used by the Agentes page detail view. */
+  const updateAgentControl = useCallback(
+    async (agentId: string, updates: { model?: string; thinkingLevel?: string }) => {
+      const patchBody: Record<string, unknown> = {};
+      if (updates.model) patchBody.agent_models = { [agentId]: updates.model };
+      if (updates.thinkingLevel) patchBody.agent_thinking_levels = { [agentId]: updates.thinkingLevel };
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchBody),
+      });
+      if (res.ok) setRuntimeSettings((await res.json()) as RuntimeSettingsResponse);
+    },
+    [],
+  );
+
   const inspectedId = inspectedAgent?.id || null;
   const inspectorNeedsLivePoll =
     inspectorOpen &&
@@ -866,7 +860,7 @@ export function App() {
         setActiveSessionId(created.session_id);
         setMessages([]);
         setPendingConfs([]);
-        setConvMenuOpen(false);
+        if (window.innerWidth < 1024) setHistoryOpen(false);
         fetchConversations();
       }
     }
@@ -875,9 +869,51 @@ export function App() {
   const handleSelectConversation = useCallback((sid: string) => {
     setActiveSessionId(sid);
     setPendingConfs([]);
-    setConvMenuOpen(false);
-    setEditingConvId(null);
+    if (window.innerWidth < 1024) setHistoryOpen(false);
   }, []);
+
+  // Search result → open that conversation and scroll to the message (loading more history if needed).
+  const handleOpenSearchResult = useCallback(
+    (sid: string, messageId: number) => {
+      scrollTargetRef.current = { sid, id: String(messageId), expanded: false };
+      if (window.innerWidth < 1024) setHistoryOpen(false);
+      if (sid === activeSessionRef.current) {
+        fetchChatHistory(sid, 400);
+        scrollTargetRef.current.expanded = true;
+      } else {
+        setPendingConfs([]);
+        setActiveSessionId(sid);
+      }
+    },
+    [fetchChatHistory],
+  );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("ian_history_open", historyOpen ? "1" : "0");
+    } catch {
+      // ignore storage failure
+    }
+  }, [historyOpen]);
+
+  useEffect(() => {
+    const target = scrollTargetRef.current;
+    if (!target || target.sid !== activeSessionId || messages.length === 0) return;
+    const el = chatScrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.id)}"]`);
+    if (el) {
+      scrollTargetRef.current = null;
+      window.requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.add("ring-2", "ring-amber-400/60");
+        window.setTimeout(() => el.classList.remove("ring-2", "ring-amber-400/60"), 2200);
+      });
+    } else if (!target.expanded) {
+      target.expanded = true;
+      fetchChatHistory(target.sid, 400);
+    } else {
+      scrollTargetRef.current = null;
+    }
+  }, [messages, activeSessionId, fetchChatHistory]);
 
   const handleRenameConversation = useCallback(
     async (sid: string, nextTitle: string) => {
@@ -889,7 +925,6 @@ export function App() {
         body: JSON.stringify({ title: clean }),
       });
       if (res.ok) {
-        setEditingConvId(null);
         fetchConversations();
       }
     },
@@ -1038,9 +1073,89 @@ export function App() {
       return;
     }
     if (!text) return;
-    if (!overrideText) setInputText("");
+    if (!overrideText) {
+      const cmd = parseCommand(text);
+      if (cmd) {
+        setInputText("");
+        runChatCommand(cmd.id, cmd.rest);
+        return;
+      }
+      setInputText("");
+    }
     await sendStreamingMessage(text);
   };
+
+  const showChatNotice = (text: string) => {
+    setChatNotice(text);
+    window.setTimeout(() => setChatNotice((cur) => (cur === text ? null : cur)), 6000);
+  };
+
+  // Slash commands from the composer (/briefing, /gasto, /pendientes, /nueva, /buscar, /limpiar).
+  const runChatCommand = async (id: ChatCommandId, rest: string) => {
+    if (id === "nueva") {
+      await handleCreateConversation();
+    } else if (id === "limpiar") {
+      if (window.confirm("¿Vaciar esta conversación? No se puede deshacer.")) await handleClearHistory();
+    } else if (id === "buscar") {
+      setHistoryOpen(true);
+      setSearchFocusToken((n) => n + 1);
+    } else if (id === "gasto") {
+      if (rest) await sendStreamingMessage(`@Jaime apunta un gasto: ${rest}`);
+      else setInputText("@Jaime apunta un gasto: ");
+    } else if (id === "pendientes") {
+      await sendStreamingMessage(
+        "¿Qué tengo pendiente? Recordatorios, tareas, eventos que quedan hoy y confirmaciones abiertas.",
+      );
+    } else if (id === "briefing") {
+      try {
+        const res = await fetch("/api/schedules");
+        const data = res.ok ? await res.json() : { schedules: [] };
+        const list: Array<{ id: string; name: string; prompt?: string }> = Array.isArray(data.schedules) ? data.schedules : [];
+        const briefing = list.find((sc) => /briefing/i.test(sc.name)) || list.find((sc) => /briefing/i.test(sc.prompt || ""));
+        if (!briefing) {
+          await sendStreamingMessage("Hazme el briefing de hoy: agenda, tiempo, recuperación y correos importantes.");
+          return;
+        }
+        const run = await fetch(`/api/schedules/${encodeURIComponent(briefing.id)}/run`, { method: "POST" });
+        const out = await run.json().catch(() => ({}));
+        if (!run.ok) throw new Error(String(out?.detail || `HTTP ${run.status}`));
+        showChatNotice(`«${briefing.name}» en marcha: te llegará a Avisos (y Telegram) en unos segundos.`);
+        window.setTimeout(fetchNotifications, 15000);
+        window.setTimeout(fetchNotifications, 45000);
+      } catch (err) {
+        setErrorMsg(`No pude lanzar el briefing: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  };
+
+  const composerAssist = useComposerAssist({
+    text: inputText,
+    setText: setInputText,
+    onCommand: (id, rest) => {
+      void runChatCommand(id, rest);
+    },
+  });
+
+  const handleSuggestion = (prompt: string) => {
+    if (prompt.endsWith(": ")) setInputText(prompt);
+    else void sendTextMessage(prompt);
+  };
+
+  const handleOpenNote = useCallback(
+    (path: string) => {
+      setMenuOpen(false);
+      setOpenDrawer("notes");
+      fetchNotes(activeFolderRef.current);
+      selectNote(path);
+    },
+    [fetchNotes, selectNote],
+  );
+
+  const handleOpenCalendar = useCallback(() => {
+    setMenuOpen(false);
+    setOpenDrawer("calendar");
+    fetchCalendar();
+  }, [fetchCalendar]);
 
   // Send captured audio turn to /api/chat/audio
   const submitAudioBlob = useCallback(
@@ -1423,6 +1538,12 @@ export function App() {
             showSubagents={showSubagents}
             onToggleSubagents={setShowSubagents}
             onInspect={openAgentInspector}
+            runtimeSettings={runtimeSettings}
+            onUpdateControl={updateAgentControl}
+            onCancelJob={async (jobId) => {
+              await fetch(`/api/agents/live/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+              fetchLiveAgents();
+            }}
           />
         </Suspense>
       )}
@@ -1529,26 +1650,40 @@ export function App() {
         <section
           ref={chatSectionRef}
           aria-label="Conversación con Ian"
-          className={`flex-1 min-w-0 min-h-0 flex flex-col ${isResizingStage ? "pointer-events-none select-none" : ""}`}
+          className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
+          <ConversationSidebar
+            open={historyOpen}
+            onClose={() => setHistoryOpen(false)}
+            conversations={conversations}
+            activeSessionId={activeSessionId}
+            onSelect={handleSelectConversation}
+            onCreate={handleCreateConversation}
+            onRename={handleRenameConversation}
+            onDelete={handleDeleteConversation}
+            onOpenResult={handleOpenSearchResult}
+            searchFocusToken={searchFocusToken}
+          />
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
-            <div ref={convMenuRef} className="relative flex items-center gap-1.5 min-w-0">
+            <div className="relative flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
-                onClick={() => setConvMenuOpen((v) => !v)}
-                aria-expanded={convMenuOpen}
-                className="pressable glass-pill px-2.5 py-1 rounded-full flex items-center gap-1.5 text-slate-200 hover:text-white max-w-[140px] sm:max-w-[230px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                onClick={() => setHistoryOpen((v) => !v)}
+                aria-expanded={historyOpen}
+                aria-label={historyOpen ? "Ocultar historial" : "Mostrar historial de conversaciones"}
+                title="Historial y búsqueda"
+                className="pressable glass-pill p-1.5 rounded-full text-slate-300 hover:text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
               >
+                <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span className="flex items-center gap-1.5 min-w-0 px-1 text-slate-200">
                 <MessageSquare className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                <span className="truncate font-medium">
+                <span className="truncate font-medium max-w-[130px] sm:max-w-[260px]">
                   {conversations.find((c) => c.session_id === activeSessionId)?.title ||
                     (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")}
                 </span>
-                <span className="text-[10px] text-slate-400 shrink-0">
-                  ({Math.max(1, conversations.length)})
-                </span>
-                <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-              </button>
+              </span>
 
               <button
                 type="button"
@@ -1558,98 +1693,8 @@ export function App() {
                 className="pressable px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 inline-flex items-center gap-1 shrink-0"
               >
                 <Plus className="w-3 h-3" aria-hidden="true" />
-                <span>Nueva</span>
+                <span className="hidden sm:inline">Nueva</span>
               </button>
-
-              {convMenuOpen && (
-                <div className="dropdown-panel absolute left-0 top-full mt-1.5 w-80 max-w-[88vw] glass-dropdown rounded-2xl p-2 shadow-2xl z-30 border border-white/10 space-y-1 max-h-80 overflow-y-auto">
-                  {conversations.map((conv) => {
-                    const isActive = conv.session_id === activeSessionId;
-                    const isEditing = editingConvId === conv.session_id;
-                    return (
-                      <div
-                        key={conv.session_id}
-                        className={`rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 transition-colors ${
-                          isActive ? "bg-amber-500/15 border border-amber-400/30" : "hover:bg-white/[0.05]"
-                        }`}
-                      >
-                        {isEditing ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              handleRenameConversation(conv.session_id, editingConvTitle);
-                            }}
-                            className="flex items-center gap-1.5 flex-1 min-w-0"
-                          >
-                            <input
-                              type="text"
-                              autoFocus
-                              value={editingConvTitle}
-                              onChange={(e) => setEditingConvTitle(e.target.value)}
-                              className="flex-1 min-w-0 bg-black/30 border border-white/15 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none"
-                            />
-                            <button
-                              type="submit"
-                              aria-label="Guardar nombre"
-                              className="p-1 text-emerald-300 hover:text-emerald-200"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
-                          </form>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectConversation(conv.session_id)}
-                              className="flex-1 min-w-0 text-left"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className={`text-xs truncate ${
-                                    isActive ? "text-amber-100 font-medium" : "text-slate-200"
-                                  }`}
-                                >
-                                  {conv.title}
-                                </span>
-                                <span className="text-[10px] font-mono text-slate-500 shrink-0">
-                                  {conv.message_count}
-                                </span>
-                              </div>
-                              {conv.last_message && (
-                                <p className="text-[10.5px] text-slate-400 truncate mt-0.5">{conv.last_message}</p>
-                              )}
-                            </button>
-
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingConvId(conv.session_id);
-                                  setEditingConvTitle(conv.title);
-                                }}
-                                aria-label={`Renombrar ${conv.title}`}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
-                              >
-                                <Pencil className="w-3 h-3" />
-                              </button>
-                              {conv.session_id !== DEFAULT_WEB_SESSION_ID && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteConversation(conv.session_id)}
-                                  aria-label={`Eliminar ${conv.title}`}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </div>
 
             {messages.length > 0 ? (
@@ -1676,18 +1721,11 @@ export function App() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {QUICK_PROMPTS.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      onClick={() => sendTextMessage(prompt)}
-                      className="pressable glass-pill px-3.5 py-2 rounded-full text-xs text-slate-300 hover:text-white hover:border-amber-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
+                <SuggestionChips onPick={handleSuggestion} />
+                <p className="text-[11px] text-slate-500">
+                  Escribe <kbd className="font-mono text-slate-300">@</kbd> para hablar con un especialista o{" "}
+                  <kbd className="font-mono text-slate-300">/</kbd> para comandos.
+                </p>
               </div>
             ) : (
               <div className="max-w-3xl mx-auto w-full space-y-5 pb-2">
@@ -1702,9 +1740,19 @@ export function App() {
                       maxHistoryContext={maxHistoryContext}
                       onPlayVoice={handlePlayMessageVoice}
                       onOpenVisual={setFullscreenVisual}
+                      onOpenNote={handleOpenNote}
+                      onOpenCalendar={handleOpenCalendar}
                     />
                   );
                 })}
+
+                {pendingConfs.length > 0 && avatarState !== "thinking" && avatarState !== "working" && (
+                  <div className="space-y-2">
+                    {pendingConfs.map((c) => (
+                      <ConfirmationCard key={c.confirmation_id} confirmation={c} onResolve={handleResolveConfirmation} />
+                    ))}
+                  </div>
+                )}
 
                 {(avatarState === "thinking" || avatarState === "working") && (
                   <div
@@ -1828,31 +1876,20 @@ export function App() {
                   })}
               </div>
             )}
-            {pendingConfs.length > 0 && (
-              <div className="glass-pill rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-amber-400/35">
-                <span className="text-xs text-amber-200">{pendingConfs[pendingConfs.length - 1].summary_text}</span>
-                <div className="flex gap-2">
-                  {pendingConfs.map((c) => (
-                    <React.Fragment key={c.confirmation_id}>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleResolveConfirmation(c.confirmation_id, true, c.action_type === "force_overlap")
-                        }
-                        className="pressable px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
-                      >
-                        {c.action_type === "force_overlap" ? "Ignorar solapamiento" : "Confirmar"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleResolveConfirmation(c.confirmation_id, false, false)}
-                        className="pressable px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
-                      >
-                        Cancelar
-                      </button>
-                    </React.Fragment>
-                  ))}
-                </div>
+            {chatNotice && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-400/25 text-xs text-sky-100"
+              >
+                <span className="truncate">{chatNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setChatNotice(null)}
+                  aria-label="Cerrar aviso"
+                  className="p-0.5 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
             )}
 
@@ -1877,8 +1914,9 @@ export function App() {
                 e.preventDefault();
                 sendTextMessage();
               }}
-              className="glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-cyan-400/45"
+              className="relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-cyan-400/45"
             >
+              {!callActive && <ComposerAssistMenu assist={composerAssist} />}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1979,6 +2017,12 @@ export function App() {
                   aria-label="Escribe un mensaje para Ian"
                   autoComplete="off"
                   value={inputText}
+                  role="combobox"
+                  aria-expanded={composerAssist.open}
+                  aria-autocomplete="list"
+                  onKeyDown={(e) => {
+                    composerAssist.onKeyDown(e);
+                  }}
                   onFocus={() => {
                     if (avatarState === "idle") setAvatarState("listening");
                   }}
@@ -1991,7 +2035,7 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder="Escríbele a Ian…"
+                  placeholder="Escríbele a Ian…  (@ especialista · / comandos)"
                   className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
@@ -2060,6 +2104,7 @@ export function App() {
               );
             })}
           </nav>
+          </div>
         </section>
       </main>
 

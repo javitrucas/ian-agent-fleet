@@ -1,36 +1,113 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Cpu, Loader2, Sparkles } from "lucide-react";
-import { OrganicFaceSvg, ROLE_PROFILES, type AvatarRole } from "../components/IanFace";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { ROLE_PROFILES, type AvatarRole } from "../components/IanFace";
+import { AgentOrb } from "./agents/AgentOrb";
 import { useReducedMotion } from "../components/uiMotion";
-import type { LiveAgentJob, LiveAgentsSnapshot } from "../types";
+import type { LiveAgentsSnapshot, RuntimeSettingsResponse } from "../types";
+import { humanToolLabel } from "../utils/toolLabels";
+import { useAgentRoute } from "../utils/route";
+import { groupJobsByAgent, relTime, type AgentJobs, type FleetAgent } from "./agents/agentUtils";
 
-interface FleetAgent {
-  id: string;
-  name: string;
-  profession: string;
-  color: string;
-  skills: string[];
-  model: string;
-}
+const AgentDetail = lazy(() => import("./agents/AgentDetail"));
 
 interface AgentsPageProps {
   liveJobs: LiveAgentsSnapshot;
   activeAgents: string[];
   showSubagents: boolean;
   onToggleSubagents: (value: boolean) => void;
+  /** Opens the classic inspector modal (prompt editing, quick ask…). */
   onInspect: (agentId: string) => void;
+  runtimeSettings: RuntimeSettingsResponse | null;
+  onUpdateControl: (agentId: string, updates: { model?: string; thinkingLevel?: string }) => Promise<void>;
+  onCancelJob: (jobId: string) => Promise<void>;
 }
 
-function relTime(iso: string): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const mins = Math.round((Date.now() - t) / 60000);
-  if (mins < 1) return "ahora";
-  if (mins < 60) return `hace ${mins} min`;
-  const h = Math.round(mins / 60);
-  if (h < 24) return `hace ${h} h`;
-  return `hace ${Math.round(h / 24)} d`;
+function useWideLayout(): boolean {
+  const query = "(min-width: 768px)";
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const sync = () => setWide(mq.matches);
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  return wide;
 }
+
+/** "Ahora: Buscando en el calendario" — what a working agent is doing, in plain words. */
+function doingLabel(jobs: AgentJobs | undefined): string {
+  const job = jobs?.running[0];
+  if (!job) return "";
+  return job.current_tool ? humanToolLabel(job.current_tool) : job.task;
+}
+
+interface OrbProps {
+  agent: FleetAgent;
+  jobs?: AgentJobs;
+  working: boolean;
+  big?: boolean;
+  showSubagents: boolean;
+  reducedMotion: boolean;
+  onOpen: (id: string) => void;
+}
+
+const FleetOrb: React.FC<OrbProps> = ({ agent, jobs, working, big, showSubagents, reducedMotion, onOpen }) => {
+  const role = (agent.id in ROLE_PROFILES ? agent.id : "orchestrator") as AvatarRole;
+  const color = agent.color || ROLE_PROFILES[role].color;
+  const doing = doingLabel(jobs);
+  const subRunning = (jobs?.subagents || []).filter((s) => s.status === "running").length;
+  const orbSize = big ? "w-28 h-28 sm:w-36 sm:h-36" : "w-16 h-16 sm:w-20 sm:h-20";
+  const faceSize = big ? "w-[76px] h-[56px] sm:w-[100px] sm:h-[72px]" : "w-11 h-8 sm:w-14 sm:h-10";
+  const profile = ROLE_PROFILES[role];
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(agent.id)}
+      aria-label={`${agent.name}, ${agent.profession}. ${working ? `Trabajando${doing ? `: ${doing}` : ""}` : "Disponible"}. Abrir detalle`}
+      className="group pressable flex flex-col items-center gap-1.5 rounded-3xl p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 w-[128px] sm:w-[150px]"
+    >
+      <span className="relative inline-flex items-center justify-center">
+        <span
+          aria-hidden="true"
+          className={`absolute inset-[-10%] rounded-full transition-opacity duration-500 ${
+            working ? "opacity-100" : "opacity-0 group-hover:opacity-60"
+          } ${working && !reducedMotion ? "animate-pulse" : ""}`}
+          style={{ background: `radial-gradient(circle, ${color}55 0%, ${color}22 45%, transparent 70%)` }}
+        />
+        <AgentOrb role={role} color={color} ring={profile.ringStyle} working={working} orbSize={orbSize} faceSize={faceSize} reducedMotion={reducedMotion} />
+        {showSubagents && subRunning > 0 && (
+          <span
+            className="absolute -top-1 -right-1 rounded-full bg-slate-900/90 border border-white/15 px-1.5 py-0.5 text-[10px] text-slate-200 font-mono-tabular"
+            title={`${subRunning} subagente(s) trabajando`}
+          >
+            +{subRunning}
+          </span>
+        )}
+      </span>
+      <span className="text-center leading-tight">
+        <span className={`block font-display ${big ? "text-base" : "text-sm"} text-slate-100`}>{agent.name}</span>
+        <span className="block text-[11px] text-slate-400">{agent.profession}</span>
+      </span>
+      <span
+        className={`max-w-full truncate rounded-full px-2 py-0.5 text-[10.5px] ${
+          working ? "bg-emerald-500/15 text-emerald-200 border border-emerald-400/25" : "text-slate-500"
+        }`}
+        title={working ? doing : jobs?.last ? `Último: ${jobs.last.task}` : undefined}
+      >
+        {working ? (
+          <>
+            <span aria-hidden="true">● </span>
+            {doing || "Trabajando"}
+          </>
+        ) : jobs?.last ? (
+          `Activo ${relTime(jobs.last.finished_at || jobs.last.started_at)}`
+        ) : (
+          "En calma"
+        )}
+      </span>
+    </button>
+  );
+};
 
 export const AgentsPage: React.FC<AgentsPageProps> = ({
   liveJobs,
@@ -38,9 +115,14 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   showSubagents,
   onToggleSubagents,
   onInspect,
+  runtimeSettings,
+  onUpdateControl,
+  onCancelJob,
 }) => {
   const [agents, setAgents] = useState<FleetAgent[] | null>(null);
+  const [agentId, openAgent] = useAgentRoute();
   const reducedMotion = useReducedMotion();
+  const wide = useWideLayout();
 
   useEffect(() => {
     let alive = true;
@@ -53,132 +135,164 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     };
   }, []);
 
-  const jobsByAgent = useMemo(() => {
-    const map = new Map<string, { running: LiveAgentJob[]; last?: LiveAgentJob; subagents: LiveAgentJob[] }>();
-    const all = [...liveJobs.running, ...liveJobs.recent];
-    for (const j of all) {
-      const owner = j.is_subagent ? j.parent_agent || j.agent_name : j.agent_name;
-      const entry = map.get(owner) || { running: [], subagents: [] };
-      if (j.is_subagent) {
-        if (!entry.subagents.some((s) => s.job_id === j.job_id)) entry.subagents.push(j);
-      } else if (j.status === "running") {
-        if (!entry.running.some((s) => s.job_id === j.job_id)) entry.running.push(j);
-      } else if (!entry.last || (j.finished_at || j.started_at) > (entry.last.finished_at || entry.last.started_at)) {
-        entry.last = j;
-      }
-      map.set(owner, entry);
-    }
-    return map;
-  }, [liveJobs]);
+  const jobsByAgent = useMemo(() => groupJobsByAgent(liveJobs), [liveJobs]);
+  const isWorking = (id: string) => (jobsByAgent.get(id)?.running.length || 0) > 0 || activeAgents.includes(id);
+
+  const ian = agents?.find((a) => a.id === "orchestrator");
+  const specialists = (agents || []).filter((a) => a.id !== "orchestrator");
+  const workingCount = (agents || []).filter((a) => isWorking(a.id)).length;
+
+  if (agentId) {
+    const meta = agents?.find((a) => a.id === agentId);
+    return (
+      <Suspense
+        fallback={
+          <div className="flex-1 flex items-center justify-center text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+          </div>
+        }
+      >
+        <AgentDetail
+          agentId={agentId}
+          meta={meta}
+          jobs={jobsByAgent.get(agentId)}
+          working={isWorking(agentId)}
+          onBack={() => openAgent(null)}
+          onInspect={onInspect}
+          runtimeSettings={runtimeSettings}
+          onUpdateControl={onUpdateControl}
+          onCancelJob={onCancelJob}
+        />
+      </Suspense>
+    );
+  }
+
+  // Constellation geometry (desktop): specialists on an ellipse around Ian, in % of the stage.
+  const positions = specialists.map((_, i) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, specialists.length);
+    return { x: 50 + 40 * Math.cos(angle), y: 50 + 40 * Math.sin(angle) };
+  });
 
   return (
     <div className="relative z-10 flex-1 min-h-0 overflow-y-auto">
-      <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-5">
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-100">La flota</h1>
             <p className="text-sm text-slate-400 mt-1">
-              Los agentes de Ian, qué saben hacer y qué están haciendo. Toca uno para ver su detalle.
+              {agents === null
+                ? "Reuniendo a la flota…"
+                : workingCount > 0
+                  ? `${workingCount} ${workingCount === 1 ? "agente trabajando" : "agentes trabajando"} ahora mismo. Toca una bolita para ver su actividad.`
+                  : "Todos en calma. Toca una bolita para ver su actividad, logs y métricas."}
             </p>
           </div>
-          <label className="glass-pill rounded-full px-3.5 py-2 text-xs text-slate-300 flex items-center gap-2 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-300 glass-pill rounded-full px-3 py-1.5 cursor-pointer">
             <input
               type="checkbox"
-              className="accent-amber-500"
               checked={showSubagents}
               onChange={(e) => onToggleSubagents(e.target.checked)}
+              className="accent-amber-400"
             />
             Mostrar subagentes temporales en el chat
           </label>
         </div>
 
-        {agents === null ? (
-          <div className="flex items-center gap-2 text-slate-400 text-sm py-10 justify-center">
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Cargando la flota…
+        {agents === null && (
+          <div className="flex items-center justify-center py-16 text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
           </div>
-        ) : (
-          <ul className="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
-            {agents.map((agent) => {
-              const role = (agent.id in ROLE_PROFILES ? agent.id : "orchestrator") as AvatarRole;
-              const color = agent.color || ROLE_PROFILES[role].color;
-              const info = jobsByAgent.get(agent.id);
-              const busy = Boolean(info?.running.length) || activeAgents.includes(agent.id);
-              const runningJob = info?.running[0];
-              const subRunning = (info?.subagents || []).filter((s) => s.status === "running");
-              return (
-                <li key={agent.id}>
-                  <button
-                    type="button"
-                    onClick={() => onInspect(agent.id)}
-                    className="pressable w-full text-left glass-pill rounded-3xl p-4 sm:p-5 flex gap-4 hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 h-full"
-                    style={busy ? { borderColor: `${color}88`, boxShadow: `0 0 28px ${color}22` } : undefined}
+        )}
+
+        {agents !== null && wide && (
+          <div className="relative mx-auto w-full max-w-[880px] aspect-[16/11]">
+            <svg aria-hidden="true" className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <ellipse cx="50" cy="50" rx="40" ry="40" fill="none" stroke="rgba(246,241,231,0.07)" strokeWidth="0.25" vectorEffect="non-scaling-stroke" strokeDasharray="2 3" />
+              <ellipse cx="50" cy="50" rx="22" ry="22" fill="none" stroke="rgba(246,241,231,0.05)" strokeWidth="0.25" vectorEffect="non-scaling-stroke" />
+              {specialists.map((a, i) =>
+                isWorking(a.id) ? (
+                  <line
+                    key={a.id}
+                    x1="50"
+                    y1="50"
+                    x2={positions[i].x}
+                    y2={positions[i].y}
+                    stroke={a.color || ROLE_PROFILES[(a.id in ROLE_PROFILES ? a.id : "orchestrator") as AvatarRole].color}
+                    strokeOpacity="0.55"
+                    strokeWidth="1.5"
+                    vectorEffect="non-scaling-stroke"
+                    strokeDasharray="4 4"
                   >
-                    <span className="shrink-0 w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center">
-                      <OrganicFaceSvg
-                        role={role}
-                        state={busy ? "working" : "idle"}
-                        sizeClass="w-20 h-20 sm:w-24 sm:h-24"
-                        reducedMotion={reducedMotion}
-                        paused={!busy}
-                      />
-                    </span>
-                    <span className="flex-1 min-w-0 flex flex-col gap-1.5">
-                      <span className="flex items-center gap-2 flex-wrap">
-                        <span translate="no" className="font-display text-lg font-semibold text-slate-100">
-                          {agent.name}
-                        </span>
-                        <span
-                          className="text-[10px] uppercase tracking-[0.14em] px-2 py-0.5 rounded-full border"
-                          style={{ color, borderColor: `${color}55` }}
-                        >
-                          {busy ? "Trabajando" : "Disponible"}
-                        </span>
-                      </span>
-                      <span className="text-sm text-slate-300">{agent.profession}</span>
-                      {agent.model && (
-                        <span className="text-[11px] text-slate-400 inline-flex items-center gap-1 font-mono-tabular truncate">
-                          <Cpu className="w-3 h-3 shrink-0" aria-hidden="true" /> {agent.model}
-                        </span>
-                      )}
-                      {runningJob ? (
-                        <span className="text-xs text-slate-300 line-clamp-2">
-                          <span style={{ color }}>Ahora:</span> {runningJob.current_tool || runningJob.task}
-                        </span>
-                      ) : info?.last ? (
-                        <span className="text-xs text-slate-400 line-clamp-2">
-                          Último: {info.last.task}
-                          {info.last.finished_at ? ` · ${relTime(info.last.finished_at)}` : ""}
-                        </span>
-                      ) : null}
-                      {subRunning.length > 0 && (
-                        <span className="text-[11px] text-slate-400 inline-flex items-center gap-1">
-                          <Sparkles className="w-3 h-3" aria-hidden="true" /> {subRunning.length} subagente(s):{" "}
-                          {subRunning.map((s) => s.role_name).join(", ")}
-                        </span>
-                      )}
-                      {agent.skills.length > 0 && (
-                        <span className="flex flex-wrap gap-1 mt-1">
-                          {agent.skills.slice(0, 5).map((skill) => (
-                            <span
-                              key={skill}
-                              className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-slate-300"
-                            >
-                              {skill}
-                            </span>
-                          ))}
-                          {agent.skills.length > 5 && (
-                            <span className="text-[10px] px-1.5 py-0.5 text-slate-400">+{agent.skills.length - 5}</span>
-                          )}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                    {!reducedMotion && <animate attributeName="stroke-dashoffset" from="16" to="0" dur="1.2s" repeatCount="indefinite" />}
+                  </line>
+                ) : null,
+              )}
+            </svg>
+            {ian && (
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                <FleetOrb
+                  agent={ian}
+                  jobs={jobsByAgent.get(ian.id)}
+                  working={isWorking(ian.id)}
+                  big
+                  showSubagents={showSubagents}
+                  reducedMotion={reducedMotion}
+                  onOpen={openAgent}
+                />
+              </div>
+            )}
+            {specialists.map((a, i) => (
+              <div
+                key={a.id}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+                style={{ left: `${positions[i].x}%`, top: `${positions[i].y}%` }}
+              >
+                <FleetOrb
+                  agent={a}
+                  jobs={jobsByAgent.get(a.id)}
+                  working={isWorking(a.id)}
+                  showSubagents={showSubagents}
+                  reducedMotion={reducedMotion}
+                  onOpen={openAgent}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {agents !== null && !wide && (
+          <div className="space-y-3">
+            {ian && (
+              <div className="flex justify-center">
+                <FleetOrb
+                  agent={ian}
+                  jobs={jobsByAgent.get(ian.id)}
+                  working={isWorking(ian.id)}
+                  big
+                  showSubagents={showSubagents}
+                  reducedMotion={reducedMotion}
+                  onOpen={openAgent}
+                />
+              </div>
+            )}
+            <div className="grid grid-cols-2 min-[420px]:grid-cols-3 justify-items-center gap-y-2">
+              {specialists.map((a) => (
+                <FleetOrb
+                  key={a.id}
+                  agent={a}
+                  jobs={jobsByAgent.get(a.id)}
+                  working={isWorking(a.id)}
+                  showSubagents={showSubagents}
+                  reducedMotion={reducedMotion}
+                  onOpen={openAgent}
+                />
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </div>
   );
 };
+
+export default AgentsPage;

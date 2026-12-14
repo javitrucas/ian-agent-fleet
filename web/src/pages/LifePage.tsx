@@ -1,18 +1,39 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import {
   Activity,
   Bell,
   BookOpen,
   Calendar,
+  CalendarClock,
   CloudSun,
+  ExternalLink,
+  GitBranch,
   Heart,
   Loader2,
   MapPin,
   RefreshCw,
   ShieldCheck,
   Wallet,
+  Wrench,
 } from "lucide-react";
+import type { LifeSeries } from "./life/LifeCharts";
 import { fetchServerLocation, getClientLocation, pushLocation, type ServerLocation } from "../utils/clientLocation";
+
+const LifeCharts = lazy(() => import("./life/LifeCharts"));
+
+interface TallerTask {
+  id: string;
+  title: string;
+  status: string;
+  status_label?: string;
+  branch?: string;
+  pr_url?: string;
+  pr_number?: number;
+  test_status?: string;
+  ci_status?: string;
+  updated_at?: string;
+  active?: boolean;
+}
 
 interface LifeEvent {
   id: string;
@@ -39,6 +60,7 @@ interface LifeOverview {
       distance_km?: number;
       calories?: number;
       avg_hr?: number;
+      label?: string;
     }>;
   };
   weather?: {
@@ -56,10 +78,14 @@ interface LifeOverview {
   };
   notes?: { items: Array<{ path: string; title: string; updated: string; summary?: string }> };
   approvals?: { items: Array<{ id: number; summary: string; created_at: string }> };
+  taller?: { tasks: TallerTask[]; active: number };
+  schedules?: {
+    items: Array<{ id: string; name: string; agent_name?: string; description?: string; next_run_local?: string; next_run_local_iso?: string }>;
+  };
 }
 
 interface LifePageProps {
-  onOpenDrawer: (kind: "calendar" | "notes" | "finances" | "notifications") => void;
+  onOpenDrawer: (kind: "calendar" | "notes" | "finances" | "notifications" | "schedules" | "workshop") => void;
   onOpenNote?: (path: string) => void;
 }
 
@@ -138,6 +164,7 @@ const Card: React.FC<{
 
 export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) => {
   const [data, setData] = useState<LifeOverview | null>(null);
+  const [series, setSeries] = useState<LifeSeries | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [location, setLocation] = useState<ServerLocation | null>(null);
@@ -152,6 +179,11 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
   const load = useCallback(async () => {
     setLoading(true);
     setFailed(false);
+    // Charts load on their own: slow sources (Garmin, Sheets) never hold the summary back.
+    fetch("/api/life/series")
+      .then((r) => (r.ok ? (r.json() as Promise<LifeSeries>) : null))
+      .then((s) => s && setSeries(s))
+      .catch(() => undefined);
     try {
       const res = await fetch("/api/life/overview");
       if (!res.ok) throw new Error(String(res.status));
@@ -348,13 +380,13 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                       <li key={a.id ?? i} className="flex items-center justify-between gap-2 text-sm">
                         <span className="text-slate-200 inline-flex items-center gap-1.5 min-w-0">
                           <Activity className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{a.name || a.sport_type}</span>
+                          <span className="truncate">{a.label || a.name || a.sport_type}</span>
                         </span>
                         <span className="text-[11px] text-slate-400 shrink-0 font-mono-tabular">
                           {[
                             a.start_time_local ? formatWhen(a.start_time_local.replace(" ", "T"), tz).split(" ").slice(0, 3).join(" ") : "",
-                            a.duration_min ? `${Math.round(a.duration_min)} min` : "",
-                            a.distance_km ? `${a.distance_km} km` : "",
+                            a.label ? "" : a.duration_min ? `${Math.round(a.duration_min)} min` : "",
+                            a.label ? "" : a.distance_km ? `${a.distance_km} km` : "",
                           ]
                             .filter(Boolean)
                             .join(" · ")}
@@ -399,6 +431,71 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
               </Card>
             )}
 
+            {data.taller && (
+              <Card
+                title="Taller de código"
+                icon={<Wrench className="w-3.5 h-3.5" aria-hidden="true" />}
+                action={{ label: "Abrir taller", onClick: () => onOpenDrawer("workshop") }}
+              >
+                {data.taller.active > 0 && (
+                  <p className="text-[11px] text-emerald-300">
+                    ● {data.taller.active} {data.taller.active === 1 ? "tarea en marcha" : "tareas en marcha"}
+                  </p>
+                )}
+                <ul className="space-y-2">
+                  {data.taller.tasks.slice(0, 5).map((t) => (
+                    <li key={t.id} className="text-sm min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-slate-200 line-clamp-1">{t.title}</span>
+                        <TaskBadge label={t.status_label || t.status} active={!!t.active} />
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400">
+                        {t.branch && (
+                          <span className="inline-flex items-center gap-1 font-mono truncate max-w-[180px]">
+                            <GitBranch className="w-3 h-3" aria-hidden="true" />
+                            {t.branch}
+                          </span>
+                        )}
+                        {t.test_status && <CheckBadge label="Tests" status={t.test_status} />}
+                        {t.ci_status && <CheckBadge label="CI" status={t.ci_status} />}
+                        {t.pr_url && (
+                          <a
+                            href={t.pr_url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="inline-flex items-center gap-0.5 text-amber-300 hover:text-amber-200"
+                          >
+                            PR{t.pr_number ? ` #${t.pr_number}` : ""}
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
+            {data.schedules && (
+              <Card
+                title="Próximas tareas programadas"
+                icon={<CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />}
+                action={{ label: "Ver todas", onClick: () => onOpenDrawer("schedules") }}
+              >
+                <ul className="space-y-1.5">
+                  {data.schedules.items.map((s) => (
+                    <li key={s.id} className="flex items-start justify-between gap-2 text-sm">
+                      <span className="min-w-0">
+                        <span className="block text-slate-200 truncate">{s.name}</span>
+                        {s.agent_name && <span className="block text-[11px] text-slate-500 truncate">{s.agent_name}</span>}
+                      </span>
+                      {s.next_run_local && <span className="text-[11px] text-slate-400 shrink-0 text-right">{s.next_run_local}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
             {data.notes && (
               <Card
                 title="Notas recientes"
@@ -426,8 +523,41 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
           </div>
         )}
+
+        {data && series && (
+          <Suspense fallback={null}>
+            <LifeCharts series={series} />
+          </Suspense>
+        )}
       </div>
     </div>
+  );
+};
+
+const TaskBadge: React.FC<{ label: string; active: boolean }> = ({ label, active }) => (
+  <span
+    className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] border ${
+      active ? "bg-emerald-500/10 border-emerald-400/25 text-emerald-200" : "bg-white/[0.04] border-white/10 text-slate-300"
+    }`}
+  >
+    {label}
+  </span>
+);
+
+/** Tests / CI state: icon-free but always labelled ("Tests ✓"), never colour alone. */
+const CheckBadge: React.FC<{ label: string; status: string }> = ({ label, status }) => {
+  const s = status.toLowerCase();
+  const ok = ["passed", "pass", "ok", "success", "green"].includes(s);
+  const bad = ["failed", "fail", "failure", "error", "red"].includes(s);
+  return (
+    <span
+      className={`rounded-full px-1.5 py-0.5 border ${
+        ok ? "border-emerald-400/25 text-emerald-200" : bad ? "border-rose-400/30 text-rose-200" : "border-white/10 text-slate-300"
+      }`}
+    >
+      {label} {ok ? "✓" : bad ? "✗" : "…"}
+      <span className="sr-only"> {status}</span>
+    </span>
   );
 };
 

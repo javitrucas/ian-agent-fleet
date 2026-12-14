@@ -15,6 +15,40 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+
+def summarize_turn_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Compact per-turn summary for chat bubbles (no span payloads)."""
+    try:
+        spans = json.loads(row.get("spans_json") or "[]")
+    except Exception:
+        spans = []
+    if not isinstance(spans, list):
+        spans = []
+    agents: list[str] = []
+    tool_count = 0
+    error_count = 0
+    for span in spans:
+        if not isinstance(span, dict):
+            continue
+        agent = str(span.get("agent") or "")
+        if agent and agent != "orchestrator" and agent not in agents:
+            agents.append(agent)
+        if span.get("kind") == "tool":
+            tool_count += 1
+        if str(span.get("status") or "ok") == "error":
+            error_count += 1
+    return {
+        "route": row.get("route_kind") or row.get("route") or "multi_agent",
+        "routed_agent": row.get("routed_agent") or "orchestrator",
+        "total_ms": int(row.get("total_ms") or 0),
+        "llm_calls": int(row.get("llm_calls") or 0),
+        "cost_usd": float(row.get("estimated_cost_usd") or 0.0),
+        "status": row.get("status") or "ok",
+        "agents": agents,
+        "tool_count": tool_count,
+        "error_count": error_count,
+    }
+
 class Database:
     """Thread-safe SQLite storage at `/app/data/demo.db`."""
 
@@ -272,6 +306,8 @@ class Database:
                 self._conn.execute("ALTER TABLE messages ADD COLUMN artifacts_json TEXT NOT NULL DEFAULT '[]'")
             if "agent_id" not in existing_msg_cols:
                 self._conn.execute("ALTER TABLE messages ADD COLUMN agent_id TEXT")
+            if "turn_id" not in existing_msg_cols:
+                self._conn.execute("ALTER TABLE messages ADD COLUMN turn_id TEXT")
 
     def close(self) -> None:
         with self._lock:
@@ -285,14 +321,15 @@ class Database:
         *,
         visual_artifacts: list[dict[str, Any]] | None = None,
         agent_id: str | None = None,
+        turn_id: str | None = None,
     ) -> int:
         artifacts_payload = json.dumps(visual_artifacts or [], ensure_ascii=False)
         now = _utc_now_iso()
         with self._lock, self._conn:
             cur = self._conn.execute(
-                "INSERT INTO messages (session_id, role, content, artifacts_json, created_at, agent_id) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (session_id, role, content, artifacts_payload, now, agent_id),
+                "INSERT INTO messages (session_id, role, content, artifacts_json, created_at, agent_id, turn_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (session_id, role, content, artifacts_payload, now, agent_id, turn_id),
             )
             if session_id.startswith("web:"):
                 existing = self._conn.execute(
@@ -923,7 +960,7 @@ class Database:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, role, content, artifacts_json, created_at, agent_id
+                SELECT id, role, content, artifacts_json, created_at, agent_id, turn_id
                 FROM messages
                 WHERE session_id = ?
                 ORDER BY id DESC
@@ -942,11 +979,32 @@ class Database:
                 item["visual_artifacts"] = []
             if not item.get("agent_id"):
                 item.pop("agent_id", None)
+            if not item.get("turn_id"):
+                item.pop("turn_id", None)
             chronological.append(item)
         cutoff = max(0, len(chronological) - max(0, active_limit))
         for idx, item in enumerate(chronological):
             item["in_active_context"] = idx >= cutoff
+        self._attach_turn_summaries(chronological)
         return chronological
+
+    def _attach_turn_summaries(self, items: list[dict[str, Any]]) -> None:
+        """Add a compact ``turn_summary`` (agents, tools, duration, cost) to assistant messages."""
+        turn_ids = sorted({str(i["turn_id"]) for i in items if i.get("turn_id")})
+        if not turn_ids:
+            return
+        placeholders = ",".join("?" for _ in turn_ids)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT turn_id, route_kind, routed_agent, total_ms, llm_calls, estimated_cost_usd, status, spans_json "
+                f"FROM turn_traces WHERE turn_id IN ({placeholders})",
+                turn_ids,
+            ).fetchall()
+        by_id = {str(r["turn_id"]): summarize_turn_row(dict(r)) for r in rows}
+        for item in items:
+            summary = by_id.get(str(item.get("turn_id") or ""))
+            if summary is not None:
+                item["turn_summary"] = summary
 
     def list_conversations(self, limit: int = 50) -> list[dict[str, Any]]:
         """List web conversation threads ordered by most recently active."""
@@ -1657,6 +1715,57 @@ class Database:
                     now,
                 ),
             )
+
+    def get_turn_trace(self, turn_id: str) -> dict[str, Any] | None:
+        """Return one persisted turn trace (spans decoded) or None."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM turn_traces WHERE turn_id = ?", ((turn_id or "").strip(),)
+            ).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        try:
+            spans = json.loads(d.pop("spans_json", "[]") or "[]")
+        except Exception:
+            spans = []
+        d["route"] = d.pop("route_kind", "multi_agent")
+        d["spans"] = spans if isinstance(spans, list) else []
+        return d
+
+    def search_messages(self, query: str, *, limit: int = 30) -> list[dict[str, Any]]:
+        """Case-insensitive LIKE search over web chat messages, newest first."""
+        q = " ".join((query or "").split())
+        if len(q) < 2:
+            return []
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        safe_limit = max(1, min(100, int(limit or 30)))
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT m.id, m.session_id, m.role, m.content, m.created_at, m.agent_id,
+                       COALESCE(t.title, '') AS conversation_title
+                FROM messages m
+                LEFT JOIN chat_threads t ON t.session_id = m.session_id
+                WHERE m.session_id LIKE 'web:%' AND m.content LIKE ? ESCAPE '\\'
+                ORDER BY m.id DESC
+                LIMIT ?
+                """,
+                (f"%{escaped}%", safe_limit),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        low_q = q.lower()
+        for r in rows:
+            item = dict(r)
+            content = str(item.pop("content") or "")
+            pos = content.lower().find(low_q)
+            start = max(0, pos - 60) if pos >= 0 else 0
+            snippet = content[start : start + 180]
+            item["snippet"] = ("…" if start > 0 else "") + snippet + ("…" if start + 180 < len(content) else "")
+            if not item.get("agent_id"):
+                item.pop("agent_id", None)
+            out.append(item)
+        return out
 
     def list_turn_traces(
         self,

@@ -7,7 +7,7 @@ import { prefersReducedMotion, sanitizeChartOption } from "../../utils/sanitize"
 const TEATRO_PALETTE = ["#e89b48", "#df6c4f", "#e6ba73", "#63a389", "#8b7eb8", "#788496"];
 
 let themesRegistered = false;
-function ensureTeatroThemes(): void {
+export function ensureTeatroThemes(): void {
   if (themesRegistered) return;
   themesRegistered = true;
 
