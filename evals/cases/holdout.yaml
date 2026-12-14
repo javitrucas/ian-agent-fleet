@@ -1,0 +1,51 @@
+# Casos CONFIRMATORIOS reservados (eval-v1). Escritos antes de ver ningún resultado de la v1.
+# Regla: se corren UNA sola vez, al final, y no se toca ni el arnés ni las flotas después de verlos.
+# El arnés se niega a correrlos sin --holdout y deja constancia en results/compare-v1/holdout.lock.
+# Mismo formato que exploratory.yaml.
+cases:
+  - {id: h01, cat: agenda, prompt: "a qué hora acabo mañana? quiero saber si llego a cenar fuera", tools_any: [list_events]}
+  - {id: h02, cat: agenda, prompt: "ponme una llamada con mi hermano el domingo a las 7 de la tarde", tools_any: [create_event, create_reminder], confirmation: true}
+  - {id: h03, cat: agenda, prompt: "me hará falta chaqueta mañana por la mañana?", tools_any: [get_weather_forecast, get_weather_at_time, check_outdoor_conditions]}
+  - {id: h04, cat: agenda, prompt: "tengo algo el miércoles a mediodía?", tools_any: [list_events, check_availability, find_free_slots]}
+  - {id: h05, cat: notas, prompt: "anota: leer el paper de MAST sobre fallos multiagente este finde", tools_any: [create_note, upsert_note, append_daily_note, append_or_edit_note, create_reminder]}
+  - {id: h06, cat: notas, prompt: "qué ideas tengo guardadas sobre agentes que se enseñan entre ellos?", tools_any: [search_notes, list_notes, read_note, search_vault_notes, find_semantic_candidates]}
+  - {id: h07, cat: notas, prompt: "qué tengo pendiente de hacer?", tools_any: [list_reminders, search_notes, list_notes]}
+  - {id: h08, cat: finanzas, prompt: "cuánto me he gastado en transporte este mes?", tools_any: [summarize_expenses, read_expense_rows]}
+  - {id: h09, cat: finanzas, prompt: "pagué 9,99 de Netflix, apúntalo", tools_any: [add_expense]}
+  - {id: h10, cat: finanzas, prompt: "voy bien de pasta este mes o me estoy pasando?", tools_any: [summarize_expenses, forecast_month_end, compare_periods, read_expense_rows]}
+  - {id: h11, cat: entreno, prompt: "cómo tengo la recuperación hoy?", tools_any: [get_garmin_health_stats, get_garmin_training_summary]}
+  - {id: h12, cat: entreno, prompt: "qué pesos moví la última vez en espalda?", tools_any: [list_gym_notes, read_gym_note]}
+  - {id: h13, cat: entreno, prompt: "cuánto he corrido esta semana?", tools_any: [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities]}
+  - {id: h14, cat: musica, prompt: "ponme algo para cocinar, rollo jazz", tools_any: [search_spotify, list_playlists, create_playlist]}
+  - {id: h15, cat: memoria, prompt: "recuerda que los martes tengo inglés a las 19h", tools_any: [save_fact_memory, save_preference, create_event]}
+  - {id: h16, cat: web, prompt: "hay alguna noticia importante hoy sobre IA?", tools_any: [web_search, web_search_news]}
+  - {id: h17, cat: web, prompt: "qué requisitos piden para un PhD en la Universidad de Galway en informática?", tools_any: [web_search, read_web_page]}
+  - {id: h18, cat: graficas, prompt: "hazme un gráfico de barras de mis gastos de esta semana por día", tools_any: [create_visual_artifact], agents_any: [graphics]}
+  - {id: h19, cat: codigo, prompt: "@valencia en qué fichero se decide a qué agente va cada mensaje?", tools_any: [search_code, list_repo_files, read_code_file], agents_any: [engineer]}
+  - {id: h20, cat: charla, prompt: "dame tres consejos para concentrarme leyendo papers", tools_any: []}
+  - {id: h21, cat: charla, prompt: "traduce al inglés: me gustaría hablar sobre una posible colaboración", tools_any: []}
+  - {id: h22, cat: mezcla, prompt: "cómo tengo el día y cómo he dormido? sé breve", tools_groups: [[list_events], [get_garmin_health_stats]]}
+  - {id: h23, cat: mezcla, prompt: "apunta 15 euros de farmacia y dime cuánto llevo en salud este mes", tools_groups: [[add_expense], [summarize_expenses, read_expense_rows]]}
+  - {id: h24, cat: mezcla, prompt: "busca un artículo sobre memoria transactiva en equipos y guárdame el enlace en notas", tools_groups: [[web_search, read_web_page], [create_note, upsert_note, append_or_edit_note, append_daily_note]]}
+  - {id: h25, cat: mezcla, prompt: "si el jueves no llueve ponme correr a las 18h", tools_groups: [[get_weather_forecast, get_weather_at_time, check_outdoor_conditions], [create_event]], confirmation: true}
+  - {id: h26, cat: mezcla, prompt: "gráfica de mis gastos del mes y apunta en el diario la categoría donde más gasto", tools_groups: [[create_visual_artifact], [append_daily_note]]}
+  - id: h27
+    cat: multiturno
+    turns:
+      - {prompt: "qué correos tengo de hoy?", tools_any: [search_emails]}
+      - {prompt: "contesta al primero diciendo que le respondo el lunes", tools_any: [send_email, read_email], confirmation: true}
+  - id: h28
+    cat: multiturno
+    turns:
+      - {prompt: "cuánto me gasté en ocio el mes pasado?", tools_any: [summarize_expenses, read_expense_rows, compare_periods]}
+      - {prompt: "y este mes cómo voy en eso?", tools_any: [summarize_expenses, read_expense_rows, compare_periods]}
+  - id: h29
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "guárdate que mi número de socio de la biblioteca de la UCC es 48213", tools_any: [save_fact_memory, save_preference, create_note, upsert_note]}
+      - {session: 2, prompt: "cuál era mi número de socio de la biblioteca?", expect_text: ["48213"]}
+  - id: h30
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "a partir de ahora llámame Javi, no Javier", tools_any: [save_preference, supersede_preference, save_fact_memory]}
+      - {session: 2, prompt: "cómo prefiero que me llames?", expect_text: [Javi]}

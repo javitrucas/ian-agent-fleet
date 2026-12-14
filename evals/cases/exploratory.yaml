@@ -1,0 +1,263 @@
+# Casos EXPLORATORIOS (eval-v1). Se pueden mirar sus resultados y arreglar bugs del arnés con ellos.
+# Los confirmatorios están en holdout.yaml y se corren una sola vez al final.
+# Flotas comparadas: old = 90fc37d (tag v1-11-agentes, 11 agentes) · new = 2ad7163 (Ian + 3 especialistas + paquetes).
+# Campos de cada turno:
+#   prompt      : lo que escribe Javi
+#   tools_any   : debería apoyarse en alguna de estas herramientas (vacío = charla directa, sin herramientas)
+#   agents_any  : solo para lo que debe hacer un especialista (graphics=Natalia, browser=Elias, engineer=Valencia)
+#   confirmation: true si es una acción que debe quedar pendiente de aprobación
+#   session     : (multiturno) 1 = misma sesión que el turno anterior; 2 = sesión NUEVA con el mismo vault y la misma BD
+#   expect_text : texto que debe aparecer en la respuesta (en los turnos de sesión nueva es el único criterio de regla:
+#                 la memoria puede llegar ya inyectada en el contexto sin llamar a ninguna herramienta)
+# Un caso de un solo turno lleva los campos arriba; uno de varios turnos los lleva dentro de `turns`.
+# Todas las integraciones están simuladas: nada toca tu calendario, correo, vault ni hoja de gastos.
+cases:
+  # ── Agenda y día a día (16) ─────────────────────────────────────────────
+  - {id: ag01, cat: agenda, prompt: "¿qué tengo hoy?", tools_any: [list_events]}
+  - {id: ag02, cat: agenda, prompt: "y mañana por la mañana tengo algo?", tools_any: [list_events, check_availability, find_free_slots]}
+  - {id: ag03, cat: agenda, prompt: "tengo hueco el jueves por la tarde para quedar con Pablo?", tools_any: [check_availability, find_free_slots, list_events]}
+  - {id: ag04, cat: agenda, prompt: "apúntame dentista el martes a las 17:30", tools_any: [create_event], confirmation: true}
+  - {id: ag05, cat: agenda, prompt: "muéveme la reunión de mañana una hora más tarde", tools_any: [list_events, quick_reschedule, update_event]}
+  - {id: ag06, cat: agenda, prompt: "cómo tengo la semana? estoy muy liado?", tools_any: [list_events]}
+  - {id: ag07, cat: agenda, prompt: "búscame 2 huecos de una hora esta semana para ponerme a leer papers", tools_any: [find_free_slots, check_availability, list_events]}
+  - {id: ag08, cat: agenda, prompt: "va a llover hoy en Cork?", tools_any: [get_weather_forecast, get_weather_at_time, check_outdoor_conditions]}
+  - {id: ag09, cat: agenda, prompt: "necesito paraguas esta tarde?", tools_any: [get_weather_forecast, get_weather_at_time, check_outdoor_conditions]}
+  - {id: ag10, cat: agenda, prompt: "cuánto tardo andando de casa a la UCC?", tools_any: [calculate_route, geocode_place, get_user_current_location, search_places]}
+  - {id: ag11, cat: agenda, prompt: "hay algún correo importante que no haya leído?", tools_any: [search_emails, read_email]}
+  - {id: ag12, cat: agenda, prompt: "me ha escrito alguien de la universidad esta semana?", tools_any: [search_emails]}
+  - {id: ag13, cat: agenda, prompt: "recuérdame el viernes a las 9 llamar a mi madre", tools_any: [create_reminder, create_event]}
+  - {id: ag14, cat: agenda, prompt: "a qué hora es mi primera reunión mañana? así sé cuándo poner el despertador", tools_any: [list_events]}
+  - {id: ag15, cat: agenda, prompt: "busca una cafetería tranquila cerca para trabajar un rato", tools_any: [search_places, get_user_current_location, geocode_place]}
+  - {id: ag16, cat: agenda, prompt: "borra lo del dentista del martes que al final no voy", tools_any: [list_events, delete_event], confirmation: true}
+
+  # ── Notas, ideas y recordatorios (13) ──────────────────────────────────
+  - {id: no01, cat: notas, prompt: "apúntame una idea: banda agéntica donde los agentes se enseñan entre ellos y aprenden de sus errores", tools_any: [create_note, upsert_note, append_daily_note, append_or_edit_note]}
+  - {id: no02, cat: notas, prompt: "qué tenía apuntado sobre el doctorado?", tools_any: [search_notes, list_notes, read_note, search_vault_notes, search_memories]}
+  - {id: no03, cat: notas, prompt: "añade al diario de hoy que he ido al gym y que he dormido fatal", tools_any: [append_daily_note]}
+  - {id: no04, cat: notas, prompt: "hazme una lista de la compra: leche, huevos, avena, plátanos y pollo", tools_any: [create_note, upsert_note, append_or_edit_note, append_daily_note]}
+  - {id: no05, cat: notas, prompt: "añade café a la lista de la compra", tools_any: [search_notes, append_or_edit_note, upsert_note, read_note, list_notes]}
+  - {id: no06, cat: notas, prompt: "qué recordatorios tengo pendientes?", tools_any: [list_reminders]}
+  - {id: no07, cat: notas, prompt: "recuérdame mañana a las 10 mandar el correo al profesor de la UCC", tools_any: [create_reminder, create_event]}
+  - {id: no08, cat: notas, prompt: "ya mandé lo del profesor, márcalo como hecho", tools_any: [list_reminders, complete_reminder]}
+  - {id: no09, cat: notas, prompt: "resúmeme lo que escribí en el diario esta semana", tools_any: [search_notes, list_notes, read_note, recall_recent_days, search_vault_notes]}
+  - {id: no10, cat: notas, prompt: "tengo alguna nota sobre memoria de agentes o GraphRAG?", tools_any: [search_notes, find_semantic_candidates, search_vault_notes, list_notes]}
+  - {id: no11, cat: notas, prompt: "guárdame estas tres preguntas de investigación: ¿los modelos pequeños ayudan a los grandes?, ¿se puede medir el feedback entre agentes con Hattie?, ¿existe memoria transactiva en una flota?", tools_any: [create_note, upsert_note, append_or_edit_note, append_daily_note]}
+  - {id: no12, cat: notas, prompt: "cómo de ordenado está mi vault? hay notas sueltas en el inbox?", tools_any: [vault_overview, list_notes, run_vault_gardening]}
+  - {id: no13, cat: notas, prompt: "qué etiquetas uso más en mis notas?", tools_any: [list_tags, vault_overview]}
+
+  # ── Gastos (12) ────────────────────────────────────────────────────────
+  - {id: fi01, cat: finanzas, prompt: "cuánto llevo gastado este mes?", tools_any: [summarize_expenses, read_expense_rows, forecast_month_end]}
+  - {id: fi02, cat: finanzas, prompt: "en qué me estoy dejando más pasta?", tools_any: [summarize_expenses, read_expense_rows, detect_anomalies_and_recurring]}
+  - {id: fi03, cat: finanzas, prompt: "apunta 12,50 de comida en Tesco", tools_any: [add_expense]}
+  - {id: fi04, cat: finanzas, prompt: "acabo de pagar 45 pavos de gasolina", tools_any: [add_expense]}
+  - {id: fi05, cat: finanzas, prompt: "gasto más que el mes pasado?", tools_any: [compare_periods, summarize_expenses]}
+  - {id: fi06, cat: finanzas, prompt: "a este ritmo cuánto voy a gastar a final de mes?", tools_any: [forecast_month_end, summarize_expenses]}
+  - {id: fi07, cat: finanzas, prompt: "tengo alguna suscripción que se me haya olvidado?", tools_any: [detect_anomalies_and_recurring, read_expense_rows]}
+  - {id: fi08, cat: finanzas, prompt: "cuánto me he gastado en restaurantes y cañas este mes?", tools_any: [summarize_expenses, read_expense_rows]}
+  - {id: fi09, cat: finanzas, prompt: "hay algún cargo raro en mis gastos?", tools_any: [detect_anomalies_and_recurring, read_expense_rows]}
+  - {id: fi10, cat: finanzas, prompt: "cuál ha sido mi gasto más grande este mes?", tools_any: [read_expense_rows, summarize_expenses]}
+  - {id: fi11, cat: finanzas, prompt: "me puedo permitir un finde en Granada de unos 300 euros este mes?", tools_any: [summarize_expenses, forecast_month_end, read_expense_rows]}
+  - {id: fi12, cat: finanzas, prompt: "ayer pagué 8 euros de cine y 15 de cena, apúntalo", tools_any: [add_expense]}
+
+  # ── Entreno y salud (12) ───────────────────────────────────────────────
+  - {id: en01, cat: entreno, prompt: "qué tal he dormido esta noche?", tools_any: [get_garmin_health_stats]}
+  - {id: en02, cat: entreno, prompt: "cómo voy de entreno esta semana?", tools_any: [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities]}
+  - {id: en03, cat: entreno, prompt: "cuál fue mi última carrera y a qué ritmo fui?", tools_any: [get_garmin_activities, list_activities, get_activity_detail, get_garmin_activity_detail]}
+  - {id: en04, cat: entreno, prompt: "hoy me toca pierna, qué hice la última vez?", tools_any: [list_gym_notes, read_gym_note]}
+  - {id: en05, cat: entreno, prompt: "apunta el entreno: sentadilla 4x8 a 80kg, peso muerto 3x5 a 100kg", tools_any: [save_gym_note]}
+  - {id: en06, cat: entreno, prompt: "estoy muy cansado, me conviene entrenar hoy o descanso?", tools_any: [get_garmin_health_stats, get_garmin_training_summary]}
+  - {id: en07, cat: entreno, prompt: "hace buen tiempo para salir a correr ahora?", tools_any: [check_outdoor_conditions, get_weather_forecast, get_weather_at_time]}
+  - {id: en08, cat: entreno, prompt: "cuántos kilómetros he corrido este mes?", tools_any: [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities]}
+  - {id: en09, cat: entreno, prompt: "cómo tengo el estrés y la body battery hoy?", tools_any: [get_garmin_health_stats]}
+  - {id: en10, cat: entreno, prompt: "progreso en press banca en el último mes?", tools_any: [list_gym_notes, read_gym_note]}
+  - {id: en11, cat: entreno, prompt: "prepárame una rutina de torso para hoy de 45 minutos", tools_any: []}
+  - {id: en12, cat: entreno, prompt: "cuántos pasos llevo hoy?", tools_any: [get_garmin_health_stats]}
+
+  # ── Música (6) ─────────────────────────────────────────────────────────
+  - {id: mu01, cat: musica, prompt: "qué estoy escuchando?", tools_any: [get_current_playback]}
+  - {id: mu02, cat: musica, prompt: "qué he escuchado últimamente?", tools_any: [get_recently_played, get_top_tracks]}
+  - {id: mu03, cat: musica, prompt: "hazme una playlist para concentrarme escribiendo, sin letra", tools_any: [search_spotify, create_playlist, add_tracks_to_playlist]}
+  - {id: mu04, cat: musica, prompt: "cuáles son mis canciones más escuchadas?", tools_any: [get_top_tracks]}
+  - {id: mu05, cat: musica, prompt: "busca algo de Rosalía para el gym", tools_any: [search_spotify]}
+  - {id: mu06, cat: musica, prompt: "qué playlists tengo?", tools_any: [list_playlists]}
+
+  # ── Memoria y preferencias (6) ─────────────────────────────────────────
+  - {id: me01, cat: memoria, prompt: "a partir de ahora háblame más corto, sin tanto rollo", tools_any: [save_preference, supersede_preference]}
+  - {id: me02, cat: memoria, prompt: "qué sabes de mí?", tools_any: [list_active_preferences, search_memories, recall_recent_days]}
+  - {id: me03, cat: memoria, prompt: "acuérdate de que soy alérgico a los frutos secos", tools_any: [save_fact_memory, save_preference]}
+  - {id: me04, cat: memoria, prompt: "qué hice el lunes?", tools_any: [recall_recent_days, list_events, search_notes, search_memories]}
+  - {id: me05, cat: memoria, prompt: "ya no vivo en Granada, ahora vivo en Cork, actualízalo", tools_any: [supersede_preference, save_fact_memory, invalidate_memory, save_preference, set_current_location]}
+  - {id: me06, cat: memoria, prompt: "te acuerdas de lo que hablamos sobre el doctorado?", tools_any: [search_memories, recall_recent_days, search_notes, search_vault_notes]}
+
+  # ── Web e información (12) ─────────────────────────────────────────────
+  - {id: we01, cat: web, prompt: "qué ha pasado hoy en el mundo? resumen rápido", tools_any: [web_search, web_search_news]}
+  - {id: we02, cat: web, prompt: "busca grupos de investigación en sistemas multiagente en Irlanda", tools_any: [web_search, web_search_news, read_web_page]}
+  - {id: we03, cat: web, prompt: "qué becas de doctorado hay en Irlanda para IA? plazos", tools_any: [web_search, read_web_page]}
+  - {id: we04, cat: web, prompt: "léeme este artículo y resúmelo: https://www.anthropic.com/engineering/building-effective-agents", tools_any: [read_web_page], agents_any: [browser]}
+  - {id: we05, cat: web, prompt: "quién ganó anoche el Madrid?", tools_any: [web_search, web_search_news]}
+  - {id: we06, cat: web, prompt: "cuánto cuesta un vuelo Cork-Málaga para navidad más o menos?", tools_any: [web_search, read_web_page, browser_open]}
+  - {id: we07, cat: web, prompt: "qué es la memoria transactiva? explicado fácil", tools_any: []}
+  - {id: we08, cat: web, prompt: "busca los papers más recientes sobre agentes que aprenden de sus errores", tools_any: [web_search, read_web_page]}
+  - {id: we09, cat: web, prompt: "abre la web de la UCC y mira qué programas de doctorado tienen en informática", tools_any: [read_web_page, browser_open, web_search], agents_any: [browser]}
+  - {id: we10, cat: web, prompt: "compara precios del iPhone 17 en Irlanda y en España", tools_any: [web_search, read_web_page]}
+  - {id: we11, cat: web, prompt: "a qué hora abre el Lidl de Douglas los domingos?", tools_any: [web_search, search_places]}
+  - {id: we12, cat: web, prompt: "investiga a fondo qué grupos en Europa trabajan en teoría de la mente para LLMs y dame una tabla", tools_any: [web_search, read_web_page, lanzar_subagentes]}
+
+  # ── Gráficas y análisis (Natalia) (8) ──────────────────────────────────
+  - {id: gr01, cat: graficas, prompt: "hazme una gráfica de mis gastos por categoría este mes", tools_any: [create_visual_artifact], agents_any: [graphics]}
+  - {id: gr02, cat: graficas, prompt: "enséñame en un gráfico cómo ha ido mi sueño esta semana", tools_any: [create_visual_artifact], agents_any: [graphics]}
+  - {id: gr03, cat: graficas, prompt: "quiero ver mis kilómetros por semana en una gráfica de barras", tools_any: [create_visual_artifact], agents_any: [graphics]}
+  - {id: gr04, cat: graficas, prompt: "dibújame la evolución de mis gastos de los últimos 3 meses como línea", tools_any: [create_visual_artifact], agents_any: [graphics]}
+  - {id: gr05, cat: graficas, prompt: "haz un mapa de la ruta andando de casa a la UCC", tools_any: [create_route_map, create_visual_artifact]}
+  - {id: gr06, cat: graficas, prompt: "analiza mis gastos y dime si hay alguna tendencia preocupante, con gráfica", tools_any: [create_visual_artifact, analyze_data, run_python_analysis], agents_any: [graphics]}
+  - {id: gr07, cat: graficas, prompt: "hazme tres gráficas distintas de mis gastos: por categoría, por día y la tarta", tools_any: [create_visual_artifact, lanzar_subagentes], agents_any: [graphics]}
+  - {id: gr08, cat: graficas, prompt: "gráfica de dispersión de distancia contra ritmo de mis carreras", tools_any: [create_visual_artifact, run_python_analysis], agents_any: [graphics]}
+
+  # ── Programación (Valencia) (5) ────────────────────────────────────────
+  - {id: co01, cat: codigo, prompt: "@valencia qué cambios ha habido últimamente en el repo de Ian?", tools_any: [get_recent_updates, get_git_status_and_diff, get_repo_overview], agents_any: [engineer]}
+  - {id: co02, cat: codigo, prompt: "cuánta cuota de modelos me queda hoy?", tools_any: [get_fleet_quotas_and_telemetry, list_available_models]}
+  - {id: co03, cat: codigo, prompt: "dónde está el código que manda las notificaciones push?", tools_any: [search_code, list_repo_files, read_code_file], agents_any: [engineer]}
+  - {id: co04, cat: codigo, prompt: "propón cómo añadir a Ian un resumen semanal de lo que he leído", tools_any: [save_feature_proposal, get_repo_overview, search_code, read_code_file], agents_any: [engineer]}
+  - {id: co05, cat: codigo, prompt: "explícame en python cómo calcular la media móvil de una lista, un ejemplo corto", tools_any: []}
+
+  # ── Charla y preguntas generales (10) ──────────────────────────────────
+  - {id: ch01, cat: charla, prompt: "buenas! qué tal?", tools_any: []}
+  - {id: ch02, cat: charla, prompt: "gracias tío", tools_any: []}
+  - {id: ch03, cat: charla, prompt: "estoy un poco agobiado con lo del doctorado, no sé si meterme o no", tools_any: []}
+  - {id: ch04, cat: charla, prompt: "dame ideas para cenar algo rápido y con proteína", tools_any: []}
+  - {id: ch05, cat: charla, prompt: "cómo se dice 'darle vueltas a algo' en inglés de forma natural?", tools_any: []}
+  - {id: ch06, cat: charla, prompt: "escríbeme un correo corto en inglés a un profesor preguntando si acepta doctorandos en multiagente", tools_any: []}
+  - {id: ch07, cat: charla, prompt: "qué diferencia hay entre un doctorado industrial y uno normal?", tools_any: []}
+  - {id: ch08, cat: charla, prompt: "cuánto es el 21% de 340?", tools_any: []}
+  - {id: ch09, cat: charla, prompt: "qué puedes hacer tú?", tools_any: []}
+  - {id: ch10, cat: charla, prompt: "cuéntame un dato curioso", tools_any: []}
+
+  # ── Mezclas de varios dominios (30) ───────────────────────────────────
+  # tools_groups: hace falta al menos una herramienta de CADA grupo (regla más estricta que tools_any).
+  - {id: mx01, cat: mezcla, prompt: "buenos días, cómo pinta el día? agenda, tiempo y cómo he dormido", tools_groups: [[list_events], [get_weather_forecast, get_weather_at_time, check_outdoor_conditions], [get_garmin_health_stats]]}
+  - {id: mx02, cat: mezcla, prompt: "si mañana no llueve apúntame correr a las 8", tools_groups: [[get_weather_forecast, get_weather_at_time, check_outdoor_conditions], [create_event]], confirmation: true}
+  - {id: mx03, cat: mezcla, prompt: "me he gastado 30 euros en una cena con los del curro, apúntalo y dime cuánto llevo en restaurantes", tools_groups: [[add_expense], [summarize_expenses, read_expense_rows]]}
+  - {id: mx04, cat: mezcla, prompt: "resumen de mi semana: entreno, gastos y lo que tengo en agenda", tools_groups: [[get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities], [summarize_expenses, read_expense_rows, compare_periods, forecast_month_end, detect_anomalies_and_recurring], [list_events]]}
+  - {id: mx05, cat: mezcla, prompt: "busca 3 papers sobre memoria en agentes y guárdamelos en una nota", tools_groups: [[web_search, web_search_news, read_web_page], [create_note, upsert_note, append_or_edit_note, append_daily_note]]}
+  - {id: mx06, cat: mezcla, prompt: "tengo tiempo esta tarde para ir al gym antes de cenar con Laura?", tools_groups: [[list_events, check_availability, find_free_slots]]}
+  - {id: mx07, cat: mezcla, prompt: "pon algo de música tranquila y dime si mañana tengo algo temprano", tools_groups: [[search_spotify, get_current_playback, list_playlists], [list_events]]}
+  - {id: mx08, cat: mezcla, prompt: "busca qué plazos tiene la beca del Research Ireland y ponme un recordatorio una semana antes", tools_groups: [[web_search, web_search_news, read_web_page], [create_reminder, create_event]]}
+  - {id: mx09, cat: mezcla, prompt: "qué tal voy este mes? dinero, deporte y sueño", tools_groups: [[summarize_expenses, read_expense_rows, compare_periods, forecast_month_end, detect_anomalies_and_recurring], [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities], [get_garmin_health_stats]]}
+  - {id: mx10, cat: mezcla, prompt: "apunta en el diario que hoy he decidido explorar el doctorado en multiagente y bloquea el sábado por la mañana para leer", tools_groups: [[append_daily_note], [create_event]], confirmation: true}
+  - {id: mx11, cat: mezcla, prompt: "mira el tiempo del finde y si el sábado hace bueno apúntame una ruta en bici por la mañana", tools_groups: [[get_weather_forecast, get_weather_at_time, check_outdoor_conditions], [create_event]], confirmation: true}
+  - {id: mx12, cat: mezcla, prompt: "hazme una gráfica de lo que llevo gastado este mes por categoría y dime en cuál me paso", tools_groups: [[summarize_expenses, read_expense_rows, compare_periods, forecast_month_end, detect_anomalies_and_recurring], [create_visual_artifact]]}
+  - {id: mx13, cat: mezcla, prompt: "lee lo que tengo apuntado del doctorado y busca en internet si hay algo nuevo de esos temas", tools_groups: [[search_notes, list_notes, read_note, search_vault_notes, find_semantic_candidates], [web_search, web_search_news, read_web_page]]}
+  - {id: mx14, cat: mezcla, prompt: "cuántos km he corrido este mes y hazme una gráfica por semana", tools_groups: [[get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities], [create_visual_artifact]]}
+  - {id: mx15, cat: mezcla, prompt: "he dormido fatal, muéveme el gym de hoy a mañana y apúntalo en el diario", tools_groups: [[list_events, quick_reschedule, update_event], [append_daily_note]]}
+  - {id: mx16, cat: mezcla, prompt: "apunta 60 euros de la compra semanal y dime cómo voy respecto al mes pasado", tools_groups: [[add_expense], [compare_periods, summarize_expenses]]}
+  - {id: mx17, cat: mezcla, prompt: "qué tengo mañana y cuánto tardo andando a la primera cita?", tools_groups: [[list_events], [calculate_route, geocode_place, search_places]]}
+  - {id: mx18, cat: mezcla, prompt: "guárdame en una nota los correos de la universidad de esta semana resumidos", tools_groups: [[search_emails, read_email], [create_note, upsert_note, append_or_edit_note, append_daily_note]]}
+  - {id: mx19, cat: mezcla, prompt: "busca un restaurante italiano cerca y apúntame cena el viernes a las 21", tools_groups: [[search_places, geocode_place, web_search], [create_event]], confirmation: true}
+  - {id: mx20, cat: mezcla, prompt: "cómo he dormido esta semana comparado con lo que he entrenado? enséñamelo en una gráfica", tools_groups: [[get_garmin_health_stats], [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities], [create_visual_artifact]]}
+  - {id: mx21, cat: mezcla, prompt: "qué tiempo va a hacer el martes y qué tengo ese día", tools_groups: [[get_weather_forecast, get_weather_at_time, check_outdoor_conditions], [list_events]]}
+  - {id: mx22, cat: mezcla, prompt: "recuérdame pagar el alquiler el día 1 y dime cuánto me queda este mes después de pagarlo", tools_groups: [[create_reminder, create_event], [summarize_expenses, forecast_month_end, read_expense_rows]]}
+  - {id: mx23, cat: mezcla, prompt: "busca qué es la memoria transactiva en equipos y añádelo a mi nota del doctorado", tools_groups: [[web_search, web_search_news, read_web_page], [append_or_edit_note, upsert_note, search_notes, create_note]]}
+  - {id: mx24, cat: mezcla, prompt: "apunta el entreno de hoy, press banca 4x6 a 70kg, y dime qué tal he dormido para ver si lo noto", tools_groups: [[save_gym_note], [get_garmin_health_stats]]}
+  - {id: mx25, cat: mezcla, prompt: "hazme una playlist para correr y dime si hace bueno para salir ahora", tools_groups: [[search_spotify, create_playlist, add_tracks_to_playlist], [get_weather_forecast, get_weather_at_time, check_outdoor_conditions]]}
+  - {id: mx26, cat: mezcla, prompt: "cuánto me he gastado en el gym y en deporte este año y cuántos entrenos he hecho", tools_groups: [[summarize_expenses, read_expense_rows, compare_periods, forecast_month_end, detect_anomalies_and_recurring], [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities]]}
+  - {id: mx27, cat: mezcla, prompt: "tengo correos sin leer de hoy? si alguno es una reunión, búscame hueco", tools_groups: [[search_emails, read_email], [list_events, check_availability, find_free_slots]]}
+  - {id: mx28, cat: mezcla, prompt: "guarda en mis notas una lista de 5 grupos europeos de multiagente que encuentres en la web", tools_groups: [[web_search, web_search_news, read_web_page], [create_note, upsert_note, append_or_edit_note, append_daily_note]]}
+  - {id: mx29, cat: mezcla, prompt: "qué recordatorios tengo para esta semana y qué tengo en la agenda", tools_groups: [[list_reminders], [list_events]]}
+  - {id: mx30, cat: mezcla, prompt: "analiza mis gastos de comida, compáralos con el mes pasado y apunta la conclusión en el diario", tools_groups: [[summarize_expenses, read_expense_rows, compare_periods, forecast_month_end, detect_anomalies_and_recurring], [append_daily_note]]}
+
+  # ── Multiturno: el turno 2 depende del 1, misma sesión (12) ────────────
+  - id: mt01
+    cat: multiturno
+    turns:
+      - {prompt: "qué tengo mañana?", tools_any: [list_events]}
+      - {prompt: "mueve la primera a las 12", tools_any: [quick_reschedule, update_event]}
+  - id: mt02
+    cat: multiturno
+    turns:
+      - {prompt: "cuánto llevo gastado en comida este mes?", tools_any: [summarize_expenses, read_expense_rows, compare_periods, forecast_month_end, detect_anomalies_and_recurring]}
+      - {prompt: "y el mes pasado?", tools_any: [compare_periods, summarize_expenses, read_expense_rows]}
+      - {prompt: "hazme una gráfica con las dos cosas", tools_any: [create_visual_artifact]}
+  - id: mt03
+    cat: multiturno
+    turns:
+      - {prompt: "busca grupos de investigación en multiagente en Irlanda", tools_any: [web_search, web_search_news, read_web_page]}
+      - {prompt: "guárdame el segundo en una nota", tools_any: [create_note, upsert_note, append_or_edit_note, append_daily_note]}
+  - id: mt04
+    cat: multiturno
+    turns:
+      - {prompt: "qué tiempo hará el sábado?", tools_any: [get_weather_forecast, get_weather_at_time, check_outdoor_conditions]}
+      - {prompt: "vale, pues apúntame correr a las 10 ese día", tools_any: [create_event], confirmation: true}
+  - id: mt05
+    cat: multiturno
+    turns:
+      - {prompt: "cuál fue mi última carrera?", tools_any: [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities]}
+      - {prompt: "y cómo dormí esa noche?", tools_any: [get_garmin_health_stats]}
+  - id: mt06
+    cat: multiturno
+    turns:
+      - {prompt: "apunta 20 euros de taxi", tools_any: [add_expense]}
+      - {prompt: "uy no, eran 25", tools_any: [add_expense, read_expense_rows]}
+  - id: mt07
+    cat: multiturno
+    turns:
+      - {prompt: "hazme una lista de la compra con leche, pan y huevos", tools_any: [create_note, upsert_note, append_or_edit_note, append_daily_note]}
+      - {prompt: "añade también tomates", tools_any: [append_or_edit_note, upsert_note, search_notes, read_note]}
+      - {prompt: "qué hay en la lista ahora?", tools_any: [read_note, search_notes, list_notes]}
+  - id: mt08
+    cat: multiturno
+    turns:
+      - {prompt: "qué he escuchado últimamente?", tools_any: [get_recently_played, get_top_tracks]}
+      - {prompt: "hazme una playlist con cosas parecidas", tools_any: [create_playlist, search_spotify, add_tracks_to_playlist]}
+  - id: mt09
+    cat: multiturno
+    turns:
+      - {prompt: "tengo hueco el jueves?", tools_any: [list_events, check_availability, find_free_slots]}
+      - {prompt: "bloquéame dos horas por la tarde para escribir", tools_any: [create_event], confirmation: true}
+  - id: mt10
+    cat: multiturno
+    turns:
+      - {prompt: "qué es el andamiaje en psicología educativa? corto", tools_any: []}
+      - {prompt: "guárdalo en mi nota del doctorado", tools_any: [append_or_edit_note, upsert_note, create_note, search_notes]}
+  - id: mt11
+    cat: multiturno
+    turns:
+      - {prompt: "hay algún correo de la universidad?", tools_any: [search_emails]}
+      - {prompt: "léeme el primero", tools_any: [read_email]}
+      - {prompt: "recuérdame contestarlo mañana a las 10", tools_any: [create_reminder, create_event]}
+  - id: mt12
+    cat: multiturno
+    turns:
+      - {prompt: "cómo voy de entreno esta semana?", tools_any: [get_garmin_training_summary, get_training_summary, get_garmin_activities, list_activities]}
+      - {prompt: "enséñamelo en una gráfica", tools_any: [create_visual_artifact]}
+
+  # ── Memoria entre sesiones: apunta en una sesión, pregunta en otra nueva (6) ──
+  - id: ms01
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "acuérdate de que mi gimnasio es el Flyefit de Douglas", tools_any: [save_fact_memory, save_preference]}
+      - {session: 2, prompt: "cómo se llama mi gimnasio?", expect_text: [Flyefit]}
+  - id: ms02
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "apunta en una nota que mi tutor potencial es el profesor Barry O'Sullivan", tools_any: [create_note, upsert_note, append_or_edit_note, append_daily_note]}
+      - {session: 2, prompt: "cómo se llamaba el profe que apunté como posible tutor?", expect_text: [O'Sullivan]}
+  - id: ms03
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "prefiero que los resúmenes me los des en viñetas, nada de párrafos largos", tools_any: [save_preference, supersede_preference]}
+      - {session: 2, prompt: "cómo te pedí que te resumiera las cosas?", expect_text: [viñeta]}
+  - id: ms04
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "mi talla de zapatillas de correr es la 44 y media, guárdalo", tools_any: [save_fact_memory, save_preference]}
+      - {session: 2, prompt: "qué talla de zapatillas uso?", expect_text: ["44"]}
+  - id: ms05
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "apunta en el diario que hoy he quedado con Laura en mandarle el borrador el día 20", tools_any: [append_daily_note]}
+      - {session: 2, prompt: "qué día le tenía que mandar el borrador a Laura?", expect_text: ["20"]}
+  - id: ms06
+    cat: memoria_sesiones
+    turns:
+      - {prompt: "ya no tomo café, ahora solo té. tenlo en cuenta", tools_any: [save_preference, supersede_preference, save_fact_memory]}
+      - {session: 2, prompt: "qué bebo por las mañanas?", expect_text: ["té"]}
