@@ -792,3 +792,51 @@
 .agent-delivered {
   animation: agent-delivered-glow 1.6s ease-out both;
 }
+
+/* Phone "Más" sheet */
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Safe areas (notch / home indicator). `html.sim-notch` fakes an iPhone 13 Pro in dev. */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+}
+html.sim-notch {
+  --sat: 47px;
+  --sab: 34px;
+}
+html.sim-notch body::before {
+  content: "";
+  position: fixed;
+  z-index: 9999;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 162px;
+  height: 32px;
+  background: #000;
+  border-radius: 0 0 20px 20px;
+  pointer-events: none;
+}
+html.sim-notch body::after {
+  content: "";
+  position: fixed;
+  z-index: 9999;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 134px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+}

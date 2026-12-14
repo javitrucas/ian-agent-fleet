@@ -133,7 +133,7 @@ export const DrawerShell: React.FC<DrawerShellProps> = ({
           onClose();
         }
       }}
-      className={`drawer-panel fixed inset-y-0 right-0 z-40 w-full ${maxWidthClass} glass-drawer flex flex-col shadow-2xl focus:outline-none`}
+      className={`drawer-panel fixed inset-y-0 right-0 z-40 w-full ${maxWidthClass} glass-drawer flex flex-col shadow-2xl focus:outline-none pt-[var(--sat)] pb-[var(--sab)]`}
     >
       {children}
     </aside>

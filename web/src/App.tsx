@@ -29,7 +29,7 @@ import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { AgentSwarmLayer } from "./components/AgentSwarmLayer";
 import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
-import { ConfirmClearButton, usePresence } from "./components/uiMotion";
+import { usePresence } from "./components/uiMotion";
 import { useChatStream } from "./hooks/useChatStream";
 import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
@@ -42,6 +42,9 @@ import { ConversationSidebar } from "./components/chat/ConversationSidebar";
 import { QuickActions } from "./components/chat/QuickActions";
 import { SuggestionChips } from "./components/chat/SuggestionChips";
 import { TurnSummary } from "./components/chat/TurnSummary";
+import { MiniOrb } from "./components/chat/MiniOrb";
+import { ConversationMenu } from "./components/chat/ConversationMenu";
+import { MobileTabBar } from "./components/MobileTabBar";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -198,14 +201,20 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
           </div>
         )}
 
-        <div className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+        <div className={`flex ${m.role === "user" ? "flex-col items-end" : "items-start gap-2.5"}`}>
+          {m.role === "assistant" && (
+            <span className="hidden sm:inline-flex mt-1">
+              <MiniOrb agentId={prof.id} size={32} />
+            </span>
+          )}
           <div
             data-agent-result-anchor={m.role === "assistant" ? "" : undefined}
             className={`${
               m.role === "user"
-                ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl px-4 py-2.5 text-sm text-slate-100"
-                : "w-full bg-white/[0.03] border border-white/8 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100"
+                ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-slate-100"
+                : "flex-1 min-w-0 bg-white/[0.03] border border-white/8 border-l-2 rounded-2xl rounded-tl-md px-4 sm:px-5 py-3.5 text-sm text-slate-100"
             } ${m.in_active_context ? "" : "opacity-60"}`}
+            style={m.role === "assistant" ? { borderLeftColor: prof.color } : undefined}
           >
             <div className="flex items-center justify-between gap-3 mb-1.5">
               {m.role === "user" ? (
@@ -215,6 +224,22 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
                   <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  {(() => {
+                    const helpers = Array.from(new Set(m.agents_used || [])).filter(
+                      (a) => a !== prof.id && a !== "orchestrator" && a in ROLE_PROFILES,
+                    );
+                    if (helpers.length === 0) return null;
+                    return (
+                      <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-500">
+                        con
+                        <span className="inline-flex -space-x-1.5">
+                          {helpers.map((a) => (
+                            <MiniOrb key={a} agentId={a} size={18} />
+                          ))}
+                        </span>
+                      </span>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -281,13 +306,14 @@ export function App() {
     }
   });
   const [conversations, setConversations] = useState<ChatConversationItem[]>([]);
-  const [historyOpen, setHistoryOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem("ian_history_open") === "1" && window.innerWidth >= 1024;
-    } catch {
-      return false;
-    }
-  });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [isPhone, setIsPhone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const on = () => setIsPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [searchFocusToken, setSearchFocusToken] = useState(0);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   const scrollTargetRef = useRef<{ sid: string; id: string; expanded: boolean } | null>(null);
@@ -889,14 +915,6 @@ export function App() {
   );
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem("ian_history_open", historyOpen ? "1" : "0");
-    } catch {
-      // ignore storage failure
-    }
-  }, [historyOpen]);
-
-  useEffect(() => {
     const target = scrollTargetRef.current;
     if (!target || target.sid !== activeSessionId || messages.length === 0) return;
     const el = chatScrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target.id)}"]`);
@@ -1405,13 +1423,93 @@ export function App() {
   const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
   const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
 
+  const conversationMenu = (
+  <ConversationMenu
+    title={
+      conversations.find((c) => c.session_id === activeSessionId)?.title ||
+      (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")
+    }
+    contextInfo={messages.length > 0 ? `ctx ${maxHistoryContext}` : undefined}
+    canClear={messages.length > 0}
+    onNew={handleCreateConversation}
+    onRename={(t) => handleRenameConversation(activeSessionId, t)}
+    onClear={handleClearHistory}
+    onOpenHistory={() => setHistoryOpen(true)}
+  />
+  );
+
+  const bellButton = (
+    <button
+      type="button"
+      onClick={() => toggleDrawer("notifications")}
+      aria-label="Abrir buzón de avisos y recordatorios"
+      className={`relative pressable glass-pill min-w-[42px] min-h-[42px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
+        openDrawer === "notifications"
+          ? "border-amber-400/50 text-amber-200 bg-white/10"
+          : "text-slate-300 hover:text-white hover:border-white/25"
+      }`}
+    >
+      <Bell className="w-4 h-4" aria-hidden="true" />
+      {(notificationsData?.unread_count || 0) > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-semibold flex items-center justify-center leading-none shadow">
+          {notificationsData!.unread_count > 9 ? "9+" : notificationsData!.unread_count}
+        </span>
+      )}
+    </button>
+  );
+
+  const historySidebar = (
+    <ConversationSidebar
+      open={historyOpen}
+      onClose={() => setHistoryOpen(false)}
+      conversations={conversations}
+      activeSessionId={activeSessionId}
+      onSelect={(sid) => {
+        handleSelectConversation(sid);
+        setHistoryOpen(false);
+      }}
+      overlay
+      onCreate={() => {
+        handleCreateConversation();
+        setHistoryOpen(false);
+      }}
+      onRename={handleRenameConversation}
+      onDelete={handleDeleteConversation}
+      onOpenResult={(sid, messageId) => {
+        handleOpenSearchResult(sid, messageId);
+        setHistoryOpen(false);
+      }}
+      searchFocusToken={searchFocusToken}
+    />
+  );
+
   return (
     <div className="relative h-dvh w-screen overflow-hidden flex flex-col">
       {/* Warm atmospheric spotlight layer */}
       <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
-      <header className="relative z-20 shrink-0 flex items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
+      {/* Phone header: one row under the notch (safe-area) */}
+      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,var(--sat))] border-b border-white/8">
+        {page === "chat" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="Mostrar historial de conversaciones"
+              className="pressable glass-pill w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-slate-300"
+            >
+              <PanelLeft className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <div className="flex-1 min-w-0 text-[13px]">{conversationMenu}</div>
+          </>
+        ) : (
+          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-slate-100">{page === "agents" ? "Agentes" : "Vida"}</h1>
+        )}
+        {bellButton}
+      </header>
+
+      <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,var(--sat))] border-b border-white/8">
         <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-slate-400">
           <span
             aria-hidden="true"
@@ -1452,23 +1550,7 @@ export function App() {
 
         <div className="flex items-center gap-2">
           <BrowserStatusPill />
-          <button
-            type="button"
-            onClick={() => toggleDrawer("notifications")}
-            aria-label="Abrir buzón de avisos y recordatorios"
-            className={`relative pressable glass-pill min-w-[42px] min-h-[42px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-              openDrawer === "notifications"
-                ? "border-amber-400/50 text-amber-200 bg-white/10"
-                : "text-slate-300 hover:text-white hover:border-white/25"
-            }`}
-          >
-            <Bell className="w-4 h-4" aria-hidden="true" />
-            {(notificationsData?.unread_count || 0) > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-semibold flex items-center justify-center leading-none shadow">
-                {notificationsData!.unread_count > 9 ? "9+" : notificationsData!.unread_count}
-              </span>
-            )}
-          </button>
+          {bellButton}
 
           <div className="relative" ref={menuRef}>
             <button
@@ -1652,20 +1734,8 @@ export function App() {
           aria-label="Conversación con Ian"
           className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
-          <ConversationSidebar
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            conversations={conversations}
-            activeSessionId={activeSessionId}
-            onSelect={handleSelectConversation}
-            onCreate={handleCreateConversation}
-            onRename={handleRenameConversation}
-            onDelete={handleDeleteConversation}
-            onOpenResult={handleOpenSearchResult}
-            searchFocusToken={searchFocusToken}
-          />
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
@@ -1677,36 +1747,12 @@ export function App() {
               >
                 <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
-              <span className="flex items-center gap-1.5 min-w-0 px-1 text-slate-200">
-                <MessageSquare className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                <span className="truncate font-medium max-w-[130px] sm:max-w-[260px]">
-                  {conversations.find((c) => c.session_id === activeSessionId)?.title ||
-                    (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")}
-                </span>
-              </span>
-
-              <button
-                type="button"
-                onClick={handleCreateConversation}
-                aria-label="Nueva conversación"
-                title="Crear nueva conversación"
-                className="pressable px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 inline-flex items-center gap-1 shrink-0"
-              >
-                <Plus className="w-3 h-3" aria-hidden="true" />
-                <span className="hidden sm:inline">Nueva</span>
-              </button>
+              {conversationMenu}
             </div>
 
-            {messages.length > 0 ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="hidden sm:inline text-[10.5px] text-slate-500">
-                  {messages.length} msgs · ctx {maxHistoryContext}
-                </span>
-                <ConfirmClearButton onConfirm={handleClearHistory} variant="ghost" />
-              </div>
-            ) : (
-              <span className="text-[10.5px] text-slate-500 shrink-0">Hilo limpio</span>
-            )}
+            <span className="text-[10.5px] text-slate-500 shrink-0">
+              {messages.length > 0 ? `${messages.length} msgs` : "Hilo limpio"}
+            </span>
           </div>
 
           <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
@@ -1846,7 +1892,7 @@ export function App() {
           </div>
 
           {/* Sticky Centered Composer */}
-          <div className="w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,env(safe-area-inset-bottom))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
+          <div className="w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,var(--sab))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
             {liveJobsSnap.running.filter((j) => j.mode === "background").length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 {liveJobsSnap.running
@@ -2035,8 +2081,8 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder="Escríbele a Ian…  (@ especialista · / comandos)"
-                  className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
+                  placeholder={isPhone ? "Escríbele a Ian…" : "Escríbele a Ian…  (@ especialista · / comandos)"}
+                  className="flex-1 bg-transparent text-base md:text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
 
@@ -2066,47 +2112,24 @@ export function App() {
             </form>
           </div>
 
-          {/* Mobile Thumb Navigation Dock: 1-tap access to Chat & primary Drawers */}
-          <nav
-            aria-label="Navegación rápida móvil"
-            className="md:hidden shrink-0 border-t border-white/10 bg-black/25 backdrop-blur-md px-2 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1"
-          >
-            {(
-              [
-                { id: "chat", label: "Chat", icon: MessageSquare, activeColor: "text-amber-200" },
-                { id: "calendar", label: "Agenda", icon: Calendar, activeColor: "text-sky-300" },
-                { id: "notes", label: "Notas", icon: BookOpen, activeColor: "text-amber-300" },
-                { id: "finances", label: "Finanzas", icon: Wallet, activeColor: "text-emerald-300" },
-                { id: "settings", label: "Ajustes", icon: SlidersHorizontal, activeColor: "text-orange-300" },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const isActive = tab.id === "chat" ? openDrawer === null : openDrawer === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    if (tab.id === "chat") {
-                      setOpenDrawer(null);
-                    } else {
-                      toggleDrawer(tab.id);
-                    }
-                  }}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`pressable min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
-                    isActive ? `${tab.activeColor} bg-white/[0.06]` : "text-slate-400"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" aria-hidden="true" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
           </div>
         </section>
       </main>
+
+      <MobileTabBar
+        page={page}
+        openDrawer={openDrawer}
+        groups={DRAWER_MENU_GROUPS}
+        onPage={(p) => {
+          setOpenDrawer(null);
+          setPage(p);
+        }}
+        onDrawer={(kind) => {
+          if (openDrawer !== kind) toggleDrawer(kind);
+        }}
+      />
+
+      {historySidebar}
 
       <AgentSwarmLayer
         enabled={swarmEnabled}
