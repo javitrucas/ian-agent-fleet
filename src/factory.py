@@ -24,7 +24,7 @@ from src.core.autonomy import FleetAutonomyEngine
 from src.core.background_jobs import LiveAgentTracker
 from src.core.push import PushService
 from src.core.budget import BudgetGuard
-from src.core import user_location
+from src.core import live_location, user_location
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
@@ -318,6 +318,7 @@ def build_app_container(settings: Settings) -> AppContainer:
     )
 
     user_location.configure(db, weather_service=weather_service, maps_service=maps_service)
+    live_location.configure(db, maps_service=maps_service)
 
     context_snapshot = ContextSnapshotService(
         cache_path=settings.db_path.parent / "context_snapshot.json",

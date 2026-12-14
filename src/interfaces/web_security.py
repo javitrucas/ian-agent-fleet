@@ -18,6 +18,8 @@ rebinding. This module adds:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hmac
 import logging
 import secrets
@@ -72,6 +74,13 @@ def _token_ok(request: Request, token: str) -> bool:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer ") and hmac.compare_digest(auth[7:].strip(), token):
         return True
+    if auth.lower().startswith("basic "):
+        # OwnTracks (iPhone location) only speaks HTTP Basic: any user name, password = token.
+        try:
+            _, _, password = base64.b64decode(auth[6:].strip()).decode("utf-8").partition(":")
+        except (binascii.Error, UnicodeDecodeError):
+            return False
+        return bool(password) and hmac.compare_digest(password, token)
     cookie = request.cookies.get(SESSION_COOKIE, "")
     return bool(cookie) and hmac.compare_digest(cookie, token)
 

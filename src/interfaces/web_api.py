@@ -10,6 +10,7 @@ import html as html_lib
 import json
 import logging
 import mimetypes
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -20,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.core.stt import STT_FAILURE_REPLY, TranscriptionError, report_stt_failure
+from src.core import live_location
 from src.core.client_location import set_client_location
 from src.core.user_location import get_location as get_user_location
 from src.core.user_location import update_from_coordinates_async
@@ -63,6 +65,30 @@ class NoteLinkReview(BaseModel):
     source: str = Field(min_length=1, max_length=400)
     target: str = Field(min_length=1, max_length=400)
     action: Literal["accept", "reject", "link"]
+
+
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_NOISE_RE = re.compile(r"[*_`#>|~]+")
+
+
+def speech_text(markdown: str, max_chars: int = 700) -> str:
+    """Markdown reply → something Siri can read aloud (no symbols, links or tables, not too long)."""
+    text = re.sub(r"```.*?```", " ", markdown or "", flags=re.DOTALL)
+    text = _MD_LINK_RE.sub(r"\1", text)
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or set(line) <= set("-|: "):
+            continue
+        line = re.sub(r"^[-*•]\s+|^\d+\.\s+", "", line)
+        if "|" in line:  # table row → "a, b, c"
+            line = ", ".join(cell.strip() for cell in line.strip("|").split("|") if cell.strip())
+        lines.append(_MD_NOISE_RE.sub("", line).strip())
+    spoken = ". ".join(ln.rstrip(".:") for ln in lines if ln)
+    if len(spoken) > max_chars:
+        cut = spoken[:max_chars].rsplit(". ", 1)[0]
+        spoken = f"{cut}. Te dejo el resto en el chat."
+    return spoken
 
 
 # Root files of the built SPA (from web/public) that the browser/iOS fetch by fixed URL.
@@ -938,6 +964,48 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     async def get_current_location() -> dict[str, Any]:
         """Javi's last known location (city + time zone) used by the whole fleet."""
         return {"location": get_user_location()}
+
+    # --- iPhone integrations: Siri shortcut and OwnTracks live location --------------------
+
+    @app.post("/api/shortcuts/ask")
+    async def shortcut_ask(payload: dict[str, Any]) -> dict[str, Any]:
+        """"Oye Siri, Ian": the Shortcut dictates, posts the text and speaks back `reply`.
+
+        Same conversation as the web chat (Principal), so the exchange also shows up in the app.
+        """
+        text = str(payload.get("text") or payload.get("message") or "").strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="No he oído nada.")
+        session_id = str(payload.get("session_id") or _DEFAULT_WEB_SESSION)
+        result = await asyncio.to_thread(container.orchestrator.handle_user_message, session_id, text[:4000], None)
+        full = str(result.reply or "").strip()
+        return {"reply": speech_text(full) or "Hecho.", "full_reply": full}
+
+    @app.post("/api/owntracks")
+    async def owntracks(payload: dict[str, Any]) -> list[Any]:
+        """OwnTracks HTTP mode (iPhone, background). Must answer a JSON array."""
+        kind = str(payload.get("_type") or "")
+        if kind == "location":
+            await asyncio.to_thread(
+                live_location.record_fix,
+                payload.get("lat"),
+                payload.get("lon"),
+                ts=payload.get("tst"),
+                accuracy_m=payload.get("acc"),
+                battery=payload.get("batt"),
+                velocity_kmh=payload.get("vel"),
+                regions=[str(r) for r in payload.get("inregions") or []],
+            )
+        elif kind == "transition":
+            await asyncio.to_thread(
+                live_location.record_transition,
+                str(payload.get("event") or ""),
+                str(payload.get("desc") or ""),
+                ts=payload.get("tst"),
+                latitude=payload.get("lat"),
+                longitude=payload.get("lon"),
+            )
+        return []
 
     @app.post("/api/location")
     async def post_current_location(payload: dict[str, Any]) -> dict[str, Any]:
