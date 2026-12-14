@@ -27,9 +27,9 @@ import {
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { AgentSwarmLayer } from "./components/AgentSwarmLayer";
-import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
+import { IanFace, ROLE_PROFILES, type AvatarRole, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
-import { ConfirmClearButton, usePresence } from "./components/uiMotion";
+import { usePresence } from "./components/uiMotion";
 import { useChatStream } from "./hooks/useChatStream";
 import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
@@ -42,6 +42,11 @@ import { ConversationSidebar } from "./components/chat/ConversationSidebar";
 import { QuickActions } from "./components/chat/QuickActions";
 import { SuggestionChips } from "./components/chat/SuggestionChips";
 import { TurnSummary } from "./components/chat/TurnSummary";
+import { Aquarium } from "./components/chat/Aquarium";
+import { MiniOrb } from "./components/chat/MiniOrb";
+import { ConversationMenu } from "./components/chat/ConversationMenu";
+import { mentionedAgent } from "./components/chat/agentMeta";
+import { useReducedMotion } from "./components/uiMotion";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -136,6 +141,18 @@ const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.Compone
 
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
 
+/** The aquarium needs room for two lanes beside the chat column. */
+function useWideScreen(query = "(min-width: 1024px)"): boolean {
+  const [wide, setWide] = useState(() => (typeof window !== "undefined" ? window.matchMedia(query).matches : false));
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return wide;
+}
+
 function getSpanishGreeting(): string {
   const h = new Date().getHours();
   if (h >= 6 && h < 13) return "Buenos días, Javi.";
@@ -198,14 +215,20 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
           </div>
         )}
 
-        <div className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+        <div className={`flex ${m.role === "user" ? "flex-col items-end" : "items-start gap-2.5"}`}>
+          {m.role === "assistant" && (
+            <span className="hidden sm:inline-flex mt-1">
+              <MiniOrb agentId={prof.id} size={32} />
+            </span>
+          )}
           <div
             data-agent-result-anchor={m.role === "assistant" ? "" : undefined}
             className={`${
               m.role === "user"
-                ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl px-4 py-2.5 text-sm text-slate-100"
-                : "w-full bg-white/[0.03] border border-white/8 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100"
+                ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-slate-100"
+                : "flex-1 min-w-0 bg-white/[0.03] border border-white/8 border-l-2 rounded-2xl rounded-tl-md px-4 sm:px-5 py-3.5 text-sm text-slate-100"
             } ${m.in_active_context ? "" : "opacity-60"}`}
+            style={m.role === "assistant" ? { borderLeftColor: prof.color } : undefined}
           >
             <div className="flex items-center justify-between gap-3 mb-1.5">
               {m.role === "user" ? (
@@ -215,6 +238,22 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
                   <AgentTitle name={prof.name} profession={prof.profession} color={prof.color} compact />
+                  {(() => {
+                    const helpers = Array.from(new Set(m.agents_used || [])).filter(
+                      (a) => a !== prof.id && a !== "orchestrator" && a in ROLE_PROFILES,
+                    );
+                    if (helpers.length === 0) return null;
+                    return (
+                      <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-500">
+                        con
+                        <span className="inline-flex -space-x-1.5">
+                          {helpers.map((a) => (
+                            <MiniOrb key={a} agentId={a} size={18} />
+                          ))}
+                        </span>
+                      </span>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -358,6 +397,13 @@ export function App() {
   const speakingTimeoutRef = useRef<number | null>(null);
   const auraRef = useRef<HTMLDivElement | null>(null);
   const voiceEnergyRef = useRef<number>(0);
+  const isWideScreen = useWideScreen();
+  // In the aquarium layout the history is an overlay: never restore it open on load.
+  useEffect(() => {
+    if (isWideScreen) setHistoryOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const reducedMotion = useReducedMotion();
   const voiceBarRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   // Stable refs for callbacks & abort controllers
@@ -1402,8 +1448,65 @@ export function App() {
           ]),
         )
       : [];
+  const aquariumMode = isWideScreen;
+  const isBusy = avatarState === "thinking" || avatarState === "working";
+  const knownRole = (a: string | undefined | null): a is AvatarRole => Boolean(a && a in ROLE_PROFILES);
+  const lastUserText = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i].content;
+    return "";
+  })();
+  const lastAssistantAgent = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "assistant") return messages[i].agent_id;
+    return null;
+  })();
+  const directAgent = mentionedAgent(lastUserText);
+  const busySpecialists = activeAgents.filter((a): a is AvatarRole => a !== "orchestrator" && knownRole(a));
+  const aquariumSpeaker: AvatarRole = isBusy
+    ? knownRole(directAgent) && (busySpecialists.length === 0 || busySpecialists.includes(directAgent))
+      ? directAgent
+      : "orchestrator"
+    : streamingContent && knownRole(streamingAgent)
+      ? streamingAgent
+      : knownRole(lastAssistantAgent)
+        ? lastAssistantAgent
+        : "orchestrator";
+  const aquariumHelpers: AvatarRole[] = isBusy ? busySpecialists.filter((a) => a !== aquariumSpeaker) : [];
+  const aquariumSayings: Partial<Record<string, string>> = {};
+  for (const st of processSteps) {
+    if (st.status === "active") aquariumSayings[st.agent && knownRole(st.agent) ? st.agent : "orchestrator"] = st.label;
+  }
+  if (isBusy && !aquariumSayings[aquariumSpeaker]) aquariumSayings[aquariumSpeaker] = activeToolLabel || "";
+  const nextReminder =
+    (notificationsData?.reminders || [])
+      .filter((r) => r.status === "pending" && r.due_at)
+      .sort((a, b) => a.due_at.localeCompare(b.due_at))[0] || null;
   const activeLeadId = activeAgents[activeAgents.length - 1] || "orchestrator";
   const activeLead = ROLE_PROFILES[activeLeadId as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator;
+
+  const historySidebar = (
+    <ConversationSidebar
+      open={historyOpen}
+      onClose={() => setHistoryOpen(false)}
+      conversations={conversations}
+      activeSessionId={activeSessionId}
+      onSelect={(sid) => {
+        handleSelectConversation(sid);
+        if (aquariumMode) setHistoryOpen(false);
+      }}
+      overlay={aquariumMode}
+      onCreate={() => {
+        handleCreateConversation();
+        if (aquariumMode) setHistoryOpen(false);
+      }}
+      onRename={handleRenameConversation}
+      onDelete={handleDeleteConversation}
+      onOpenResult={(sid, messageId) => {
+        handleOpenSearchResult(sid, messageId);
+        if (aquariumMode) setHistoryOpen(false);
+      }}
+      searchFocusToken={searchFocusToken}
+    />
+  );
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden flex flex-col">
@@ -1569,7 +1672,29 @@ export function App() {
           isResizingStage ? "cursor-col-resize select-none" : ""
         }`}
       >
+        {aquariumMode && (
+          <Aquarium
+            chatRef={chatSectionRef}
+            speaker={aquariumSpeaker}
+            helpers={aquariumHelpers}
+            sayings={aquariumSayings}
+            busy={isBusy}
+            state={avatarState}
+            paused={stageCovered || page !== "chat"}
+            reducedMotion={reducedMotion}
+            voiceEnergyRef={voiceEnergyRef}
+            nextReminder={nextReminder}
+            onOpenReminders={() => {
+              if (openDrawer !== "notifications") toggleDrawer("notifications");
+            }}
+            errorMessage={errorMsg}
+            onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
+            onInspect={openAgentInspector}
+          />
+        )}
+
         {/* Left Living Fleet Stage (compact horizontal dock on mobile, drifting orbital spheres on desktop) */}
+        {!aquariumMode && (
         <aside
           aria-label="Flota de agentes"
           style={{ "--stage-width": `${stageWidthPct}%` } as React.CSSProperties}
@@ -1603,8 +1728,10 @@ export function App() {
             onInterruptVoice={() => stopAudioPlayback(true)}
           />
         </aside>
+        )}
 
         {/* Tactile Draggable Split Handle (Desktop) */}
+        {!aquariumMode && (
         <div
           role="separator"
           tabIndex={0}
@@ -1645,25 +1772,19 @@ export function App() {
             }`}
           />
         </div>
+        )}
 
         {/* Central Chat Column (Gemini / ChatGPT style reading flow + Multi-Conversation Bar) */}
         <section
           ref={chatSectionRef}
           aria-label="Conversación con Ian"
-          className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
+          className={
+            aquariumMode
+              ? "relative z-10 mx-auto h-full min-h-0 flex w-[min(880px,calc(100%-400px))] bg-[color:var(--glass-bg)] backdrop-blur-md border-x border-[color:var(--border-subtle)]"
+              : `flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`
+          }
         >
-          <ConversationSidebar
-            open={historyOpen}
-            onClose={() => setHistoryOpen(false)}
-            conversations={conversations}
-            activeSessionId={activeSessionId}
-            onSelect={handleSelectConversation}
-            onCreate={handleCreateConversation}
-            onRename={handleRenameConversation}
-            onDelete={handleDeleteConversation}
-            onOpenResult={handleOpenSearchResult}
-            searchFocusToken={searchFocusToken}
-          />
+          {!aquariumMode && historySidebar}
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
@@ -1677,36 +1798,23 @@ export function App() {
               >
                 <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
-              <span className="flex items-center gap-1.5 min-w-0 px-1 text-slate-200">
-                <MessageSquare className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
-                <span className="truncate font-medium max-w-[130px] sm:max-w-[260px]">
-                  {conversations.find((c) => c.session_id === activeSessionId)?.title ||
-                    (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")}
-                </span>
-              </span>
-
-              <button
-                type="button"
-                onClick={handleCreateConversation}
-                aria-label="Nueva conversación"
-                title="Crear nueva conversación"
-                className="pressable px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-200 inline-flex items-center gap-1 shrink-0"
-              >
-                <Plus className="w-3 h-3" aria-hidden="true" />
-                <span className="hidden sm:inline">Nueva</span>
-              </button>
+              <ConversationMenu
+                title={
+                  conversations.find((c) => c.session_id === activeSessionId)?.title ||
+                  (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")
+                }
+                contextInfo={messages.length > 0 ? `ctx ${maxHistoryContext}` : undefined}
+                canClear={messages.length > 0}
+                onNew={handleCreateConversation}
+                onRename={(t) => handleRenameConversation(activeSessionId, t)}
+                onClear={handleClearHistory}
+                onOpenHistory={() => setHistoryOpen(true)}
+              />
             </div>
 
-            {messages.length > 0 ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="hidden sm:inline text-[10.5px] text-slate-500">
-                  {messages.length} msgs · ctx {maxHistoryContext}
-                </span>
-                <ConfirmClearButton onConfirm={handleClearHistory} variant="ghost" />
-              </div>
-            ) : (
-              <span className="text-[10.5px] text-slate-500 shrink-0">Hilo limpio</span>
-            )}
+            <span className="text-[10.5px] text-slate-500 shrink-0">
+              {messages.length > 0 ? `${messages.length} msgs` : "Hilo limpio"}
+            </span>
           </div>
 
           <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
@@ -2108,8 +2216,10 @@ export function App() {
         </section>
       </main>
 
+      {aquariumMode && historySidebar}
+
       <AgentSwarmLayer
-        enabled={swarmEnabled}
+        enabled={swarmEnabled && !aquariumMode}
         state={avatarState}
         activeAgents={activeAgents}
         steps={processSteps}

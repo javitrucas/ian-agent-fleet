@@ -56,6 +56,8 @@ interface ConversationSidebarProps {
   onOpenResult: (sid: string, messageId: number) => void;
   /** Bump to focus the search box (e.g. from the /buscar command). */
   searchFocusToken?: number;
+  /** Always slide over the page (never docked inline), e.g. in the aquarium layout. */
+  overlay?: boolean;
 }
 
 export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
@@ -69,6 +71,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
   onDelete,
   onOpenResult,
   searchFocusToken = 0,
+  overlay = false,
 }) => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MessageSearchResult[] | null>(null);
@@ -122,15 +125,21 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className={`lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] transition-opacity ${
+        className={`${overlay ? "" : "lg:hidden "}fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] transition-opacity ${
           open ? "opacity-100" : "opacity-0 pointer-events-none"
         }`}
       />
       <aside
         aria-label="Historial de conversaciones"
-        className={`fixed lg:static inset-y-0 left-0 z-50 lg:z-auto w-[86vw] max-w-[320px] lg:w-64 shrink-0 flex flex-col glass-dropdown lg:bg-transparent lg:backdrop-blur-none border-r border-white/8 transition-transform duration-200 ${
-          open ? "translate-x-0" : "-translate-x-full lg:hidden"
-        }`}
+        className={
+          overlay
+            ? `fixed inset-y-0 left-0 z-50 w-[86vw] max-w-[320px] shrink-0 flex flex-col glass-dropdown border-r border-white/8 shadow-2xl transition-transform duration-200 ${
+                open ? "translate-x-0" : "-translate-x-full"
+              }`
+            : `fixed lg:static inset-y-0 left-0 z-50 lg:z-auto w-[86vw] max-w-[320px] lg:w-64 shrink-0 flex flex-col glass-dropdown lg:bg-transparent lg:backdrop-blur-none border-r border-white/8 transition-transform duration-200 ${
+                open ? "translate-x-0" : "-translate-x-full lg:hidden"
+              }`
+        }
       >
         <div className="px-3 pt-3 pb-2 space-y-2 shrink-0">
           <div className="flex items-center gap-2">

@@ -35,3 +35,12 @@ export function fmtCost(usd: number): string {
   if (usd < 0.01) return `$${usd.toFixed(4)}`;
   return `$${usd.toFixed(3)}`;
 }
+
+/** Agent addressed with a leading "@Nombre" in a user message (direct turn), or null. */
+export function mentionedAgent(text: string | undefined | null): string | null {
+  const m = /^\s*@([\p{L}\p{N}.]+)/u.exec(text || "");
+  if (!m) return null;
+  const handle = fold(m[1].replace(/\./g, ""));
+  const hit = MENTIONABLE_AGENTS.find((a) => fold(mentionHandle(a.name)) === handle || fold(a.id) === handle);
+  return hit ? hit.id : null;
+}
