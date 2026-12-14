@@ -6,12 +6,13 @@ import asyncio
 import inspect
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.database import Database
 from src.core.vault_provenance import autonomous_writer
+from src.core.user_location import DynamicTimezone, current_city, update_from_coordinates
 
 if TYPE_CHECKING:
     from src.tools.calendar_api import CalendarService
@@ -100,6 +101,9 @@ def _slugify_sport(sport_type: str) -> str:
 
 class FleetAutonomyEngine:
     """Runs periodic, deduplicated, zero-token proactive workflows across connected services."""
+
+    # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,
@@ -248,8 +252,12 @@ class FleetAutonomyEngine:
                 except Exception as exc:
                     logger.debug("Reverse geocode failed for Garmin %s: %s", aid, exc)
 
+            if lat is not None and lon is not None and (datetime.now(timezone.utc) - start_dt.astimezone(timezone.utc)).total_seconds() < 86400:
+                # A recent outdoor workout with GPS is a reliable "where is Javi now".
+                update_from_coordinates(float(lat), float(lon), source="garmin")
             if not location_label:
-                location_label = cfg["default_city"]
+                # Indoor workouts have no GPS: use where Javi is now, never a hard-coded city.
+                location_label = current_city(cfg["default_city"])
 
             # 2) Weather & relative humidity at exact workout time
             weather_info: dict[str, Any] = {}
@@ -503,7 +511,7 @@ class FleetAutonomyEngine:
             ev_id = str(ev.get("id") or "")
             title = str(ev.get("title") or "")
             desc = str(ev.get("description") or "")
-            loc = str(ev.get("location") or "").strip() or cfg["default_city"]
+            loc = str(ev.get("location") or "").strip() or current_city(cfg["default_city"])
             if "ESTADÍSTICAS GARMIN" in desc:
                 continue  # Already completed workout log
             if not _OUTDOOR_SPORT_RE.search(f"{title} {desc}"):

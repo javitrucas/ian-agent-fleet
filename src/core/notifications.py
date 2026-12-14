@@ -14,6 +14,7 @@ from src.core.database import Database
 from src.core.interfaces import ToolSpec
 from src.core.vault_provenance import ORIGIN_REQUESTED, append_list_items, stamp_new_note
 from src.tools.obsidian import _parse_frontmatter, _render_markdown
+from src.core.user_location import DynamicTimezone
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ def _parse_due_at(raw_due: str, tz_name: str) -> tuple[datetime | None, bool]:
 
 class ReminderNotificationService:
     """Bridges Aitor's Obsidian reminders, Claudia's Personal calendar, Web Inbox, and Telegram alerts."""
+
+    # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.parallel import run_parallel_sync
+from src.core.user_location import DynamicTimezone, current_city
 
 if TYPE_CHECKING:
     from src.core.database import Database
@@ -33,6 +34,9 @@ def _safe_tz(tz_name: str) -> ZoneInfo:
 
 class ContextSnapshotService:
     """Maintains a compact zero-token live snapshot of weather, agenda, fitness, and finance."""
+
+    # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
+    timezone_name = DynamicTimezone()
 
     def __init__(
         self,
@@ -88,6 +92,9 @@ class ContextSnapshotService:
             logger.debug("No se pudo persistir cache de context_snapshot: %s", exc)
 
     def _resolve_city(self) -> str:
+        live = current_city("")
+        if live:
+            return live
         if self.db is not None:
             try:
                 cfg = self.db.get_autonomy_config()

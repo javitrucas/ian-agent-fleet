@@ -6,7 +6,7 @@ import json
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -715,16 +715,37 @@ class SpecialistAgent:
 
 def current_datetime_context(timezone_name: str) -> str:
     """Return formatted local date/time string for agent prompts."""
+    from src.core.user_location import current_city, effective_timezone
+
+    timezone_name = effective_timezone(timezone_name)
     try:
         tz = ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError:
         tz = timezone.utc
     now = datetime.now(tz)
     # Include the weekday explicitly: models otherwise guess it (and often get it wrong).
-    weekday = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")[now.weekday()]
+    weekday = _WEEKDAYS_ES[now.weekday()]
+    city = current_city("")
+    where = f" · Javi está ahora en {city}" if city else ""
     return (
-        f"Fecha y hora actual ({timezone_name}): {weekday} {now.strftime('%Y-%m-%d %H:%M')} "
-        f"(ISO: {now.isoformat()})"
+        f"Fecha y hora actual ({timezone_name}{where}): {weekday} {now.strftime('%Y-%m-%d %H:%M')} "
+        f"(ISO: {now.isoformat()})\n{upcoming_days_line(now)}"
+    )
+
+
+_WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+def upcoming_days_line(now: datetime, days: int = 14) -> str:
+    """Explicit weekday ↔ date table: never compute weekdays yourself (they got "domingo 14" wrong)."""
+    parts = []
+    for i in range(days):
+        d = (now + timedelta(days=i)).date()
+        label = "hoy " if i == 0 else ("mañana " if i == 1 else "")
+        parts.append(f"{label}{_WEEKDAYS_ES[d.weekday()]} {d.day:02d}/{d.month:02d}")
+    return (
+        "CALENDARIO DE LOS PRÓXIMOS DÍAS (úsalo SIEMPRE para el día de la semana; semana de lunes a domingo, "
+        "no lo calcules tú): " + " · ".join(parts)
     )
 
 

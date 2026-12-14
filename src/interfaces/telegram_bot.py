@@ -428,6 +428,27 @@ class TelegramBotAdapter:
             agent_name=primary_agent,
         )
 
+    async def handle_location(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """A shared Telegram location (📎 → Ubicación) updates Javi's current city and time zone."""
+        if not self._is_authorized(update):
+            return
+        msg = update.message or update.edited_message
+        if not msg or not msg.location:
+            return
+        from src.core.user_location import update_from_coordinates
+
+        loc = await asyncio.to_thread(
+            update_from_coordinates, msg.location.latitude, msg.location.longitude, source="telegram"
+        )
+        if update.message is None:
+            return  # live-location updates: refresh silently
+        if loc:
+            await self._send_reply(
+                update, f"📍 Apuntado: estás en {loc.get('city')} (hora local {loc.get('timezone') or 'sin cambios'})."
+            )
+        else:
+            await self._send_reply(update, "⚠️ No he podido leer esa ubicación.")
+
     async def handle_voice_or_audio(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_authorized(update):
             return
@@ -632,6 +653,7 @@ class TelegramBotAdapter:
         application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))
         application.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, self.handle_photo))
         application.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.handle_voice_or_audio))
+        application.add_handler(MessageHandler(filters.LOCATION, self.handle_location))
         application.add_handler(MessageHandler(filters.Document.ALL & ~filters.Document.IMAGE, self.handle_data_document))
         application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message))
         return application
