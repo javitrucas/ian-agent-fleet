@@ -14,36 +14,36 @@ from tests.test_web_api import _make_settings
 
 
 def test_parse_leading_mention_variants() -> None:
-    assert parse_leading_mention("@Claudia qué tengo hoy") == ("calendar", "qué tengo hoy")
-    assert parse_leading_mention("@sofía, pon algo") == ("music", "pon algo")
-    assert parse_leading_mention("@Mr. Che repasa francés") == ("teacher", "repasa francés")
-    assert parse_leading_mention("@MATIAS: plan de hoy") == ("trainer", "plan de hoy")
+    assert parse_leading_mention("@Natalia analiza esto") == ("graphics", "analiza esto")
+    assert parse_leading_mention("@valencia, revisa el repo") == ("engineer", "revisa el repo")
+    assert parse_leading_mention("@ELIAS: busca vuelos") == ("browser", "busca vuelos")
     assert parse_leading_mention("@elias busca vuelos") == ("browser", "busca vuelos")
     assert parse_leading_mention("@nadie hola") is None
-    assert parse_leading_mention("hola @Claudia") is None
+    assert parse_leading_mention("@Claudia hola") is None  # retired: Ian handles agenda itself
+    assert parse_leading_mention("hola @Natalia") is None
     assert parse_leading_mention("correo a x@y.com") is None
 
 
 def test_mention_forces_single_agent_route_over_keywords() -> None:
     router = FastPathRouter()
     # Without the mention this would be a finance turn.
-    route = router.classify("@Claudia apunta que pagué 20€ de gasolina", use_mock_llm=True)
-    assert route == RouteDecision("single_agent", "calendar", 1.0, "mention:calendar")
+    route = router.classify("@Natalia apunta que pagué 20€ de gasolina", use_mock_llm=True)
+    assert route == RouteDecision("single_agent", "graphics", 1.0, "mention:graphics")
     # Greeting addressed to a specialist still goes to the specialist.
-    assert router.classify("@Jaime hola").target_agent == "finance"
+    assert router.classify("@Elias hola").target_agent == "browser"
     # "@Ian" just routes normally without the mention.
     assert router.classify("@Ian hola").route_kind == "direct_chat"
     # Unavailable specialist → mention ignored.
     limited = FastPathRouter(available_specialists={"calendar"})
-    assert limited.classify("@Jaime hola").reason != "mention:finance"
+    assert limited.classify("@Elias hola").reason != "mention:browser"
 
 
 def test_task_without_mention_only_strips_when_routed_by_mention() -> None:
-    by_mention = RouteDecision("single_agent", "calendar", 1.0, "mention:calendar")
-    by_keyword = RouteDecision("single_agent", "calendar", 0.92, "single_domain:calendar")
-    assert _task_without_mention("@Claudia qué tengo hoy", by_mention) == "qué tengo hoy"
-    assert _task_without_mention("@Claudia qué tengo hoy", by_keyword) == "@Claudia qué tengo hoy"
-    assert _task_without_mention("@Claudia", by_mention) == "@Claudia"
+    by_mention = RouteDecision("single_agent", "browser", 1.0, "mention:browser")
+    by_keyword = RouteDecision("single_agent", "browser", 0.92, "single_domain:browser")
+    assert _task_without_mention("@Elias busca vuelos", by_mention) == "busca vuelos"
+    assert _task_without_mention("@Elias busca vuelos", by_keyword) == "@Elias busca vuelos"
+    assert _task_without_mention("@Elias", by_mention) == "@Elias"
 
 
 def test_turn_lookup_and_message_search(tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ def test_turn_lookup_and_message_search(tmp_path: Path) -> None:
     try:
         client = TestClient(create_web_app(container))
         sid = client.post("/api/conversations", json={"title": "Viaje"}).json()["conversation"]["session_id"]
-        result = container.orchestrator.handle_user_message(sid, "@Claudia qué tengo mañana en Granada")
+        result = container.orchestrator.handle_user_message(sid, "qué tengo mañana en el calendario en Granada")
         turn_id = (result.trace or {}).get("turn_id")
         assert turn_id
 
@@ -61,8 +61,9 @@ def test_turn_lookup_and_message_search(tmp_path: Path) -> None:
         assert assistant and assistant[-1].get("turn_id") == turn_id
         summary = assistant[-1]["turn_summary"]
         assert summary["route"] == "single_agent"
-        assert summary["routed_agent"] == "calendar"
-        assert "calendar" in summary["agents"]
+        assert summary["routed_agent"] == "calendar"  # agenda package preloaded for Ian
+        assert summary["agents"] == []  # only Ian (never listed) worked, with its own tools
+        assert summary["tool_count"] >= 1
         assert summary["total_ms"] >= 0
 
         turn = client.get(f"/api/turns/{turn_id}").json()

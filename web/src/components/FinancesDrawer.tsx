@@ -482,7 +482,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
           </div>
           <div>
             <h2 id="finances-drawer-title" className="font-display text-lg font-semibold tracking-tight text-white">
-              Finanzas · Jaime
+              Finanzas
             </h2>
             <p className="text-xs text-slate-400">
               {data?.mode === "mock" ? "Simulador" : "Google Sheets (solo lectura)"} · Periodo {data?.selected_month || "—"}

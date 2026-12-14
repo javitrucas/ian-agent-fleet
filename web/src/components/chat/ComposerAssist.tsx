@@ -13,7 +13,7 @@ export interface ChatCommand {
 
 export const CHAT_COMMANDS: ChatCommand[] = [
   { id: "briefing", label: "/briefing", hint: "Lanza ahora el briefing matutino", icon: Sunrise },
-  { id: "gasto", label: "/gasto", hint: "Apunta un gasto (Jaime)", icon: Wallet },
+  { id: "gasto", label: "/gasto", hint: "Apunta un gasto", icon: Wallet },
   { id: "pendientes", label: "/pendientes", hint: "Qué tengo pendiente hoy", icon: ListTodo },
   { id: "nueva", label: "/nueva", hint: "Nueva conversación", icon: MessageSquarePlus },
   { id: "buscar", label: "/buscar", hint: "Buscar en el historial", icon: Search },

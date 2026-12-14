@@ -1,36 +1,37 @@
 # Ian · Flota de agentes personales
 
-Flota de agentes en Python coordinada por **Ian** (orquestador), con **Telegram** como canal
-principal, una **web** (React + FastAPI) para ver y hablar con los agentes, y un **servidor MCP**
-para usarla desde Claude Code u otros clientes. Persistencia en **SQLite**, notas en un vault de
-**Obsidian** con respaldo en **Git**, y todas las integraciones con modo simulador para probar a 0 €.
+Asistente personal en Python: **Ian** hace el día a día él mismo con sus paquetes de
+herramientas y delega los trabajos largos en un equipo pequeño. **Telegram** y una **web**
+(React + FastAPI) como canales, y un **servidor MCP** para usarlo desde Claude Code u otros
+clientes. Persistencia en **SQLite**, notas en un vault de **Obsidian** con respaldo en **Git**, y
+todas las integraciones con modo simulador para probar a 0 €.
 
 | Agente | Oficio | Qué hace |
 | :--- | :--- | :--- |
-| **Ian** | Orquestador | Entiende la petición, delega en uno o varios especialistas, programa tareas y sintetiza |
-| **Claudia** | Secretaria | Google Calendar, Gmail, tiempo, mapas y rutas |
-| **Aitor** | Bibliotecario | Notas de Obsidian, enlazado semántico, recordatorios |
-| **Jaime** | Economista | Gastos e ingresos desde Google Sheets, anomalías, previsión y apunte de gastos (Apple Pay y chat) |
-| **Natalia** | Analista de datos | pandas / scikit-learn / matplotlib en un proceso aislado |
+| **Ian** | Asistente | Agenda y correo, notas y recordatorios, finanzas, memoria, Spotify y entrenos con sus propias herramientas; programa tareas y lanza subagentes en paralelo |
+| **Natalia** | Analista de datos | pandas / scikit-learn / matplotlib en un proceso aislado; programa gráficas a medida y reparte varias en subagentes |
+| **Elias** | Navegante | Lee páginas web y usa un navegador real (Chromium headless) hasta el paso de pago, nunca paga |
 | **Valencia** | Ingeniero | Explica el repo y lanza tareas en ramas aisladas con tests, PR y CI |
-| **Maia** | Memoria | Preferencias, hechos personales y memoria episódica |
-| **Sofía** | Músico | Spotify |
-| **Matías** | Entrenador | Garmin, Strava, gimnasio en Obsidian y meteo |
-| **Mr. Che** | Profesor | Idiomas, flashcards con repetición espaciada y audio nativo |
-| **Elias** | Navegante | Navegador real (Chromium headless) hasta el paso de pago, nunca paga |
+
+**Paquetes de herramientas de Ian** (`src/agents/toolkits/`): `agenda` (Calendar, Gmail, tiempo,
+mapas), `notas` (Obsidian, recordatorios), `finanzas` (Google Sheets), `memoria`, `musica`
+(Spotify) y `entreno` (Garmin, Strava, gimnasio). El router rápido precarga los que necesita cada
+mensaje y Ian carga otros con `cargar_herramientas`, así nunca ve más de unas 15–25 herramientas a
+la vez (importante con modelos ligeros). Separar agentes solo compensa para trabajo largo,
+paralelo o que conviene aislar: por eso solo quedan Natalia (código en sandbox), Elias (contenido
+web no fiable) y Valencia (cambios de código en segundo plano).
 
 La identidad de cada agente y el texto con el que Ian decide cuándo delegarle viven en
-[`src/agents/fleet.yaml`](src/agents/fleet.yaml): para ajustar cuándo se usa un agente no hace
-falta tocar código. Sus herramientas y su prompt propio están en `src/agents/<agente>.py`.
+[`src/agents/fleet.yaml`](src/agents/fleet.yaml).
 
 ---
 
 ## Arquitectura
 
 ```text
-Telegram ─┐                       ┌─ Claudia · Aitor · Jaime · Natalia · Valencia
-Web (SPA) ├─► Ian (orquestador) ──┤   Maia · Sofía · Matías · Mr. Che · Elias
-MCP /mcp ─┘   router rápido        └─ herramientas (Google, Obsidian, Garmin, web, …)
+Telegram ─┐                       ┌─ paquetes: agenda · notas · finanzas · memoria · musica · entreno
+Web (SPA) ├─► Ian ────────────────┤─ equipo: Natalia (datos) · Elias (web) · Valencia (código)
+MCP /mcp ─┘   router rápido        └─ subagentes en paralelo (lanzar_subagentes)
               + router de modelos (Gemini / Groq / OpenRouter, con cuota y presupuesto)
                       │
           SQLite (mensajes, auditoría, trazas, memoria, trabajos) · Vault Obsidian + Git
@@ -78,9 +79,9 @@ web/                        # React 18 + Vite + Tailwind
 
 ## Memoria
 
-* **Preferencias y hechos** (Maia) en SQLite + notas atómicas en `_ian/Memoria/`. Los embeddings
+* **Preferencias y hechos** (paquete `memoria`) en SQLite + notas atómicas en `_ian/Memoria/`. Los embeddings
   se cachean en SQLite y la búsqueda recorre todos los hechos.
-* **Memoria episódica:** cada noche se escribe un resumen del día en `_ian/Diario/`; Maia responde
+* **Memoria episódica:** cada noche se escribe un resumen del día en `_ian/Diario/`; Ian responde
   "¿qué hicimos la semana pasada?" a partir de esos resúmenes (`recall_recent_days`).
 * **Consolidación nocturna:** los hechos casi duplicados se fusionan (sin borrar historial).
 

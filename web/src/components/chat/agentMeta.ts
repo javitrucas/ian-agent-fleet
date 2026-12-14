@@ -10,12 +10,12 @@ export function profileFor(agentId: string | undefined | null): RoleProfileLite 
 
 /** Specialists you can address with "@Nombre" (the backend maps names → agent ids). */
 export const MENTIONABLE_AGENTS: RoleProfileLite[] = (
-  ["calendar", "finance", "librarian", "engineer", "graphics", "memory", "music", "trainer", "teacher", "browser"] as const
+  ["graphics", "browser", "engineer"] as const
 )
   .filter((id) => id in ROLE_PROFILES)
   .map((id) => profileFor(id));
 
-/** Plain-text handle inserted in the composer (e.g. "Mr. Che" → "MrChe"). */
+/** Plain-text handle inserted in the composer (e.g. "Elías" → "Elías", "Ana María" → "AnaMaría"). */
 export function mentionHandle(name: string): string {
   return name.replace(/[^\p{L}\p{N}]/gu, "");
 }

@@ -1,30 +1,23 @@
-"""Librarian specialist agent for Obsidian vault search, synthesis, and versioned notes."""
+"""Paquete «notas» de Ian: Obsidian y recordatorios (antes Aitor)."""
 
 from __future__ import annotations
 
-from src.agents.base import SpecialistAgent, current_datetime_context
-from src.config import Settings
-from src.core.database import Database
-from src.core.interfaces import LLMClient, ToolSpec
+from src.agents.toolkits import Toolkit
+from src.core.interfaces import ToolSpec
 from src.core.memory import PreferenceMemoryStore
 from src.core.notifications import ReminderNotificationService
 from src.core.vault_gardening import VaultGardenerService
 from src.tools.obsidian import ObsidianVaultService
-from src.tools.web_search import WebSearchService
 
 
-def build_librarian_agent(
+def build_notas_toolkit(
     *,
     vault_service: ObsidianVaultService,
-    llm_client: LLMClient,
-    db: Database,
-    settings: Settings,
     memory_store: PreferenceMemoryStore | None = None,
     reminder_service: ReminderNotificationService | None = None,
-    web_search_service: WebSearchService | None = None,
     gardener_service: VaultGardenerService | None = None,
-) -> SpecialistAgent:
-    """Instantiate the Obsidian Librarian specialist agent."""
+) -> Toolkit:
+    """Obsidian vault (notes, links, tags) and unified reminders."""
 
     def _prompt() -> str:
         prefs_block = memory_store.get_prompt_block("librarian") if memory_store else ""
@@ -38,15 +31,11 @@ def build_librarian_agent(
             else ""
         )
         web_block = (
-            "- **SKILL 4 · LECTURA DE ENLACES Y BÚSQUEDA WEB (`read_web_page`, `web_search`, `web_search_news`):**\n"
-            "  * Si el usuario te pasa una URL o pide investigar un tema/receta/libro/artículo para resumirlo y guardarlo "
-            "en Obsidian (`Lecturas/`, `Recetas/`, `Ideas/`), lee primero la página con `read_web_page` o busca con `web_search`.\n"
-            if web_search_service is not None
-            else ""
+            "- **SKILL 4 · ENLACES WEB:** si el usuario te pasa una URL para resumirla o guardarla (receta, artículo…), "
+            "pide a Elias (`delegate_to_browser`) que la lea y te devuelva el contenido, y guárdalo tú después en su carpeta "
+            "(`Lecturas/`, `Recetas/`, `Ideas/`). Tú solo buscas en la web con `web_search` (resúmenes de resultados).\n"
         )
         return (
-            "Eres **Aitor**, el Agente Bibliotecario, especialista en organizar el segundo cerebro del usuario en Obsidian.\n"
-            f"{current_datetime_context(settings.timezone)}\n\n"
             "MATRIZ DE ENRUTAMIENTO (dónde guardar cada cosa sin amontonar en 00_Inbox):\n"
             "- `Recetas/` -> recetas, ingredientes, meal prep o trucos de cocina.\n"
             "- `Gimnasio/` -> rutinas, marcas personales, Hyrox, suplementación o entrenos.\n"
@@ -101,15 +90,13 @@ def build_librarian_agent(
             "(comparativas, métricas, flujos) o el usuario los pida.\n"
             "   - El frontmatter (`title`, `created`, `updated`, `tags`, `area`, `status`, `summary`, `origen`, `autor`) lo rellenan las herramientas.\n"
             f"{reminders_block}{web_block}"
-            "8. Responde como un humano claro y directo en español: indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
+            "8. Al terminar indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
             f"{prefs_block}"
         )
 
     tools = list(vault_service.build_tools())
     if reminder_service is not None:
         tools.extend(reminder_service.build_tools())
-    if web_search_service is not None:
-        tools.extend(web_search_service.build_tools())
     if gardener_service is not None:
         tools.append(
             ToolSpec(
@@ -123,13 +110,11 @@ def build_librarian_agent(
             )
         )
 
-    return SpecialistAgent(
-        name="librarian",
-        description="Organiza notas dinámicas, enlaces semánticos, tags, recordatorios y síntesis en Obsidian con respaldo Git.",
-        system_prompt_builder=_prompt,
-        model_name=settings.specialist_model,
+    return Toolkit(
+        id="notas",
+        label="notas de Obsidian y recordatorios",
+        scope="librarian",
+        summary="Obsidian (crear, buscar, leer, actualizar, ordenar y enlazar notas; diario) y recordatorios con aviso.",
         tools=tools,
-        llm_client=llm_client,
-        db=db,
-        settings=settings,
+        instructions=_prompt,
     )

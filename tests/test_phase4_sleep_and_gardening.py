@@ -169,11 +169,11 @@ def test_vault_gardening_normalizes_links_orphans_and_builds_mocs(tmp_path: Path
     assert "[[Nutricion Hyrox]]" not in orphan_a.read_text(encoding="utf-8")
 
 
-def test_librarian_has_gardening_tool_and_autonomy_triggers(tmp_path: Path) -> None:
+def test_notas_package_has_gardening_tool_and_autonomy_triggers(tmp_path: Path) -> None:
     import asyncio
 
     container = build_app_container(_make_settings(tmp_path))
-    lib_tools = {t.name for t in container.orchestrator.librarian.tools}
+    lib_tools = {t.name for t in container.orchestrator.toolkits["notas"].tools}
     assert "run_vault_gardening" in lib_tools
     assert "attach_media_to_note" in lib_tools
 

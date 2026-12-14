@@ -1,42 +1,35 @@
 import type { VisualArtifactItem } from "../types";
 
+// Retired agents (Claudia, Jaime, Aitor…) are now Ian's own tool packages: they sign as Ian.
 const AGENT_DISPLAY: Record<string, string> = {
   graphics: "Natalia",
-  finance: "Jaime",
-  calendar: "Claudia",
-  maps: "Claudia",
   engineer: "Valencia",
-  librarian: "Aitor",
-  memory: "Maia",
-  music: "Sofía",
-  trainer: "Matías",
-  teacher: "Mr. Che",
   browser: "Elias",
   orchestrator: "Ian",
+  finance: "Ian",
+  calendar: "Ian",
+  maps: "Ian",
+  librarian: "Ian",
+  memory: "Ian",
+  music: "Ian",
+  trainer: "Ian",
 };
 
-/** Quién firma el artefacto: el agente del spec, o se deduce del tipo (código → Valencia, mapa → Claudia). */
+/** Quién firma el artefacto: el agente del spec, o se deduce del tipo (código → Valencia, mapa → Ian). */
 export function artifactAuthor(artifact: VisualArtifactItem): string {
   const fromSpec = AGENT_DISPLAY[(artifact.spec?.agent || "").toLowerCase()];
   if (fromSpec) return fromSpec;
   if (artifact.kind === "code" || artifact.spec?.type === "code_diff") return "Valencia";
-  if (artifact.spec?.type === "map") return "Claudia";
+  if (artifact.spec?.type === "map") return "Ian";
   if (artifact.kind === "screenshot") return "Elias";
   return "Natalia";
 }
 
 const ROLE: Record<string, string> = {
   Natalia: "Analista de datos",
-  Jaime: "Economista",
-  Claudia: "Secretaria",
   Valencia: "Ingeniero",
-  Aitor: "Bibliotecario",
-  Maia: "Memoria",
-  "Sofía": "Músico",
-  "Matías": "Entrenador",
-  "Mr. Che": "Profesor",
   Elias: "Navegante",
-  Ian: "Orquestador",
+  Ian: "Asistente",
 };
 
 export function artifactAuthorWithRole(artifact: VisualArtifactItem): string {

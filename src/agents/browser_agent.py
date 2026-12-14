@@ -98,6 +98,15 @@ def build_browser_agent(
         settings=settings,
     )
 
+    # Quick parallel web lookups (search + read pages as text); the browser itself stays with Elias
+    # because it is a single shared tab.
+    agent.enable_parallel_subagents(
+        usage_hint=(
+            "Tus subagentes solo buscan en la web y leen páginas como texto (no usan el navegador): úsalos para "
+            "investigar varias opciones a la vez (p. ej. precios en varias webs) mientras tú navegas lo que haga falta."
+        )
+    )
+
     # Record what the user actually said so the personal-data guard in browser_type can verify that
     # typed personal values come from the user (or the traveler profile), not from the model.
     original_run = agent.run

@@ -31,7 +31,7 @@ export function buildSuggestions(now: Date, events: CalendarEventItem[]): Sugges
   } else if (h >= 17 && h < 22) {
     out.push({ label: "Resumen del día", prompt: "Hazme un resumen de mi día: qué hice, gastos y pendientes." });
     out.push({ label: "Plan de mañana", prompt: "¿Qué tengo mañana? Ayúdame a planificarlo." });
-    out.push({ label: "Repaso de francés", prompt: "Hagamos un repaso rápido de flashcards con Mr. Che." });
+    out.push({ label: "Pon música", prompt: "Ponme algo de música para relajarme." });
   } else {
     out.push({ label: "Plan de mañana", prompt: "¿Qué tengo mañana?" });
     out.push({ label: "Algo para dormir", prompt: "Ponme música tranquila para dormir." });

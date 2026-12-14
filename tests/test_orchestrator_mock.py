@@ -1,4 +1,4 @@
-"""End-to-end integration tests for the Orchestrator + 3 specialists in mock mode."""
+"""End-to-end integration tests for Ian (tool packages) in mock mode."""
 
 from __future__ import annotations
 
@@ -36,24 +36,24 @@ def _make_test_settings(tmp_path: Path) -> Settings:
     )
 
 
-def test_orchestrator_routes_all_three_specialists_and_logs_sqlite(tmp_path: Path) -> None:
+def test_ian_uses_packages_directly_and_logs_sqlite(tmp_path: Path) -> None:
     container = build_app_container(_make_test_settings(tmp_path))
     session_id = "telegram:123456"
 
     try:
         # 1. Obsidian note creation
         r1 = container.orchestrator.handle_user_message(session_id, "Crea una nota sobre ideas para casa")
-        assert "librarian" in r1.agents_used
+        assert r1.agents_used == ["orchestrator"]
         assert "created" in r1.reply or "updated" in r1.reply
 
         # 2. Finance summary
         r2 = container.orchestrator.handle_user_message(session_id, "Resume mis gastos del mes")
-        assert "finance" in r2.agents_used
+        assert r2.agents_used == ["orchestrator"]
         assert "total_eur" in r2.reply
 
         # 3. Calendar delete -> requires confirmation -> confirm via text
         r3 = container.orchestrator.handle_user_message(session_id, "Elimina el primer evento del calendario")
-        assert "calendar" in r3.agents_used
+        assert r3.agents_used == ["orchestrator"]
         assert len(r3.pending_confirmations) == 1
 
         r4 = container.orchestrator.handle_user_message(session_id, "sí")
@@ -61,9 +61,9 @@ def test_orchestrator_routes_all_three_specialists_and_logs_sqlite(tmp_path: Pat
 
         activity = container.db.get_recent_activity(session_id, limit=20)
         tool_names = {t["tool_name"] for t in activity["tool_calls"]}
-        assert "delegate_to_librarian" in tool_names
-        assert "delegate_to_finance" in tool_names
-        assert "delegate_to_calendar" in tool_names
+        # Ian runs the package tools itself: no delegation hop for everyday domains.
+        assert not any(n.startswith("delegate_to_") for n in tool_names)
+        assert {"create_note", "summarize_expenses", "list_events"} <= tool_names
         assert "summarize_expenses" in tool_names
         assert "delete_event" in tool_names
     finally:
@@ -73,10 +73,14 @@ def test_orchestrator_routes_all_three_specialists_and_logs_sqlite(tmp_path: Pat
 def test_orchestrator_prompt_fleet_map_writing_tone_and_hydrogen_dispatch(monkeypatch, tmp_path: Path) -> None:
     container = build_app_container(_make_test_settings(tmp_path))
     try:
-        # Fleet capability map must describe all 6 specialists cleanly
+        # Ian's prompt lists its packages and its 3-agent team
         prompt_default = container.orchestrator._build_orchestrator_prompt("web:test")
-        for agent_name in ("Aitor", "Claudia", "Jaime", "Natalia", "Valencia", "Maia"):
-            assert agent_name in prompt_default
+        for name in ("Natalia", "Valencia", "Elias", "`agenda`", "`notas`", "`finanzas`", "`memoria`", "`musica`", "`entreno`"):
+            assert name in prompt_default
+        for retired in ("Aitor", "Claudia", "Jaime", "Maia", "Sofía", "Matías", "Mr. Che"):
+            assert retired not in prompt_default
+        # Loaded packages bring their rules
+        assert "PAQUETE «agenda»" in container.orchestrator._build_orchestrator_prompt("x", toolkit_ids=["agenda"])
         assert "CERCANO Y HUMANO" in prompt_default
 
         # Switching writing_tone in runtime settings updates Ian & specialists
@@ -116,7 +120,6 @@ def test_orchestrator_prompt_fleet_map_writing_tone_and_hydrogen_dispatch(monkey
 
         container.orchestrator.llm_client = MockLLMClient()
         res_fb = container.orchestrator.handle_user_message("web:test", "Resume mis gastos del mes")
-        assert "finance" in res_fb.agents_used
         assert "total_eur" in res_fb.reply
     finally:
         container.db.close()

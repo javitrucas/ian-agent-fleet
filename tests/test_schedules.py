@@ -158,7 +158,8 @@ def test_describe_texts() -> None:
 def test_crud_and_validation(db: Database) -> None:
     svc, clock = _svc(db, _local(2026, 12, 11, 9))
     s = svc.create({"name": "Gastos", "prompt": "Resumen semanal de gastos", "kind": "weekly", "time": "20:00", "weekdays": [6], "agent": "finance"})
-    assert s["id"].startswith("sch_") and s["enabled"] and s["agent"] == "finance"
+    # Retired agents (now Ian's packages) are mapped to Ian.
+    assert s["id"].startswith("sch_") and s["enabled"] and s["agent"] == "orchestrator"
     assert _parse(s["next_run_at"]).astimezone(MADRID) == _local(2026, 12, 13, 20)
     assert svc.describe(s) == "Cada domingo a las 20:00"
 
@@ -288,7 +289,7 @@ def test_once_disables_after_run_and_run_now_does_not(db: Database) -> None:
     assert len(runner.calls) == 2
 
 
-def test_runner_errors_confirmations_and_flashcards(db: Database) -> None:
+def test_runner_errors_and_confirmations(db: Database) -> None:
     def failing(_s: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("LLM caído")
 
@@ -301,15 +302,10 @@ def test_runner_errors_confirmations_and_flashcards(db: Database) -> None:
     run = svc.run_now(s["id"], wait=True)["run"]
     assert run["status"] == "confirmation_required"
 
-    fc = svc.create({"name": "Francés", "kind": "daily", "time": "19:00", "action": "flashcards_review", "params": {"deck": "francés"}, "agent": "teacher"})
-    run = svc.run_now(fc["id"], wait=True)["run"]
-    assert run["status"] == "error" and "flashcards" in run["error"]
-    seen: list[dict[str, Any]] = []
-    sent: list[str] = []
-    svc.set_flashcards_hook(lambda params: seen.append(params) or {"status": "ok", "summary": "12 tarjetas", "telegram_text": "🇫🇷 Repaso: 12 tarjetas"})
-    run = svc.run_now(fc["id"], wait=True, send_telegram_fn=sent.append)["run"]
-    assert run["status"] == "ok" and seen == [{"deck": "francés"}]
-    assert sent == ["🇫🇷 Repaso: 12 tarjetas"]
+    import pytest
+
+    with pytest.raises(ScheduleError):
+        svc.create({"name": "Francés", "kind": "daily", "time": "19:00", "action": "flashcards_review"})
 
 
 def test_orchestrator_runner_builds_prompt_and_extracts_confirmations() -> None:
@@ -324,12 +320,14 @@ def test_orchestrator_runner_builds_prompt_and_extracts_confirmations() -> None:
             )
 
     runner = make_orchestrator_runner(_Orch(), "Europe/Madrid")
-    out = runner({"id": "sch_abc", "name": "Gastos", "prompt": "Resume gastos", "agent": "finance"})
+    out = runner({"id": "sch_abc", "name": "Gastos", "prompt": "Resume gastos", "agent": "graphics"})
     assert calls[0][0] == "schedule:sch_abc"
-    assert "Tarea programada «Gastos»" in calls[0][1] and "delegate_to_finance" in calls[0][1]
+    assert "Tarea programada «Gastos»" in calls[0][1] and "delegate_to_graphics" in calls[0][1]
     assert calls[0][1].rstrip().endswith("Resume gastos")
     assert out["status"] == "confirmation_required" and out["pending_confirmations"][0]["confirmation_id"] == 7
     assert "delegate_to" not in build_scheduled_prompt({"name": "x", "prompt": "y", "agent": "orchestrator"}, datetime.now(MADRID))
+    # A not-yet-migrated row of a retired agent runs through Ian without a delegation hint.
+    assert "delegate_to" not in build_scheduled_prompt({"name": "x", "prompt": "y", "agent": "finance"}, datetime.now(MADRID))
 
 
 # ---------------------------------------------------------------- migration & tools
@@ -432,19 +430,27 @@ def test_api_503_without_service() -> None:
     assert _client(None).get("/api/schedules").status_code == 503
 
 
-def test_tool_create_schedule_flashcards_review_action(tmp_path) -> None:
+def test_migrate_retired_agents_moves_schedules_to_ian_and_drops_flashcards(tmp_path) -> None:
     from src.core.database import Database
     from src.core.schedules import ScheduleService
 
     db = Database(tmp_path / "t.db")
     svc = ScheduleService(db, "Europe/Madrid")
-    res = svc.tool_create_schedule(
-        name="Repaso diario", prompt="Repaso de francés", kind="weekly", time="20:15",
-        weekdays=[0, 1, 2, 3, 4], action="flashcards_review", deck="Francés · Comida",
-    )
-    assert res["status"] == "ok", res
-    sched = svc.list()[0]
-    assert sched["action"] == "flashcards_review"
-    assert sched["agent"] == "teacher"
-    assert sched["params"] == {"deck": "Francés · Comida"}
+    keep = svc.create({"name": "Natalia", "prompt": "Gráfica semanal", "kind": "daily", "time": "09:00", "agent": "graphics"})
+    ian = svc.create({"name": "Agenda", "prompt": "Resumen", "kind": "daily", "time": "08:00"})
+    now = "2026-12-14T00:00:00+00:00"
+    with db.transaction() as conn:
+        conn.execute("UPDATE agent_schedules SET agent = 'calendar' WHERE id = ?", (ian["id"],))
+        conn.execute(
+            "INSERT INTO agent_schedules (id, name, agent, prompt, action, params_json, kind, spec_json, enabled, "
+            "created_at, updated_at) VALUES ('sch_fc', 'Francés', 'teacher', '', 'flashcards_review', '{}', 'daily', "
+            "'{\"time\": \"19:00\"}', 1, ?, ?)",
+            (now, now),
+        )
+    assert svc.migrate_retired_agents() == 2
+    rows = {s["id"]: s for s in svc.list()}
+    assert "sch_fc" not in rows
+    assert rows[ian["id"]]["agent"] == "orchestrator"
+    assert rows[keep["id"]]["agent"] == "graphics"
+    assert svc.migrate_retired_agents() == 0
     db.close()

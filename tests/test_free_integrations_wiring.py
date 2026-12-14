@@ -54,23 +54,24 @@ def test_container_wires_free_tools_to_expected_agents(tmp_path: Path) -> None:
         assert container.web_search_service.use_mock is True
         assert container.maps_service.use_mock is True
 
-        # Claudia (calendar) -> Calendar + Weather + Maps
-        cal_tools = {t.name for t in container.orchestrator.calendar_agent.tools}
+        kits = container.orchestrator.toolkits
+        # agenda -> Calendar + Weather + Maps
+        cal_tools = {t.name for t in kits["agenda"].tools}
         assert {"list_events", "get_weather_forecast", "check_outdoor_conditions", "geocode_place", "search_places", "calculate_route"} <= cal_tools
 
-        # Matías (trainer) -> Strava + Weather
-        trainer_tools = {t.name for t in container.orchestrator.trainer_agent.tools}
+        # entreno -> Strava + Weather
+        trainer_tools = {t.name for t in kits["entreno"].tools}
         assert {"list_activities", "get_weather_forecast", "check_outdoor_conditions"} <= trainer_tools
 
-        # Aitor (librarian) -> Obsidian + WebSearch
-        lib_tools = {t.name for t in container.orchestrator.librarian.tools}
-        assert {"upsert_note", "web_search", "web_search_news", "read_web_page"} <= lib_tools
+        # notas -> Obsidian (reading web pages is Elias's job)
+        lib_tools = {t.name for t in kits["notas"].tools}
+        assert "upsert_note" in lib_tools and "read_web_page" not in lib_tools
 
         # Valencia (engineer) -> Engineer + WebSearch
         eng_tools = {t.name for t in container.orchestrator.engineer_agent.tools}
         assert {"get_repo_overview", "web_search", "web_search_news", "read_web_page"} <= eng_tools
 
-        # Ian (orchestrator) -> Delegation + WebSearch
+        # Ian (orchestrator) -> packages + team + web search snippets (no page reading)
         orch_tools = {
             t.name
             for t in container.orchestrator._build_delegation_tools(
@@ -82,15 +83,14 @@ def test_container_wires_free_tools_to_expected_agents(tmp_path: Path) -> None:
                 token_acc={"in": 0, "out": 0},
             )
         }
-        assert {"delegate_to_calendar", "web_search", "web_search_news", "read_web_page"} <= orch_tools
+        assert {"cargar_herramientas", "delegate_to_browser", "web_search", "web_search_news"} <= orch_tools
+        assert "read_web_page" not in orch_tools and "delegate_to_calendar" not in orch_tools
 
         # Prompts and catalog reflect new integrations
-        prompt = container.orchestrator._build_orchestrator_prompt("web:test")
-        assert "Open-Meteo" in prompt
-        assert "OSRM" in prompt
-        assert "ddgs" in prompt
-        assert any("Open-Meteo" in s for s in AGENT_CATALOG["calendar"].skills)
-        assert any("Open-Meteo" in s for s in AGENT_CATALOG["trainer"].skills)
+        prompt = container.orchestrator._build_orchestrator_prompt("web:test", toolkit_ids=["agenda"])
+        assert "`get_weather_forecast`" in prompt and "`calculate_route`" in prompt
+        assert "web_search" in prompt
+        assert set(AGENT_CATALOG) == {"orchestrator", "graphics", "browser", "engineer"}
     finally:
         container.db.close()
 
@@ -105,7 +105,7 @@ def test_real_mode_enabled_by_default_when_use_mock_llm_is_false(tmp_path: Path)
         container.db.close()
 
 
-def test_spawn_temporary_subagent_accepts_web_domain(monkeypatch: Any, tmp_path: Path) -> None:
+def test_ian_subagents_get_web_search_tools(monkeypatch: Any, tmp_path: Path) -> None:
     container = build_app_container(_make_settings(tmp_path, use_mock_llm=True))
     captured: dict[str, Any] = {}
 
@@ -123,7 +123,7 @@ def test_spawn_temporary_subagent_accepts_web_domain(monkeypatch: Any, tmp_path:
             "output_tokens": 5,
         }
 
-    monkeypatch.setattr("src.agents.orchestrator.run_temporary_subagent", _fake_run_temp)
+    monkeypatch.setattr("src.agents.subagents.run_temporary_subagent", _fake_run_temp)
     try:
         tools = {
             t.name: t
@@ -134,14 +134,11 @@ def test_spawn_temporary_subagent_accepts_web_domain(monkeypatch: Any, tmp_path:
                 collected_tools=[],
                 collected_confirmations=[],
                 token_acc={"in": 0, "out": 0},
+                lazy=False,
             )
         }
-        res = tools["spawn_temporary_subagent"].func(
-            role_name="Investigador Web",
-            mission="Buscar info",
-            tool_domains=["web"],
-        )
-        assert res["status"] == "ok"
-        assert set(captured["tool_names"]) == {"web_search", "web_search_news", "read_web_page"}
+        res = tools["lanzar_subagentes"].func(tareas=[{"rol": "Investigador Web", "mision": "Buscar info"}])
+        assert res["status"] == "ok" and res["resultados"][0]["respuesta"] == "OK"
+        assert {"web_search", "web_search_news", "read_web_page"} <= set(captured["tool_names"])
     finally:
         container.db.close()

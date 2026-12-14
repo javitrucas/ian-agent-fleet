@@ -35,7 +35,7 @@ def test_requested_note_is_stamped_and_template_date_is_real(vault: ObsidianVaul
     assert meta["origen"] == "pedido" and meta["autor"] == "librarian"
     assert "{{" not in str(meta["created"]) and meta["created"] == meta["updated"]
     trailers = _git(vault, "log", "-1", "--format=%an|%(trailers:key=Origen,valueonly)%(trailers:key=Agente,valueonly)")
-    assert "pedido" in trailers and "Aitor" in trailers
+    assert "pedido" in trailers and "Ian" in trailers  # retired Aitor → Ian
 
 
 def test_autonomous_writes_go_to_agent_zone_with_bot_author(vault: ObsidianVaultService) -> None:

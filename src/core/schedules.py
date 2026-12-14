@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 SCHEDULE_KINDS: tuple[str, ...] = ("once", "daily", "weekly", "interval", "cron")
-SCHEDULE_ACTIONS: tuple[str, ...] = ("prompt", "flashcards_review", "system")
+SCHEDULE_ACTIONS: tuple[str, ...] = ("prompt", "system")
 # Built-in automations (mail triage, travel, expenses…) run as `action="system"`, `params={"task": key}`.
 SystemTask = Callable[[], dict[str, Any]]
 RUNS_KEPT_PER_SCHEDULE = 60
@@ -52,17 +52,20 @@ RUN_STATUSES: tuple[str, ...] = ("ok", "error", "confirmation_required", "skippe
 # Agent keys a schedule can target (Ian + specialists, incl. future ones).
 AGENT_LABELS: dict[str, str] = {
     "orchestrator": "Ian",
-    "calendar": "Claudia",
-    "librarian": "Aitor",
-    "finance": "Jaime",
-    "engineer": "Valencia",
     "graphics": "Natalia",
-    "memory": "Maia",
-    "music": "Sofía",
-    "trainer": "Matías",
-    "teacher": "Mr. Che",
     "browser": "Elias",
+    "engineer": "Valencia",
 }
+# Agents folded into Ian (now tool packages): old schedules targeting them run through Ian.
+_RETIRED_PROMPT_FIXES: tuple[tuple[str, str], ...] = (
+    ("(usa la memoria episódica de Maia)", "(memoria episódica)"),
+    (" (Jaime)", ""),
+    (" (Matías)", ""),
+    (" (Claudia)", ""),
+)
+RETIRED_AGENTS: frozenset[str] = frozenset(
+    {"calendar", "librarian", "finance", "memory", "music", "trainer", "teacher"}
+)
 
 RECURRING_MAX_LATE = timedelta(hours=2)
 ONCE_MAX_LATE = timedelta(hours=12)
@@ -79,10 +82,10 @@ BRIEFING_MIGRATION_KEY = "schedules_briefing_migrated"
 
 WEEKLY_REVIEW_NAME = "Revisión semanal"
 WEEKLY_REVIEW_PROMPT = (
-    "Hazme la revisión semanal en viñetas breves: 1) qué hicimos esta semana (usa la memoria episódica de Maia), "
-    "2) gastos de la semana frente a la media y cualquier cargo raro o suscripción nueva (Jaime), "
-    "3) entrenos, sueño y recuperación de la semana (Matías), 4) agenda y recordatorios importantes de la semana "
-    "que viene con conflictos u horas libres (Claudia), y 5) tres prioridades sugeridas para la próxima semana."
+    "Hazme la revisión semanal en viñetas breves: 1) qué hicimos esta semana (memoria episódica), "
+    "2) gastos de la semana frente a la media y cualquier cargo raro o suscripción nueva, "
+    "3) entrenos, sueño y recuperación de la semana, 4) agenda y recordatorios importantes de la semana "
+    "que viene con conflictos u horas libres, y 5) tres prioridades sugeridas para la próxima semana."
 )
 WEEKLY_REVIEW_SEED_KEY = "schedules_weekly_review_seeded"
 
@@ -517,7 +520,6 @@ def format_local(dt: datetime | None, tz: ZoneInfo) -> str:
 # ---------------------------------------------------------------------------
 
 Runner = Callable[[dict[str, Any]], dict[str, Any]]
-FlashcardsHook = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 class ScheduleService:
@@ -525,8 +527,6 @@ class ScheduleService:
 
     ``runner(schedule) -> {"status", "reply", "summary", "pending_confirmations"}`` is injected
     (see :func:`make_orchestrator_runner`) so this module never imports the orchestrator.
-    ``flashcards_hook(params) -> {"status", "summary", "telegram_text"}`` handles
-    ``action='flashcards_review'`` schedules.
     """
 
     # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
@@ -538,13 +538,11 @@ class ScheduleService:
         timezone_name: str = "Europe/Madrid",
         runner: Runner | None = None,
         *,
-        flashcards_hook: FlashcardsHook | None = None,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.db = db
         self.timezone_name = timezone_name or "Europe/Madrid"
         self.runner = runner
-        self.flashcards_hook = flashcards_hook
         self.system_tasks: dict[str, SystemTask] = {}
         self.now_fn = now_fn or _utc_now
         # Used by run_now() (web/tools) when no send fn is passed; set by the entrypoint.
@@ -563,9 +561,6 @@ class ScheduleService:
 
     def register_system_task(self, key: str, task: SystemTask) -> None:
         self.system_tasks[key] = task
-
-    def set_flashcards_hook(self, hook: FlashcardsHook | None) -> None:
-        self.flashcards_hook = hook
 
     # -- row helpers ----------------------------------------------------
     def _mark_interrupted_runs(self) -> None:
@@ -685,7 +680,7 @@ class ScheduleService:
             raise ScheduleError("El nombre es demasiado largo (máximo 80 caracteres).")
         action = str(data.get("action") or "prompt").strip().lower()
         if action not in SCHEDULE_ACTIONS:
-            raise ScheduleError(f"Acción '{action}' no válida. Usa 'prompt' o 'flashcards_review'.")
+            raise ScheduleError(f"Acción '{action}' no válida. Usa 'prompt'.")
         if action == "system" and str((data.get("params") or {}).get("task") or "") not in self.system_tasks:
             raise ScheduleError("Automatización del sistema desconocida.")
         prompt = str(data.get("prompt") or "").strip()
@@ -694,15 +689,13 @@ class ScheduleService:
         if len(prompt) > 4000:
             raise ScheduleError("El prompt es demasiado largo (máximo 4000 caracteres).")
         agent = str(data.get("agent") or "orchestrator").strip().lower()
-        if agent in {"ian", ""}:
+        if agent in {"ian", ""} or agent in RETIRED_AGENTS:
             agent = "orchestrator"
         if agent not in AGENT_LABELS:
             raise ScheduleError(f"Agente '{agent}' desconocido. Opciones: {', '.join(AGENT_LABELS)}.")
         params = data.get("params") or {}
         if not isinstance(params, dict):
             raise ScheduleError("Los parámetros deben ser un objeto JSON.")
-        if action == "flashcards_review":
-            params = {**params, "deck": str(params.get("deck") or "").strip()}
         return {
             "name": name,
             "action": action,
@@ -817,6 +810,25 @@ class ScheduleService:
             cur = conn.execute("DELETE FROM agent_schedules WHERE id = ?", (str(schedule_id),))
             conn.execute("DELETE FROM agent_schedule_runs WHERE schedule_id = ?", (str(schedule_id),))
         return cur.rowcount > 0
+
+    def migrate_retired_agents(self) -> int:
+        """Point schedules of retired agents at Ian and drop the removed flashcard reviews."""
+        placeholders = ",".join("?" for _ in RETIRED_AGENTS)
+        with self.db.transaction() as conn:
+            old_ids = [
+                r[0] for r in conn.execute("SELECT id FROM agent_schedules WHERE action = 'flashcards_review'").fetchall()
+            ]
+            for sid in old_ids:
+                conn.execute("DELETE FROM agent_schedules WHERE id = ?", (sid,))
+                conn.execute("DELETE FROM agent_schedule_runs WHERE schedule_id = ?", (sid,))
+            cur = conn.execute(
+                f"UPDATE agent_schedules SET agent = 'orchestrator' WHERE agent IN ({placeholders})",
+                tuple(sorted(RETIRED_AGENTS)),
+            )
+            # Seeded prompts that named the retired agents (e.g. the weekly review).
+            for old_txt, new_txt in _RETIRED_PROMPT_FIXES:
+                conn.execute("UPDATE agent_schedules SET prompt = replace(prompt, ?, ?)", (old_txt, new_txt))
+        return len(old_ids) + (cur.rowcount or 0)
 
     # -- due detection & dispatch --------------------------------------
     def due_schedules(self, now: datetime | None = None) -> list[dict[str, Any]]:
@@ -1007,18 +1019,6 @@ class ScheduleService:
                 "reply": str(res.get("summary") or ""),
                 "error": str(res.get("error") or ""),
             }
-        if sched.get("action") == "flashcards_review":
-            if self.flashcards_hook is None:
-                return {"status": "error", "error": "módulo de flashcards no disponible"}
-            res = self.flashcards_hook(dict(sched.get("params") or {})) or {}
-            text = str(res.get("summary") or res.get("telegram_text") or "")
-            return {
-                "status": str(res.get("status") or "ok"),
-                "reply": text,
-                "summary": str(res.get("summary") or ""),
-                "telegram_text": str(res.get("telegram_text") or ""),
-                "error": str(res.get("error") or ""),
-            }
         if self.runner is None:
             return {"status": "error", "error": "No hay ningún ejecutor de agentes configurado."}
         return dict(self.runner(sched) or {})
@@ -1128,17 +1128,12 @@ class ScheduleService:
         deliver_telegram: bool = True,
         window_start: str = "",
         window_end: str = "",
-        action: str = "prompt",
-        deck: str = "",
     ) -> dict[str, Any]:
-        clean_action = (action or "prompt").strip().lower()
         data: dict[str, Any] = {
             "name": name, "prompt": prompt, "kind": kind, "time": time, "weekdays": weekdays or [],
             "at": at, "every_minutes": every_minutes, "cron": cron, "agent": agent,
             "deliver_telegram": deliver_telegram, "start": window_start, "end": window_end,
         }
-        if clean_action == "flashcards_review":
-            data.update({"action": "flashcards_review", "params": {"deck": deck.strip()} if deck.strip() else {}, "agent": "teacher"})
         try:
             sched = self.create(
                 data,
@@ -1244,7 +1239,8 @@ class ScheduleService:
             "agent": {
                 "type": "string",
                 "description": (
-                    "Agente que ejecuta la tarea: 'orchestrator' (Ian, por defecto) o un especialista: "
+                    "Quién ejecuta la tarea: 'orchestrator' (Ian, por defecto; tiene agenda, correo, notas, finanzas, "
+                    "memoria, música y entrenos) o un especialista para trabajos largos: "
                     + ", ".join(f"'{k}' ({v})" for k, v in AGENT_LABELS.items() if k != "orchestrator")
                     + "."
                 ),
@@ -1256,7 +1252,7 @@ class ScheduleService:
                 name="create_schedule",
                 description=(
                     "Programa una tarea para que un agente la ejecute automáticamente (como un recordatorio "
-                    "inteligente: briefing matinal, resumen semanal de gastos, repaso de francés, vigilar vuelos…). "
+                    "inteligente: briefing matinal, resumen semanal de gastos, vigilar vuelos…). "
                     "El agente recibirá `prompt` a la hora indicada y el resultado llegará al Buzón web y a Telegram. "
                     + kind_help
                     + " Todas las horas son locales en la zona horaria del usuario. Devuelve la descripción y la "
@@ -1272,16 +1268,6 @@ class ScheduleService:
                         },
                         "kind": {"type": "string", "enum": list(SCHEDULE_KINDS), "description": kind_help},
                         **schedule_fields,
-                        "action": {
-                            "type": "string",
-                            "enum": ["prompt", "flashcards_review"],
-                            "description": (
-                                "'prompt' (por defecto): un agente ejecuta `prompt`. 'flashcards_review': repaso de flashcards de "
-                                "Mr. Che; envía las tarjetas pendientes con botones a Telegram y aviso al Buzón (sin gastar LLM). "
-                                "Úsalo siempre que pidan un repaso programado de flashcards/vocabulario."
-                            ),
-                        },
-                        "deck": {"type": "string", "description": "Solo con action='flashcards_review': nombre o id del mazo (vacío = todos)."},
                     },
                     "required": ["name", "prompt", "kind"],
                 },
@@ -1364,8 +1350,8 @@ def build_scheduled_prompt(schedule: dict[str, Any], now_local: datetime) -> str
         "propónlas (las herramientas protegidas pedirán confirmación). Responde directamente con el resultado, "
         "breve y listo para leerse como notificación.",
     ]
-    if agent != "orchestrator":
-        label = AGENT_LABELS.get(agent, agent)
+    if agent != "orchestrator" and agent in AGENT_LABELS:
+        label = AGENT_LABELS[agent]
         lines.append(f"Delega esta tarea en {label} (`delegate_to_{agent}`) y entrégame su resultado.")
     lines += ["", "Tarea:", str(schedule.get("prompt") or "").strip()]
     return "\n".join(lines)

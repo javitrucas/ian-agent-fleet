@@ -63,7 +63,6 @@ def resolve_tool_name(name: str, tool_map: dict[str, Any]) -> str:
 _MUTATING_OR_USEFUL_TOOLS = {
     "handoff_to_user",
     "start_engineering_task",
-    "add_flashcards",
     "create_schedule",
     "create_note",
     "append_or_edit_note",
@@ -250,6 +249,31 @@ class SpecialistAgent:
         self.llm_client = llm_client
         self.db = db
         self.settings = settings
+
+    def add_tool(self, tool: ToolSpec) -> None:
+        """Attach a tool after construction (e.g. `lanzar_subagentes`, which needs the agent itself)."""
+        for guarded in guard_tools([tool], self.db):
+            self.tools.append(guarded)
+            self._tool_map[guarded.name] = guarded
+
+    def enable_parallel_subagents(
+        self, *, extra_allowed: frozenset[str] | set[str] = frozenset(), usage_hint: str = ""
+    ) -> None:
+        """Give this agent `lanzar_subagentes` over its own (safe) tools and model."""
+        from src.agents.subagents import build_parallel_subagents_tool
+
+        self.add_tool(
+            build_parallel_subagents_tool(
+                creator=self.name,
+                tools_provider=lambda: list(self.tools),
+                model_provider=lambda: self.model_name,
+                llm_client=self.llm_client,
+                db=self.db,
+                settings=self.settings,
+                extra_allowed=extra_allowed,
+                usage_hint=usage_hint,
+            )
+        )
 
     def run(self, *, session_id: str, **kwargs: Any) -> AgentExecutionResult:
         """Execute the specialist task, binding the session id for tools and confirmations."""

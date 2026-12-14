@@ -3,7 +3,7 @@
  * herramienta (`summarize_expenses`); al usuario le mostramos qué está haciendo el agente.
  */
 const TOOL_LABELS: Record<string, string> = {
-  // Claudia · agenda, correo, tiempo y mapas
+  // agenda · calendario, correo, tiempo y mapas
   list_events: "revisando la agenda",
   check_availability: "comprobando disponibilidad",
   find_free_slots: "buscando huecos libres",
@@ -23,7 +23,7 @@ const TOOL_LABELS: Record<string, string> = {
   reverse_geocode: "identificando la ubicación",
   get_user_current_location: "mirando dónde estás",
   create_route_map: "dibujando el mapa",
-  // Jaime · finanzas
+  // finanzas
   get_sheet_metadata: "abriendo la hoja de gastos",
   read_expense_rows: "leyendo movimientos",
   summarize_expenses: "resumiendo tus gastos",
@@ -32,7 +32,7 @@ const TOOL_LABELS: Record<string, string> = {
   forecast_month_end: "proyectando el cierre de mes",
   // Natalia · gráficos
   create_visual_artifact: "diseñando la visualización",
-  // Aitor · Obsidian, recordatorios y web
+  // notas · Obsidian, recordatorios y web
   vault_overview: "repasando el vault",
   list_notes: "listando notas",
   list_tags: "revisando etiquetas",
@@ -53,7 +53,7 @@ const TOOL_LABELS: Record<string, string> = {
   web_search_news: "buscando noticias",
   read_web_page: "leyendo la página",
   run_vault_gardening: "haciendo limpieza del vault",
-  // Maia · memoria
+  // memoria
   list_active_preferences: "repasando tus preferencias",
   search_memories: "buscando en la memoria",
   save_preference: "guardando la preferencia",
@@ -61,7 +61,7 @@ const TOOL_LABELS: Record<string, string> = {
   save_fact_memory: "memorizando el dato",
   invalidate_memory: "olvidando el dato",
   search_vault_notes: "buscando en tus notas",
-  // Sofía · Spotify
+  // música · Spotify
   search_spotify: "buscando en Spotify",
   get_current_playback: "mirando qué suena",
   list_playlists: "revisando tus playlists",
@@ -69,7 +69,7 @@ const TOOL_LABELS: Record<string, string> = {
   add_tracks_to_playlist: "añadiendo canciones",
   get_top_tracks: "mirando tus favoritas",
   get_recently_played: "mirando lo último que has escuchado",
-  // Matías · entreno
+  // entreno
   get_garmin_activities: "revisando tus entrenos en Garmin",
   get_garmin_activity_detail: "analizando el entreno",
   get_garmin_health_stats: "revisando sueño y recuperación",
@@ -105,25 +105,15 @@ const TOOL_LABELS: Record<string, string> = {
   merge_engineering_task: "preparando el merge",
   discard_engineering_task: "preparando el descarte",
   cancel_engineering_task: "cancelando la tarea",
+  // Ian
+  cargar_herramientas: "cargando herramientas",
+  lanzar_subagentes: "lanzando subagentes en paralelo",
   // Programación
   create_schedule: "programando la tarea",
   list_schedules: "revisando la programación",
   update_schedule: "actualizando la programación",
   delete_schedule: "preparando el borrado",
   run_schedule_now: "lanzando la tarea programada",
-  // Mr. Che · flashcards
-  create_deck: "creando el mazo",
-  add_flashcards: "creando flashcards",
-  list_decks: "revisando tus mazos",
-  get_due_cards: "buscando tarjetas pendientes",
-  review_card: "anotando tu respuesta",
-  flashcard_stats: "mirando tu progreso",
-  edit_flashcard: "corrigiendo la tarjeta",
-  delete_flashcard: "borrando la tarjeta",
-  delete_deck: "preparando el borrado del mazo",
-  save_lesson_note: "guardando la lección",
-  export_deck_to_vault: "exportando el mazo a Obsidian",
-  remember_student_level: "anotando tu nivel",
   // Elias · navegador
   browser_open: "abriendo la web",
   browser_snapshot: "leyendo la página",

@@ -139,7 +139,7 @@ def test_web_api_endpoints_and_sse_chat(tmp_path: Path) -> None:
 
         event_types = [ev["type"] for ev in events]
         assert "thinking" in event_types
-        assert "agent" in event_types
+        assert "tool_start" in event_types  # Ian runs the agenda tools itself
         assert event_types[-1] == "reply"
         reply_ev = events[-1]
         assert len(reply_ev["pending_confirmations"]) == 1
@@ -191,7 +191,7 @@ def test_web_api_endpoints_and_sse_chat(tmp_path: Path) -> None:
         r_agents = client.get("/api/agents")
         assert r_agents.status_code == 200
         agent_ids = {a["id"] for a in r_agents.json()["agents"]}
-        assert {"orchestrator", "calendar", "librarian", "finance", "engineer", "graphics", "memory"}.issubset(agent_ids)
+        assert agent_ids == {"orchestrator", "graphics", "browser", "engineer"}
 
         r_natalia = client.get("/api/agents/graphics")
         assert r_natalia.status_code == 200
@@ -307,13 +307,13 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
 
         # Custom agent personality / prompt persistence
         r_prompt = client.patch(
-            "/api/agents/librarian/prompt",
+            "/api/agents/graphics/prompt",
             json={"custom_instructions": "Agrupa recetas en 04_Recursos/Recetas y añade wikilinks."},
         )
         assert r_prompt.status_code == 200
         assert r_prompt.json()["custom_instructions"].startswith("Agrupa recetas")
 
-        r_lib = client.get("/api/agents/librarian")
+        r_lib = client.get("/api/agents/graphics")
         assert r_lib.status_code == 200
         assert "Agrupa recetas en 04_Recursos/Recetas" in r_lib.json()["custom_instructions"]
         assert "Agrupa recetas en 04_Recursos/Recetas" in r_lib.json()["system_prompt_preview"]

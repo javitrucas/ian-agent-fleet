@@ -39,8 +39,7 @@ CONFIRMATION_GATED_TOOLS: frozenset[str] = frozenset(
         "start_engineering_task",
         "merge_engineering_task",
         "discard_engineering_task",
-        # Flashcards (whole deck) and schedules
-        "delete_deck",
+        # Schedules
         "delete_schedule",
     }
 )
@@ -71,8 +70,8 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "vault_overview", "list_notes", "list_tags", "search_notes", "read_note", "find_semantic_candidates",
         # Memory / reminders (read)
         "list_active_preferences", "search_memories", "recall_recent_days", "list_reminders",
-        # Flashcards / schedules (read)
-        "list_decks", "get_due_cards", "flashcard_stats", "list_schedules",
+        # Schedules (read)
+        "list_schedules",
     }
 )
 
@@ -270,8 +269,6 @@ def run_cancel_hook(row: dict[str, Any] | None) -> None:
 
 
 def _summarize(tool_name: str, args: dict[str, Any]) -> str:
-    if tool_name == "delete_deck":
-        return f"Borrar el mazo de flashcards {args.get('deck_id') or args.get('deck') or '?'} y todas sus tarjetas"
     if tool_name == "delete_schedule":
         return f"Borrar la tarea programada {args.get('schedule_id', '?')}"
     if tool_name == "send_email":

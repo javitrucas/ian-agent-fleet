@@ -471,7 +471,7 @@ class GarminService:
         }
 
     def build_tools(self) -> list[ToolSpec]:
-        """Return Garmin Connect ToolSpec definitions for Matías."""
+        """Return Garmin Connect ToolSpec definitions for Ian's «entreno» package."""
         return [
             ToolSpec(
                 name="get_garmin_activities",

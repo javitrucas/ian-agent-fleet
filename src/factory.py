@@ -6,18 +6,17 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.agents.calendar_agent import build_calendar_agent
-from src.agents.engineer import build_engineer_agent
-from src.agents.finance_agent import build_finance_agent
-from src.agents.graphic_agent import build_graphics_agent
-from src.tools.data_analysis import DataAnalysisService
-from src.agents.librarian import build_librarian_agent
-from src.agents.memory_agent import build_memory_agent
-from src.agents.music_agent import build_music_agent
-from src.agents.orchestrator import OrchestratorService
 from src.agents.browser_agent import build_browser_agent
-from src.agents.teacher_agent import build_teacher_agent
-from src.agents.trainer_agent import build_trainer_agent
+from src.agents.engineer import build_engineer_agent
+from src.agents.graphic_agent import build_graphics_agent
+from src.agents.memory_agent import build_memoria_toolkit, build_memory_agent
+from src.agents.orchestrator import OrchestratorService
+from src.agents.toolkits.agenda import build_agenda_toolkit
+from src.agents.toolkits.entreno import build_entreno_toolkit
+from src.agents.toolkits.finanzas import build_finanzas_toolkit
+from src.agents.toolkits.musica import build_musica_toolkit
+from src.agents.toolkits.notas import build_notas_toolkit
+from src.tools.data_analysis import DataAnalysisService
 from src.config import Settings
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
@@ -31,7 +30,6 @@ from src.core.engineering_tasks import EngineeringTaskService
 from src.core.expenses_autofill import ExpenseAutofillService
 from src.core.location_prompts import TravelArrivalPrompt
 from src.core.system_automations import install_system_automations
-from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
 from src.core.langfuse_export import LangfuseExporter
 from src.core.llm_gemini import GoogleGenAIClient
@@ -43,7 +41,6 @@ from src.core.notifications import ReminderNotificationService
 from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing, seed_weekly_review
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
 from src.core.vault_gardening import VaultGardenerService
-from src.interfaces.telegram_flashcards import flashcards_schedule_hook
 from src.tools.browser import BrowserService
 from src.tools.calendar_api import CalendarService
 from src.tools.engineer import RepoEngineerService
@@ -87,7 +84,6 @@ class AppContainer:
     gardener_service: VaultGardenerService | None = None
     schedule_service: ScheduleService | None = None
     engineering_service: EngineeringTaskService | None = None
-    flashcard_service: FlashcardService | None = None
     browser_service: BrowserService | None = None
     data_analysis_service: DataAnalysisService | None = None
     schedule_loop_owner: str = ""
@@ -186,15 +182,10 @@ def build_app_container(settings: Settings) -> AppContainer:
         llm_client=llm_client,
         task_service=engineering_service,
     )
-    flashcard_service = FlashcardService(db, settings.timezone, settings.db_path.parent)
     browser_service = (
         BrowserService(settings, settings.db_path.parent, db=db) if settings.browser_enabled else None
     )
-    schedule_service = ScheduleService(
-        db,
-        settings.timezone,
-        flashcards_hook=flashcards_schedule_hook(flashcard_service),
-    )
+    schedule_service = ScheduleService(db, settings.timezone)
     graphics_service = GraphicsService()
     data_analysis_service = DataAnalysisService(db, settings.db_path.parent)
     spotify_service = SpotifyService(
@@ -249,30 +240,31 @@ def build_app_container(settings: Settings) -> AppContainer:
         timezone_name=settings.timezone,
     )
 
-    librarian = build_librarian_agent(
-        vault_service=vault_service,
-        llm_client=llm_client,
-        db=db,
-        settings=settings,
-        memory_store=memory_store,
-        reminder_service=reminder_service,
-        web_search_service=web_search_service,
-        gardener_service=gardener_service,
-    )
-    calendar_agent = build_calendar_agent(
-        calendar_service=calendar_service,
-        llm_client=llm_client,
-        db=db,
-        settings=settings,
-        memory_store=memory_store,
-        weather_service=weather_service,
-        maps_service=maps_service,
-        web_search_service=web_search_service,
-        gmail_service=gmail_service,
-    )
-    finance_agent = build_finance_agent(
-        finance_service=finance_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
-    )
+    toolkits = [
+        build_agenda_toolkit(
+            calendar_service=calendar_service,
+            memory_store=memory_store,
+            weather_service=weather_service,
+            maps_service=maps_service,
+            gmail_service=gmail_service,
+        ),
+        build_notas_toolkit(
+            vault_service=vault_service,
+            memory_store=memory_store,
+            reminder_service=reminder_service,
+            gardener_service=gardener_service,
+        ),
+        build_finanzas_toolkit(finance_service=finance_service, memory_store=memory_store),
+        build_memoria_toolkit(memory_store=memory_store),
+        build_musica_toolkit(spotify_service=spotify_service, memory_store=memory_store),
+        build_entreno_toolkit(
+            strava_service=strava_service,
+            memory_store=memory_store,
+            weather_service=weather_service,
+            vault_service=vault_service,
+            garmin_service=garmin_service,
+        ),
+    ]
     memory_agent = build_memory_agent(
         memory_store=memory_store, llm_client=llm_client, db=db, settings=settings
     )
@@ -293,28 +285,6 @@ def build_app_container(settings: Settings) -> AppContainer:
         settings=settings,
         memory_store=memory_store,
         maps_service=maps_service,
-    )
-    music_agent = build_music_agent(
-        spotify_service=spotify_service, llm_client=llm_client, db=db, settings=settings, memory_store=memory_store
-    )
-    trainer_agent = build_trainer_agent(
-        strava_service=strava_service,
-        llm_client=llm_client,
-        db=db,
-        settings=settings,
-        memory_store=memory_store,
-        weather_service=weather_service,
-        vault_service=vault_service,
-        garmin_service=garmin_service,
-    )
-    teacher_agent = build_teacher_agent(
-        flashcard_service,
-        llm_client,
-        db,
-        settings,
-        memory_store=memory_store,
-        vault_service=vault_service,
-        web_search_service=web_search_service,
     )
     browser_agent = (
         build_browser_agent(
@@ -351,17 +321,12 @@ def build_app_container(settings: Settings) -> AppContainer:
         llm_client=llm_client,
         db=db,
         settings=settings,
-        librarian=librarian,
-        calendar_agent=calendar_agent,
-        finance_agent=finance_agent,
         calendar_service=calendar_service,
+        toolkits=toolkits,
         memory_agent=memory_agent,
         memory_store=memory_store,
         engineer_agent=engineer_agent,
         graphics_agent=graphics_agent,
-        music_agent=music_agent,
-        trainer_agent=trainer_agent,
-        teacher_agent=teacher_agent,
         browser_agent=browser_agent,
         schedule_service=schedule_service,
         web_search_service=web_search_service,
@@ -383,6 +348,7 @@ def build_app_container(settings: Settings) -> AppContainer:
 
     schedule_service.set_runner(make_orchestrator_runner(orchestrator, settings.timezone))
     migrate_morning_briefing(db, schedule_service)
+    schedule_service.migrate_retired_agents()
     seed_weekly_review(db, schedule_service)
     engineering_service.live_tracker = orchestrator.live_tracker
     engineering_service.notify_fn = _make_engineering_notifier(db, schedule_service)
@@ -452,7 +418,6 @@ def build_app_container(settings: Settings) -> AppContainer:
         gardener_service=gardener_service,
         schedule_service=schedule_service,
         engineering_service=engineering_service,
-        flashcard_service=flashcard_service,
         browser_service=browser_service,
         data_analysis_service=data_analysis_service,
         interrupted_jobs=interrupted_jobs,

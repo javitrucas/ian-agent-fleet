@@ -190,7 +190,7 @@ class PreferenceMemoryStore:
         lines = [
             "# Preferencias y Memoria Dinámica de los Agentes",
             "",
-            "Documento vivo mantenido por **Maia (Memoria)**. Combina reglas activas de comportamiento (Core Blocks), "
+            "Documento vivo mantenido por **Ian (memoria)**. Combina reglas activas de comportamiento (Core Blocks), "
             "hechos personales duraderos (Zettelkasten) e historial bi-temporal sin pérdida de contexto.",
             "",
             "## Reglas activas actuales (Core Blocks)",
@@ -566,7 +566,7 @@ class PreferenceMemoryStore:
         return {"status": "ok", "count": len(out), "days": out}
 
     def build_tools(self) -> list[ToolSpec]:
-        """Expose Hybrid Memory Store tools to Maia."""
+        """Expose Hybrid Memory Store tools (Ian's «memoria» package and the background learner)."""
         return [
             ToolSpec(
                 name="recall_recent_days",

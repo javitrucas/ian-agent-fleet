@@ -29,16 +29,16 @@ ORIGINS = (ORIGIN_PERSONAL, ORIGIN_REQUESTED, ORIGIN_AGENT)
 AGENT_DISPLAY_NAMES: dict[str, str] = {
     "orchestrator": "Ian",
     "ian": "Ian",
-    "librarian": "Aitor",
-    "calendar": "Claudia",
-    "finance": "Jaime",
     "engineer": "Valencia",
     "graphics": "Natalia",
-    "memory": "Maia",
-    "music": "Sofía",
-    "trainer": "Matías",
-    "teacher": "Mr. Che",
     "browser": "Elias",
+    # Retired agents: their tools are Ian's packages now.
+    "librarian": "Ian",
+    "calendar": "Ian",
+    "finance": "Ian",
+    "memory": "Ian",
+    "music": "Ian",
+    "trainer": "Ian",
 }
 
 # Who is writing right now. Chat tool calls default to "pedido" (the user asked);

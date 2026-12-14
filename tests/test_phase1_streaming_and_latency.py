@@ -103,11 +103,14 @@ def test_lazy_tool_binding_caps_orchestrator_declarations(tmp_path: Path) -> Non
             token_acc={"in": 0, "out": 0},
             lazy=True,
             query_text="Resume mis gastos y crea una gráfica comparativa",
+            toolkit_ids=["finanzas"],
         )
-        assert len(tools_ordinary) <= 10
+        # Only the preloaded package + the team + cargar_herramientas: small enough for flash-lite.
+        assert len(tools_ordinary) <= 15
         names = {t.name for t in tools_ordinary}
-        assert "delegate_to_finance" in names
+        assert "summarize_expenses" in names and "cargar_herramientas" in names
         assert "delegate_to_graphics" in names
+        assert "list_events" not in names
         assert "web_search" not in names
         assert "set_agent_model" not in names
 
