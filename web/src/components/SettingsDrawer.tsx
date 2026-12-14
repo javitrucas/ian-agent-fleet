@@ -31,6 +31,7 @@ import { useAgentLife, type AgentLifeMode } from "../utils/agentLife";
 import { AgentTitle } from "./AgentTitle";
 import { DrawerShell } from "./uiMotion";
 import { TravelerProfileCard } from "./TravelerProfileCard";
+import { PushToggle } from "./PushToggle";
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -403,8 +404,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       <form onSubmit={handleApply} id="settings-drawer-form" className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
         {activeTab === "general" && (
           <>
+            <PushToggle />
+
             {/* Theme */}
-            <section className="space-y-3">
+            <section className="pt-5 border-t border-white/10 space-y-3">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">Apariencia</h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">Ambiente del escenario y las gráficas</p>

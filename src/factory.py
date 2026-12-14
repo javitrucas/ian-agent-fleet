@@ -22,6 +22,7 @@ from src.config import Settings
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
 from src.core.background_jobs import LiveAgentTracker
+from src.core.push import PushService
 from src.core.budget import BudgetGuard
 from src.core import user_location
 from src.core.context_snapshot import ContextSnapshotService
@@ -90,6 +91,7 @@ class AppContainer:
     # Background jobs that were still running when the previous process stopped.
     interrupted_jobs: list[dict[str, Any]] = field(default_factory=list)
     budget_guard: BudgetGuard | None = None
+    push_service: PushService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -117,6 +119,8 @@ def build_tts_provider(settings: Settings) -> TTSProvider:
 def build_app_container(settings: Settings) -> AppContainer:
     """Initialize DB, Obsidian vault (with Git init), tools, specialists, and orchestrator."""
     db = Database(settings.db_path)
+    push_service = PushService(db, settings.db_path.parent)
+    db.add_notification_listener(push_service.notify_async)
 
     llm_client = build_llm_client(settings, db=db)
     budget_guard = BudgetGuard(db, daily_budget_usd=settings.daily_budget_usd, timezone_name=settings.timezone)
@@ -437,6 +441,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         data_analysis_service=data_analysis_service,
         interrupted_jobs=interrupted_jobs,
         budget_guard=budget_guard,
+        push_service=push_service,
     )
 
 

@@ -65,6 +65,11 @@ class NoteLinkReview(BaseModel):
     action: Literal["accept", "reject", "link"]
 
 
+# Root files of the built SPA (from web/public) that the browser/iOS fetch by fixed URL.
+_ROOT_FILE_TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript"}
+_NO_CACHE_FILES = {"sw.js", "manifest.webmanifest"}
+
+
 class ChatRequest(BaseModel):
     message: str
     session_id: str = _DEFAULT_WEB_SESSION
@@ -1347,6 +1352,53 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             "reminders": reminders,
         }
 
+    # --- Web Push (installed app on the iPhone) ---------------------------------------------
+
+    def _push_service():  # type: ignore[no-untyped-def]
+        svc = getattr(container, "push_service", None)
+        if svc is None:
+            raise HTTPException(status_code=503, detail="Las notificaciones push no están disponibles.")
+        return svc
+
+    @app.get("/api/push/public-key")
+    async def push_public_key() -> dict[str, Any]:
+        svc = _push_service()
+        return {"public_key": await asyncio.to_thread(lambda: svc.public_key)}
+
+    @app.post("/api/push/subscribe")
+    async def push_subscribe(
+        payload: dict[str, Any], user_agent: str = Header(default="")
+    ) -> dict[str, Any]:
+        svc = _push_service()
+        try:
+            await asyncio.to_thread(svc.subscribe, payload, user_agent)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True}
+
+    @app.post("/api/push/unsubscribe")
+    async def push_unsubscribe(payload: dict[str, Any]) -> dict[str, Any]:
+        svc = _push_service()
+        await asyncio.to_thread(svc.unsubscribe, str(payload.get("endpoint") or ""))
+        return {"ok": True}
+
+    @app.post("/api/push/status")
+    async def push_status(payload: dict[str, Any]) -> dict[str, Any]:
+        svc = _push_service()
+        endpoint = str(payload.get("endpoint") or "")
+        subscribed = bool(endpoint) and await asyncio.to_thread(svc.has_subscription, endpoint)
+        return {"subscribed": subscribed, "devices": len(await asyncio.to_thread(svc.subscriptions))}
+
+    @app.post("/api/push/test")
+    async def push_test() -> dict[str, Any]:
+        svc = _push_service()
+        result = await asyncio.to_thread(
+            svc.send, "Ian", "¡Notificaciones activadas! Así te avisaré a partir de ahora.", tag="push-test"
+        )
+        if result["sent"] == 0:
+            raise HTTPException(status_code=409, detail="No hay ningún dispositivo suscrito o el envío falló.")
+        return result
+
     @app.post("/api/notifications/{notification_id}/read")
     async def mark_notification_read(notification_id: int) -> dict[str, Any]:
         await asyncio.to_thread(container.db.mark_notification_read, notification_id)
@@ -1538,6 +1590,12 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     async def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Endpoint no encontrado.")
+        if full_path:
+            root_file = (dist_dir / full_path).resolve()
+            if root_file.is_file() and root_file.is_relative_to(dist_dir.resolve()):
+                media_type = _ROOT_FILE_TYPES.get(root_file.suffix)
+                headers = {"Cache-Control": "no-cache"} if root_file.name in _NO_CACHE_FILES else None
+                return FileResponse(str(root_file), media_type=media_type, headers=headers)
         index_file = dist_dir / "index.html"
         if index_file.exists():
             return FileResponse(str(index_file))

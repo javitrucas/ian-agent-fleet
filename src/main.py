@@ -83,7 +83,10 @@ async def _run_services(settings: Settings) -> None:
                         text=msg_text,
                     )
 
-            if container.interrupted_jobs:
+            # Proactive notices go to the web app (push) unless PROACTIVE_TELEGRAM=true.
+            proactive_tg = _send_proactive_tg if settings.proactive_telegram else None
+
+            if container.interrupted_jobs and proactive_tg is not None:
                 try:
                     await tg_app.bot.send_message(
                         chat_id=settings.telegram_allowed_user_id,
@@ -93,10 +96,10 @@ async def _run_services(settings: Settings) -> None:
                     logging.getLogger(__name__).warning("No se pudo avisar de tareas interrumpidas", exc_info=True)
 
             if container.autonomy_engine is not None:
-                container.autonomy_engine.default_telegram_send_fn = _send_proactive_tg
+                container.autonomy_engine.default_telegram_send_fn = proactive_tg
             if container.schedule_service is not None:
                 # Bind delivery + loop now so "run now" (web/chat) and Taller notices reach Telegram.
-                container.schedule_service.default_telegram_send_fn = _send_proactive_tg
+                container.schedule_service.default_telegram_send_fn = proactive_tg
                 container.schedule_service._loop = asyncio.get_running_loop()
                 container.schedule_loop_owner = "main"
 
@@ -115,15 +118,16 @@ async def _run_services(settings: Settings) -> None:
                             kind="system",
                             source_agent="orchestrator",
                         )
-                        await _send_proactive_tg(alert)
+                        if proactive_tg is not None:
+                            await proactive_tg(alert)
                 if container.autonomy_engine is not None:
-                    await container.autonomy_engine.run_tick(telegram_send_fn=_send_proactive_tg)
+                    await container.autonomy_engine.run_tick(telegram_send_fn=proactive_tg)
                 if container.schedule_service is not None:
-                    await container.schedule_service.run_due(_send_proactive_tg)
+                    await container.schedule_service.run_due(proactive_tg)
 
             monitor_task = asyncio.create_task(
                 container.reminder_service.run_loop(
-                    telegram_send_fn=_send_proactive_tg,
+                    telegram_send_fn=proactive_tg,
                     interval_seconds=45.0,
                     on_tick=_on_monitor_tick,
                 )

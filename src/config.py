@@ -87,6 +87,8 @@ class Settings:
     tts_max_chars: int = 600
     repo_path: Path = Path(".")
     web_enabled: bool = True
+    # Proactive notices (reminders, schedules, Taller...) also go to Telegram. Off: web app push only.
+    proactive_telegram: bool = False
     web_host: str = "0.0.0.0"
     web_port: int = 8000
     web_auth_token: str = ""
@@ -196,6 +198,7 @@ class Settings:
             tts_max_chars=_as_int(os.getenv("TTS_MAX_CHARS"), 600),
             repo_path=_resolve_repo_path(os.getenv("REPO_PATH", "")),
             web_enabled=_as_bool(os.getenv("WEB_ENABLED"), True),
+            proactive_telegram=_as_bool(os.getenv("PROACTIVE_TELEGRAM"), False),
             web_host=os.getenv("WEB_HOST", "0.0.0.0").strip() or "0.0.0.0",
             web_port=_as_int(os.getenv("WEB_PORT"), 8000),
             web_auth_token=os.getenv("WEB_AUTH_TOKEN", "").strip(),
