@@ -98,6 +98,7 @@ export function useChatStream({
       setProcessSteps([...capturedSteps]);
 
       let accText = "";
+      let accTrace: TurnTrace | null = null;
       const accArtifacts: VisualArtifactItem[] = [];
       // Conversation this turn belongs to: if the user switches conversation mid-stream,
       // the reply must not be appended to the newly opened one.
@@ -279,7 +280,8 @@ export function useChatStream({
                 setStreamingArtifacts([...accArtifacts]);
               }
             } else if (evType === "trace" && payload.metrics) {
-              setLastTrace(payload.metrics as TurnTrace);
+              accTrace = payload.metrics as TurnTrace;
+              setLastTrace(accTrace);
             } else if (evType === "tts_start") {
               setActiveToolLabel("Sintetizando audio…");
             } else if (evType === "done") {
@@ -318,6 +320,8 @@ export function useChatStream({
                   visual_artifacts: artifacts,
                   execution_steps: finalSteps,
                   tools_executed: Array.isArray(payload.tools_executed) ? payload.tools_executed : [],
+                  turn_id: payload.turn_id ? String(payload.turn_id) : accTrace?.turn_id,
+                  trace: accTrace,
                   audio_b64: null,
                   audio_mime: null,
                 },

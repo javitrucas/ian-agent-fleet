@@ -480,6 +480,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     {
                         "type": "done",
                         "message_id": msg_id,
+                        "turn_id": (result.trace or {}).get("turn_id"),
                         "reply": result.reply,
                         "agents_used": result.agents_used,
                         "primary_agent": reply_agent,
@@ -708,7 +709,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     @app.get("/api/chat/history")
     async def get_chat_history(
         session_id: str = Query(_DEFAULT_WEB_SESSION),
-        limit: int = Query(80, ge=1, le=200),
+        limit: int = Query(80, ge=1, le=500),
     ) -> dict[str, Any]:
         active_limit = container.orchestrator.max_history_messages
         messages = await asyncio.to_thread(container.db.get_chat_history, session_id, limit, active_limit)
@@ -1491,6 +1492,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
 
     # Feature routers (must be mounted before the SPA catch-all below)
     from src.interfaces.api_browser import build_browser_router
+    from src.interfaces.api_chat_extras import build_chat_extras_router
     from src.interfaces.api_engineering import build_engineering_router
     from src.interfaces.api_flashcards import build_flashcards_router
     from src.interfaces.api_life import build_life_router
@@ -1502,6 +1504,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_flashcards_router,
         build_browser_router,
         build_life_router,
+        build_chat_extras_router,
     ):
         app.include_router(build_router(container))
 

@@ -141,6 +141,55 @@ _CLASSIFIER_SYSTEM = (
 )
 
 
+# Leading @mention → force a single specialist. Keys are accent-free, lower-case.
+MENTION_ALIASES: dict[str, str] = {
+    "claudia": "calendar",
+    "calendar": "calendar",
+    "aitor": "librarian",
+    "librarian": "librarian",
+    "jaime": "finance",
+    "finance": "finance",
+    "valencia": "engineer",
+    "engineer": "engineer",
+    "natalia": "graphics",
+    "graphics": "graphics",
+    "maia": "memory",
+    "memory": "memory",
+    "sofia": "music",
+    "music": "music",
+    "matias": "trainer",
+    "trainer": "trainer",
+    "mrche": "teacher",
+    "che": "teacher",
+    "teacher": "teacher",
+    "elias": "browser",
+    "browser": "browser",
+    "ian": "orchestrator",
+    "orchestrator": "orchestrator",
+}
+
+_MENTION_RE = re.compile(r"^\s*@((?:mr\.?\s*)?[^\W\d_][\w.]*)[\s,:]*", re.UNICODE | re.IGNORECASE)
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+
+    norm = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in norm if not unicodedata.combining(ch)).lower()
+
+
+def parse_leading_mention(text: str) -> tuple[str, str] | None:
+    """Return (agent_id, remaining_text) when the message starts with a known @mention."""
+    m = _MENTION_RE.match(text or "")
+    if not m:
+        return None
+    key = re.sub(r"[^a-z]", "", _fold(m.group(1)))
+    agent = MENTION_ALIASES.get(key)
+    if agent is None:
+        return None
+    return agent, (text or "")[m.end():].strip()
+
+
 class FastPathRouter:
     """Routes user turns into direct_chat, single_agent, or multi_agent with <200ms overhead."""
 
@@ -162,6 +211,17 @@ class FastPathRouter:
         clean = (text or "").strip()
         if not clean:
             return RouteDecision("direct_chat", "orchestrator", 1.0, "empty")
+
+        mention = parse_leading_mention(clean)
+        if mention is not None:
+            agent, _rest = mention
+            if agent in self.available_specialists:
+                return RouteDecision("single_agent", agent, 1.0, f"mention:{agent}")
+            if agent == "orchestrator":
+                # "@Ian …" = route normally, without the mention.
+                clean = _rest
+                if not clean:
+                    return RouteDecision("direct_chat", "orchestrator", 1.0, "mention:orchestrator")
 
         if _GREETING_RE.match(clean):
             return RouteDecision("direct_chat", "orchestrator", 0.98, "greeting_or_smalltalk")
