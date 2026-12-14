@@ -10,7 +10,7 @@ para usarla desde Claude Code u otros clientes. Persistencia en **SQLite**, nota
 | **Ian** | Orquestador | Entiende la petición, delega en uno o varios especialistas, programa tareas y sintetiza |
 | **Claudia** | Secretaria | Google Calendar, Gmail, tiempo, mapas y rutas |
 | **Aitor** | Bibliotecario | Notas de Obsidian, enlazado semántico, recordatorios |
-| **Jaime** | Economista | Gastos e ingresos desde Google Sheets (solo lectura), anomalías y previsión |
+| **Jaime** | Economista | Gastos e ingresos desde Google Sheets, anomalías, previsión y apunte de gastos (Apple Pay y chat) |
 | **Natalia** | Analista de datos | pandas / scikit-learn / matplotlib en un proceso aislado |
 | **Valencia** | Ingeniero | Explica el repo y lanza tareas en ramas aisladas con tests, PR y CI |
 | **Maia** | Memoria | Preferencias, hechos personales y memoria episódica |
@@ -89,6 +89,13 @@ web/                        # React 18 + Vite + Tailwind
 * **Briefing matinal** (diario) y **revisión semanal** (domingo 20:00): son tareas programadas
   normales, editables o borrables desde la web o pidiéndoselo a Ian.
 * Avisos de recordatorios, entrenos nuevos, conflictos de tiempo y correos importantes.
+* **Gastos de Apple Pay**: una automatización «Transacción» de Atajos (iOS) envía cada pago a
+  `POST /api/shortcuts/payment` con `Authorization: Bearer <WEB_AUTH_TOKEN>` y el cuerpo JSON
+  `{"merchant": "…", "amount": "12,50 €", "card": "Revolut", "name": "…", "date": "<ISO 8601, opcional>"}`.
+  Cada noche (`EXPENSES_CHECK_TIME`, 21:30 hora local por defecto; `off` lo desactiva) Ian compara
+  los pagos del día con la hoja: si faltan, deja una aprobación en el chat con las filas propuestas
+  (categoría y método deducidos del histórico) y te avisa; si no apuntaste nada, te lo recuerda.
+  En el chat también vale «apunta 12 € del súper con Revolut».
 
 ## Observabilidad y evals
 
@@ -192,7 +199,7 @@ podman compose down
    * Google Calendar API
    * Google Sheets API
 2. Descarga el JSON de la Service Account y guárdalo como `./credentials/service_account.json`.
-3. Comparte tu calendario y tu hoja de gastos con el email de la Service Account (en la hoja de gastos basta permiso de **Lector**; el código fuerza el scope `spreadsheets.readonly`).
+3. Comparte tu calendario y tu hoja de gastos con el email de la Service Account. En la hoja de gastos hace falta permiso de **Editor** para que Ian pueda apuntar gastos (las lecturas siguen usando el scope `spreadsheets.readonly`; el scope completo solo se pide al añadir filas al final, nunca se modifican ni borran filas). Con permiso de **Lector** todo funciona salvo apuntar gastos.
 4. En `.env`, configura:
    ```dotenv
    USE_MOCK_GOOGLE=false

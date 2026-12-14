@@ -58,7 +58,12 @@ from src.core.interfaces import (
 from src.core.memory import PreferenceMemoryStore
 from src.core.parallel import run_parallel_sync
 from src.core.tracing import TurnTracer
-from src.core.confirmations import READ_ONLY_TOOLS, execute_generic_confirmation, is_generic_action
+from src.core.confirmations import (
+    READ_ONLY_TOOLS,
+    execute_generic_confirmation,
+    is_generic_action,
+    run_cancel_hook,
+)
 from src.tools.calendar_api import CalendarService, current_session_var
 
 # Which agent "owns" each confirmation type (for logs and the avatar that answers).
@@ -75,6 +80,7 @@ _CONFIRMATION_AGENT: dict[str, str] = {
     },
     "tool:delete_deck": "teacher",
     "tool:delete_schedule": "orchestrator",
+    "tool:finance_append_expenses": "finance",
 }
 from src.core.artifacts import public_artifact_dict
 from src.tools.graphics import current_artifacts_var
@@ -511,7 +517,7 @@ class OrchestratorService:
             ),
             ToolSpec(
                 name="delegate_to_finance",
-                description="Delega consultas y resúmenes de gastos, ingresos y ahorro desde Google Sheets (solo lectura).",
+                description="Delega consultas y resúmenes de gastos, ingresos y ahorro desde Google Sheets, y apuntar gastos nuevos (\"apunta 12 € del súper con Revolut\").",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -1011,6 +1017,8 @@ class OrchestratorService:
             status = result.get("status", "ok")
             if status in {"error", "already_resolved", "not_found", "confirmation_required", "auth_required"}:
                 reply = f"⚠️ No se pudo ejecutar la acción confirmada: {result.get('message', status)}"
+            elif isinstance(result.get("reply"), str) and result["reply"].strip():
+                reply = result["reply"].strip()  # executor already wrote a human reply
             else:
                 reply = f"✅ Acción confirmada y ejecutada ({status}):\n```json\n{json.dumps(result, ensure_ascii=False, indent=2, default=str)[:3000]}\n```"
         elif approve:
@@ -1039,6 +1047,8 @@ class OrchestratorService:
                 reply = f"⚠️ No se pudo ejecutar la acción confirmada: {result.get('message', status)}"
         else:
             result = self.calendar_service.cancel_pending_confirmation(confirmation_id, session_id=session_id)
+            if result.get("status") == "cancelled" and generic:
+                run_cancel_hook(row_now)
             reply = f"❌ Acción cancelada: {result.get('summary_text', result.get('message', ''))}"
 
         agent_for_log = _CONFIRMATION_AGENT.get(str(row_now["action_type"]) if row_now else "", "calendar")

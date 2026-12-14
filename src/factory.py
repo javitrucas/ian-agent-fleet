@@ -28,6 +28,7 @@ from src.core import user_location
 from src.core.context_snapshot import ContextSnapshotService
 from src.core.database import Database
 from src.core.engineering_tasks import EngineeringTaskService
+from src.core.expenses_autofill import ExpenseAutofillService
 from src.core.flashcards import FlashcardService
 from src.core.interfaces import LLMClient
 from src.core.langfuse_export import LangfuseExporter
@@ -92,6 +93,7 @@ class AppContainer:
     interrupted_jobs: list[dict[str, Any]] = field(default_factory=list)
     budget_guard: BudgetGuard | None = None
     push_service: PushService | None = None
+    expenses_autofill: ExpenseAutofillService | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -163,6 +165,14 @@ def build_app_container(settings: Settings) -> AppContainer:
         sheet_range=settings.expenses_sheet_range,
         credentials_path=settings.google_credentials_path,
         token_path=settings.google_token_path,
+        timezone_name=settings.timezone,
+        llm_client=None if settings.use_mock_llm else llm_client,
+    )
+    expenses_autofill = ExpenseAutofillService(
+        db,
+        finance_service,
+        timezone_name=settings.timezone,
+        check_time=settings.expenses_check_time,
     )
     engineering_service = EngineeringTaskService(db, settings, llm_client)
     engineer_service = RepoEngineerService(
@@ -442,6 +452,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         interrupted_jobs=interrupted_jobs,
         budget_guard=budget_guard,
         push_service=push_service,
+        expenses_autofill=expenses_autofill,
     )
 
 

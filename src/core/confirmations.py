@@ -109,6 +109,8 @@ TAINT_GATED_TOOLS: frozenset[str] = frozenset(
         "save_fact_memory",
         # Fleet configuration
         "set_agent_model",
+        # Expenses sheet (append only; free otherwise to keep logging frictionless)
+        "add_expense",
     }
 )
 
@@ -241,6 +243,30 @@ GENERIC_ACTION_PREFIX = "tool:"
 
 # action_type -> executor(payload) registered when a gated tool creates a confirmation.
 _EXECUTORS: dict[str, Callable[[dict[str, Any]], Any]] = {}
+# action_type -> hook(payload) run when the user cancels that confirmation.
+_CANCEL_HOOKS: dict[str, Callable[[dict[str, Any]], Any]] = {}
+
+
+def register_executor(action_type: str, executor: Callable[[dict[str, Any]], Any]) -> None:
+    """Register a permanent executor (at import/startup) so approvals survive restarts."""
+    _EXECUTORS[action_type] = executor
+
+
+def register_cancel_hook(action_type: str, hook: Callable[[dict[str, Any]], Any]) -> None:
+    _CANCEL_HOOKS[action_type] = hook
+
+
+def run_cancel_hook(row: dict[str, Any] | None) -> None:
+    """Let the feature that created a confirmation react to its cancellation (never raises)."""
+    if not row:
+        return
+    hook = _CANCEL_HOOKS.get(str(row.get("action_type") or ""))
+    if hook is None:
+        return
+    try:
+        hook(dict(row.get("payload") or {}))
+    except Exception:  # noqa: BLE001
+        logger.exception("Error en el hook de cancelación de %s", row.get("action_type"))
 
 
 def _summarize(tool_name: str, args: dict[str, Any]) -> str:

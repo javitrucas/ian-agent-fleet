@@ -1550,6 +1550,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     from src.interfaces.api_flashcards import build_flashcards_router
     from src.interfaces.api_life import build_life_router
     from src.interfaces.api_schedules import build_schedules_router
+    from src.interfaces.api_shortcuts import build_shortcuts_router
 
     for build_router in (
         build_schedules_router,
@@ -1559,6 +1560,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_life_router,
         build_agent_activity_router,
         build_chat_extras_router,
+        build_shortcuts_router,
     ):
         app.include_router(build_router(container))
 
@@ -1577,6 +1579,12 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     await svc.run_due(None)
                 except Exception:
                     logger.exception("Error en el bucle de programación (web)")
+                expenses = getattr(container, "expenses_autofill", None)
+                if expenses is not None:
+                    try:
+                        await asyncio.to_thread(expenses.run_due)
+                    except Exception:
+                        logger.exception("Error en la revisión diaria de gastos (web)")
                 await asyncio.sleep(45.0)
 
         app.state.schedule_task = asyncio.create_task(_tick())
