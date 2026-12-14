@@ -133,7 +133,7 @@ export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
         aria-label="Historial de conversaciones"
         className={
           overlay
-            ? `fixed inset-y-0 left-0 z-50 w-[86vw] max-w-[320px] shrink-0 flex flex-col glass-dropdown border-r border-white/8 shadow-2xl transition-transform duration-200 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ${
+            ? `fixed inset-y-0 left-0 z-50 w-[86vw] max-w-[320px] shrink-0 flex flex-col glass-dropdown border-r border-white/8 shadow-2xl transition-transform duration-200 pt-[var(--sat)] pb-[var(--sab)] ${
                 open ? "translate-x-0" : "-translate-x-full"
               }`
             : `fixed lg:static inset-y-0 left-0 z-50 lg:z-auto w-[86vw] max-w-[320px] lg:w-64 shrink-0 flex flex-col glass-dropdown lg:bg-transparent lg:backdrop-blur-none border-r border-white/8 transition-transform duration-200 ${

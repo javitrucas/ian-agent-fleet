@@ -60,7 +60,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ page, openDrawer, gr
             onClick={() => setMoreOpen(false)}
             className="absolute inset-0 bg-black/50 backdrop-blur-[2px] animate-[fade-in_160ms_ease-out]"
           />
-          <div className="absolute inset-x-0 bottom-0 glass-dropdown rounded-t-3xl border-t border-white/10 px-4 pt-2 pb-[calc(4.75rem+env(safe-area-inset-bottom))] shadow-2xl animate-[sheet-up_220ms_cubic-bezier(0.32,0.72,0,1)]">
+          <div className="absolute inset-x-0 bottom-0 glass-dropdown rounded-t-3xl border-t border-white/10 px-4 pt-2 pb-[calc(4.75rem+var(--sab))] shadow-2xl animate-[sheet-up_220ms_cubic-bezier(0.32,0.72,0,1)]">
             <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
             <div className="flex items-center justify-between mb-1">
               <p className="text-sm font-semibold text-slate-100">Más</p>
@@ -104,7 +104,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ page, openDrawer, gr
 
       <nav
         aria-label="Navegación"
-        className="md:hidden relative z-[46] shrink-0 border-t border-white/10 bg-[color:var(--glass-bg)] backdrop-blur-xl px-1.5 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-5"
+        className="md:hidden relative z-[46] shrink-0 border-t border-white/10 bg-[color:var(--glass-bg)] backdrop-blur-xl px-1.5 pt-1 pb-[max(0.375rem,var(--sab))] grid grid-cols-5"
       >
         {tabs.map((t) => {
           const Icon = t.icon;

@@ -1490,7 +1490,7 @@ export function App() {
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
       {/* Phone header: one row under the notch (safe-area) */}
-      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
+      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,var(--sat))] border-b border-white/8">
         {page === "chat" ? (
           <>
             <button
@@ -1509,7 +1509,7 @@ export function App() {
         {bellButton}
       </header>
 
-      <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,env(safe-area-inset-top))] border-b border-white/8">
+      <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,var(--sat))] border-b border-white/8">
         <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-slate-400">
           <span
             aria-hidden="true"
@@ -1892,7 +1892,7 @@ export function App() {
           </div>
 
           {/* Sticky Centered Composer */}
-          <div className="w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,env(safe-area-inset-bottom))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
+          <div className="w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,var(--sab))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
             {liveJobsSnap.running.filter((j) => j.mode === "background").length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 {liveJobsSnap.running
