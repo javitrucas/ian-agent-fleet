@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -31,6 +32,76 @@ _HEALTH_KEYS = (
     "hrv_last_night_avg",
     "calories_total",
 )
+
+
+_SYSTEM_NOTE_TITLES = ("mapa de contenidos", "resumen de ian")
+_SPORT_LABELS = {
+    "running": "Carrera",
+    "trail_running": "Trail",
+    "treadmill_running": "Cinta",
+    "indoor_running": "Carrera indoor",
+    "cycling": "Ciclismo",
+    "road_biking": "Ciclismo",
+    "indoor_cycling": "Bici indoor",
+    "mountain_biking": "MTB",
+    "virtual_ride": "Rodillo",
+    "lap_swimming": "Natación",
+    "open_water_swimming": "Aguas abiertas",
+    "swimming": "Natación",
+    "strength_training": "Fuerza",
+    "indoor_cardio": "Cardio",
+    "cardio": "Cardio",
+    "hiit": "HIIT",
+    "walking": "Caminata",
+    "hiking": "Senderismo",
+    "yoga": "Yoga",
+    "pilates": "Pilates",
+    "elliptical": "Elíptica",
+    "indoor_rowing": "Remo",
+    "rowing": "Remo",
+    "padel": "Pádel",
+    "tennis": "Tenis",
+}
+_GENERIC_ACTIVITY_NAMES = {"", "cardio", "entrenamiento garmin", "strength", "fuerza", "running", "carrera"}
+
+
+def is_system_note(note: dict[str, Any]) -> bool:
+    """Automatic notes Ian writes for itself (MOCs, daily summaries) are not "your" recent notes."""
+    path = str(note.get("path") or "").replace("\\", "/").lower()
+    title = str(note.get("title") or "").strip().lower()
+    if title.startswith(_SYSTEM_NOTE_TITLES):
+        return True
+    parts = [p for p in path.split("/") if p]
+    if parts and parts[0] == "_ian":
+        return True
+    return any(p in {"moc", "mocs", "_moc", "00 moc", "mapas"} or p.startswith("moc ") for p in parts[:-1])
+
+
+def sport_label(sport_type: Any) -> str:
+    key = str(sport_type or "").strip().lower()
+    if not key or key == "other":
+        return "Entreno"
+    return _SPORT_LABELS.get(key, key.replace("_", " ").capitalize())
+
+
+def activity_label(act: dict[str, Any]) -> str:
+    """"Fuerza · 65 min" / "Carrera · 10,2 km · 52 min": readable even when Garmin just says "Cardio"."""
+    sport = sport_label(act.get("sport_type"))
+    name = str(act.get("name") or "").strip()
+    if name.lower() in _GENERIC_ACTIVITY_NAMES or name.lower() == sport.lower():
+        head = sport
+    elif sport.lower() in name.lower():
+        head = name  # "Fuerza + Hyrox" already says what it is
+    else:
+        head = f"{sport} · {name}"
+    bits = [head]
+    dist = act.get("distance_km") or 0
+    if dist and float(dist) >= 0.5 and str(act.get("sport_type") or "") != "strength_training":
+        bits.append(f"{float(dist):.1f} km".replace(".", ","))
+    dur = act.get("duration_min") or 0
+    if dur:
+        bits.append(f"{round(float(dur))} min")
+    return " · ".join(bits)
 
 
 def _tz(name: str) -> ZoneInfo:
@@ -97,9 +168,12 @@ def build_life_overview(container: Any) -> dict[str, Any]:
         if acts.get("status") == "ok" and acts.get("activities"):
             section["activities"] = [
                 {
-                    k: a.get(k)
-                    for k in ("id", "name", "sport_type", "start_time_local", "duration_min", "distance_km", "calories", "avg_hr")
-                    if a.get(k) is not None
+                    **{
+                        k: a.get(k)
+                        for k in ("id", "name", "sport_type", "start_time_local", "duration_min", "distance_km", "calories", "avg_hr")
+                        if a.get(k) is not None
+                    },
+                    "label": activity_label(a),
                 }
                 for a in acts["activities"][:4]
             ]
@@ -149,7 +223,7 @@ def build_life_overview(container: Any) -> dict[str, Any]:
 
     def notes() -> dict[str, Any] | None:
         listed = container.vault_service.list_notes("")
-        items = [n for n in (listed.get("notes") or []) if n.get("updated")]
+        items = [n for n in (listed.get("notes") or []) if n.get("updated") and not is_system_note(n)]
         items.sort(key=lambda n: str(n.get("updated")), reverse=True)
         items = [{k: n.get(k) for k in ("path", "title", "updated", "summary")} for n in items[:6]]
         return {"items": items} if items else None
@@ -162,7 +236,32 @@ def build_life_overview(container: Any) -> dict[str, Any]:
         ]
         return {"items": items} if items else None
 
+    def taller() -> dict[str, Any] | None:
+        eng = getattr(container, "engineering_service", None)
+        if eng is None:
+            return None
+        tasks = eng.list_tasks("", 8)
+        keep = ("id", "title", "status", "status_label", "branch", "pr_url", "pr_number", "test_status", "ci_status", "updated_at", "active")
+        items = [{k: t.get(k) for k in keep if t.get(k) not in (None, "")} for t in tasks[:6]]
+        if not items:
+            return None
+        return {"tasks": items, "active": sum(1 for t in tasks if t.get("active"))}
+
+    def schedules() -> dict[str, Any] | None:
+        svc = getattr(container, "schedule_service", None)
+        if svc is None:
+            return None
+        upcoming = [svc.to_public(s) for s in svc.list() if s.get("enabled") and s.get("next_run_at")]
+        upcoming.sort(key=lambda s: str(s.get("next_run_at")))
+        items = [
+            {k: s.get(k) for k in ("id", "name", "agent_name", "description", "next_run_local", "next_run_local_iso")}
+            for s in upcoming[:6]
+        ]
+        return {"items": items} if items else None
+
     sections: dict[str, Callable[[], dict[str, Any] | None]] = {
+        "taller": taller,
+        "schedules": schedules,
         "agenda": agenda,
         "reminders": reminders,
         "health": health,
@@ -172,16 +271,21 @@ def build_life_overview(container: Any) -> dict[str, Any]:
         "approvals": approvals,
     }
     # Independent slow APIs (Google, Garmin, Open-Meteo): fetch in parallel, cap the wait.
-    with ThreadPoolExecutor(max_workers=len(sections)) as pool:
+    # A shared deadline (not 20 s per section) and no wait on shutdown: a hung API is just omitted.
+    pool = ThreadPoolExecutor(max_workers=len(sections))
+    try:
         futures = {name: pool.submit(fn) for name, fn in sections.items()}
+        deadline = time.monotonic() + 20
         for name, fut in futures.items():
             try:
-                data = fut.result(timeout=20)
+                data = fut.result(timeout=max(0.1, deadline - time.monotonic()))
             except Exception as exc:  # noqa: BLE001 - a broken integration must not break the page
                 logger.debug("life overview: sección %s omitida (%s)", name, exc)
                 continue
             if data:
                 out[name] = data
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     return out
 
 
@@ -191,5 +295,11 @@ def build_life_router(container: Any) -> APIRouter:
     @router.get("/api/life/overview")
     async def life_overview() -> dict[str, Any]:
         return await asyncio.to_thread(build_life_overview, container)
+
+    @router.get("/api/life/series")
+    async def life_series() -> dict[str, Any]:
+        from src.interfaces.life_series import build_life_series
+
+        return await asyncio.to_thread(build_life_series, container)
 
     return router

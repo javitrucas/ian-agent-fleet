@@ -42,6 +42,32 @@ export function usePage(): [AppPage, (page: AppPage) => void] {
   return [page, setPage];
 }
 
+function readAgentId(): string | null {
+  const parts = window.location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+  if (!["agentes", "agents"].includes((parts[0] || "").toLowerCase())) return null;
+  const id = decodeURIComponent(parts[1] || "").trim().toLowerCase();
+  return /^[a-z0-9_-]{1,40}$/.test(id) ? id : null;
+}
+
+/** `#/agentes/<id>` → the agent whose detail view is open (null = the fleet constellation). */
+export function useAgentRoute(): [string | null, (id: string | null) => void] {
+  const [agentId, setAgentId] = useState<string | null>(() => readAgentId());
+
+  useEffect(() => {
+    const onHash = () => setAgentId(readAgentId());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const open = useCallback((id: string | null) => {
+    const target = id ? `#/agentes/${encodeURIComponent(id)}` : PAGE_TO_HASH.agents;
+    if (window.location.hash !== target) window.location.hash = target;
+    setAgentId(id);
+  }, []);
+
+  return [agentId, open];
+}
+
 const SUBAGENTS_KEY = "ian.showSubagentsInChat";
 
 /** Whether temporary subagents orbit their parent in the chat stage (off by default). */

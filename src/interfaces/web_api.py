@@ -1490,6 +1490,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         return {"source": src_clean, "mapped_trigger": target_trigger, "result": res}
 
     # Feature routers (must be mounted before the SPA catch-all below)
+    from src.interfaces.api_agent_activity import build_agent_activity_router
     from src.interfaces.api_browser import build_browser_router
     from src.interfaces.api_engineering import build_engineering_router
     from src.interfaces.api_flashcards import build_flashcards_router
@@ -1502,6 +1503,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_flashcards_router,
         build_browser_router,
         build_life_router,
+        build_agent_activity_router,
     ):
         app.include_router(build_router(container))
 

@@ -794,6 +794,22 @@ export function App() {
     }
   }, []);
 
+  /** Model / thinking control used by the Agentes page detail view. */
+  const updateAgentControl = useCallback(
+    async (agentId: string, updates: { model?: string; thinkingLevel?: string }) => {
+      const patchBody: Record<string, unknown> = {};
+      if (updates.model) patchBody.agent_models = { [agentId]: updates.model };
+      if (updates.thinkingLevel) patchBody.agent_thinking_levels = { [agentId]: updates.thinkingLevel };
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchBody),
+      });
+      if (res.ok) setRuntimeSettings((await res.json()) as RuntimeSettingsResponse);
+    },
+    [],
+  );
+
   const inspectedId = inspectedAgent?.id || null;
   const inspectorNeedsLivePoll =
     inspectorOpen &&
@@ -1423,6 +1439,12 @@ export function App() {
             showSubagents={showSubagents}
             onToggleSubagents={setShowSubagents}
             onInspect={openAgentInspector}
+            runtimeSettings={runtimeSettings}
+            onUpdateControl={updateAgentControl}
+            onCancelJob={async (jobId) => {
+              await fetch(`/api/agents/live/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+              fetchLiveAgents();
+            }}
           />
         </Suspense>
       )}
