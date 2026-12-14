@@ -124,16 +124,6 @@ async def _run_services(settings: Settings) -> None:
                     await container.autonomy_engine.run_tick(telegram_send_fn=proactive_tg)
                 if container.schedule_service is not None:
                     await container.schedule_service.run_due(proactive_tg)
-                if container.expenses_autofill is not None:
-                    try:
-                        await asyncio.to_thread(container.expenses_autofill.run_due)
-                    except Exception:
-                        logging.getLogger(__name__).exception("Fallo en la revisión diaria de gastos")
-                if container.arrival_prompt is not None:
-                    try:
-                        await asyncio.to_thread(container.arrival_prompt.run_due)
-                    except Exception:
-                        logging.getLogger(__name__).exception("Fallo comprobando llegadas de viajes")
 
             monitor_task = asyncio.create_task(
                 container.reminder_service.run_loop(

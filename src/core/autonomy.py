@@ -163,6 +163,8 @@ class FleetAutonomyEngine:
         self.vault_gardening_weekday = max(0, min(6, int(vault_gardening_weekday)))
         self.timezone_name = timezone_name or "Europe/Madrid"
         self._last_run_monotonic: dict[str, float] = {}
+        # True once the workflows run as schedules (system_automations): run_tick only refreshes context.
+        self.scheduled_externally = False
         self._run_lock = asyncio.Lock()
         # Set by the entrypoint once Telegram is up, so workflows triggered from the web
         # or webhooks (which mark events as processed) still notify on Telegram.
@@ -1040,6 +1042,10 @@ class FleetAutonomyEngine:
 
         async with self._run_lock:
             garmin_interval = max(300.0, float(cfg["garmin_poll_minutes"]) * 60.0)
+            if self.scheduled_externally:
+                cfg = {**cfg, "garmin_to_calendar": False, "garmin_to_obsidian": False, "outdoor_weather_alerts": False,
+                       "gmail_triage_alerts": False, "travel_from_email": False,
+                       "sleep_cycle_enabled": False, "vault_gardening_enabled": False}
             if cfg["garmin_to_calendar"] or cfg["garmin_to_obsidian"]:
                 if self._due("garmin", garmin_interval, mono):
                     executed["garmin_sync"] = await asyncio.to_thread(

@@ -1660,18 +1660,6 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                     await svc.run_due(None)
                 except Exception:
                     logger.exception("Error en el bucle de programación (web)")
-                expenses = getattr(container, "expenses_autofill", None)
-                if expenses is not None:
-                    try:
-                        await asyncio.to_thread(expenses.run_due)
-                    except Exception:
-                        logger.exception("Error en la revisión diaria de gastos (web)")
-                arrival = getattr(container, "arrival_prompt", None)
-                if arrival is not None:
-                    try:
-                        await asyncio.to_thread(arrival.run_due)
-                    except Exception:
-                        logger.exception("Error comprobando llegadas de viajes (web)")
                 await asyncio.sleep(45.0)
 
         app.state.schedule_task = asyncio.create_task(_tick())
