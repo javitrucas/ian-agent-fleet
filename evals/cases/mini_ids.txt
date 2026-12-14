@@ -1,0 +1,27 @@
+# eval-v1-mini: subconjunto estratificado de exploratory.yaml (24 casos, 28 turnos).
+# Elegido al azar por categoría con random.Random(20261214), antes de ver resultados de la v1.
+# Cupos: {'agenda': 2, 'notas': 2, 'finanzas': 2, 'entreno': 2, 'musica': 1, 'memoria': 1, 'web': 2, 'graficas': 2, 'codigo': 1, 'charla': 2, 'mezcla': 4, 'multiturno': 2, 'memoria_sesiones': 1}
+ag03
+ag05
+no02
+no06
+fi01
+fi04
+en03
+en11
+mu01
+me03
+we01
+we09
+gr01
+gr08
+co01
+ch01
+ch10
+mx06
+mx14
+mx17
+mx25
+mt02
+mt03
+ms01

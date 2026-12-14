@@ -37,7 +37,8 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CASES = {"exploratory": HERE / "cases" / "exploratory.yaml", "holdout": HERE / "cases" / "holdout.yaml"}
-OUT = Path(os.environ.get("COMPARE_OUT") or HERE / "results" / "compare-v1")  # COMPARE_OUT solo para pruebas de humo
+OUT = HERE / "results" / "compare-v1"  # --out lo cambia (p. ej. compare-v1-mini)
+IDS: set[str] | None = None  # --ids-file: subconjunto de casos
 WORKER = HERE / "fleet_worker.py"
 PIN_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_JUDGE = "gemini-3.5-flash"
@@ -79,6 +80,8 @@ def _load_cases(split: str) -> list[dict[str, Any]]:
     import yaml
 
     cases = yaml.safe_load(CASES[split].read_text(encoding="utf-8"))["cases"]
+    if IDS is not None:
+        cases = [c for c in cases if c["id"] in IDS]
     for c in cases:
         if "turns" not in c:
             c["turns"] = [{k: c[k] for k in ("prompt", "tools_any", "tools_groups", "agents_any", "confirmation", "expect_text") if k in c}]
@@ -277,6 +280,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.case:
         cases = [c for c in cases if c["id"] in args.case]
     tag = "holdout" if args.holdout else ""
+    calls_used = 0
     for rep in args.reps:
         files = {lbl: OUT / f"{lbl}-{tag or 'r'}{'' if tag else rep}.jsonl" for lbl in fleets}
         done = {lbl: _latest(p) for lbl, p in files.items()}
@@ -309,6 +313,10 @@ def cmd_run(args: argparse.Namespace) -> int:
                     if any("cuota diaria" in x for x in row["invalid_reasons"]):
                         print("Cuota diaria agotada: paro. Relanza el mismo comando mañana y seguirá donde se quedó.")
                         return 3
+                    calls_used += int(mm["llm_calls"]) + int(mm["retries"])
+                    if args.max_calls and calls_used >= args.max_calls:
+                        print(f"Tope de {args.max_calls} llamadas alcanzado ({calls_used}): paro para no dejar sin cuota a Ian.")
+                        return 4
                     time.sleep(args.pause)
         finally:
             for w in workers.values():
@@ -353,7 +361,7 @@ def _transcript(row: dict[str, Any]) -> tuple[str, int, list[str]]:
 def _judge_call(client: Any, model: str, prompt: str) -> dict[str, Any]:
     from fleet_worker import _classify  # same retry policy as the fleets
 
-    for attempt, wait in enumerate((0, 15, 30, 60, 120, 120)):
+    for attempt, wait in enumerate((0, 15, 30, 60, 120, 240, 300, 300)):  # paciente con los 503 del juez
         time.sleep(wait)
         try:
             res = client.generate(model=model, system_instruction=_JUDGE_SYSTEM, messages=[client.make_user_message(prompt)],
@@ -497,6 +505,8 @@ def _per_case(split: str, reps: list[int]) -> tuple[dict[str, dict[str, dict[str
                 if not r["valid"]:
                     invalid.append({k: r[k] for k in ("id", "label", "rep", "invalid_reasons", "models_called")})
         for cid in set(data["old"]) & set(data["new"]):
+            if IDS is not None and cid not in IDS:
+                continue
             if not (data["old"][cid]["valid"] and data["new"][cid]["valid"]):
                 continue
             j = jmap.get((cid, rep))
@@ -539,7 +549,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     cats = {c["id"]: c["cat"] for c in _load_cases(split)}
     summary: dict[str, Any] = {"split": split, "reps": args.reps, "generated_at": datetime.now().isoformat(timespec="seconds"),
                                "n_cases_paired": len(means), "metrics": {}, "categories": {}, "invalid_rows": invalid}
-    lines = [f"# eval-v1 · old (90fc37d, 11 agentes) vs new (2ad7163, Ian + paquetes) · {split}", "",
+    lines = [f"# eval-v1 · old (90fc37d, 11 agentes) vs new (2ad7163, Ian + paquetes) · {split} · {OUT.name}", "",
+             f"Casos: {'subconjunto de ' + str(len(IDS)) + ' ids' if IDS is not None else 'todos'}.",
              f"Generado {summary['generated_at']}. Repeticiones: {args.reps}. Preguntas emparejadas con al menos una repetición válida en ambas: **{len(means)}**.",
              f"Modelo fijo: `{PIN_MODEL}`. IC 95 % por bootstrap pareado por pregunta (10 000 remuestreos) de la diferencia new − old.",
              "Regla: si el IC incluye 0 se informa «sin diferencia».", "",
@@ -674,6 +685,7 @@ def main() -> int:
     r.add_argument("--new-repo")
     r.add_argument("--pause", type=float, default=2.0)
     r.add_argument("--allow-dirty", action="store_true")
+    r.add_argument("--max-calls", type=int, default=0, help="para tras N llamadas LLM (protege la cuota de producción)")
     j = sub.add_parser("judge")
     j.add_argument("--reps", type=int, nargs="+", default=[1])
     j.add_argument("--model", default=DEFAULT_JUDGE)
@@ -685,7 +697,15 @@ def main() -> int:
     rp = sub.add_parser("report")
     rp.add_argument("--reps", type=int, nargs="+", default=[1])
     rp.add_argument("--holdout", action="store_true")
+    for sp in (r, j, h, rp):
+        sp.add_argument("--out", help="carpeta de resultados (por defecto results/compare-v1)")
+        sp.add_argument("--ids-file", help="fichero con ids de casos (uno por línea, # comentarios)")
     args = p.parse_args()
+    global OUT, IDS
+    if args.out:
+        OUT = Path(args.out).resolve()
+    if args.ids_file:
+        IDS = {x.strip() for x in Path(args.ids_file).read_text(encoding="utf-8").splitlines() if x.strip() and not x.startswith("#")}
     return {"run": cmd_run, "judge": cmd_judge, "human-sheet": cmd_human_sheet, "report": cmd_report}[args.cmd](args)
 
 
