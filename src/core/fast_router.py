@@ -48,6 +48,13 @@ _FOLLOWUP_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "apunta 12 € del súper con Revolut": logging an expense, not a note for the librarian.
+_MONEY_RE = re.compile(r"(?:\d+(?:[.,]\d{1,2})?\s*(?:€|eur(?:os?)?\b|pavos\b))|(?:€\s*\d)", re.IGNORECASE)
+_EXPENSE_ENTRY_RE = re.compile(
+    r"\b(ap[uú]nta(?:me|lo)?|anota(?:me|lo)?|a[ñn]ade|registra|mete|he\s+gastado|gast[eé]|pagu[eé])\b", re.IGNORECASE
+)
+_NOTES_WORDS_RE = re.compile(r"\b(nota|notas|obsidian|vault|recordatorio|recu[eé]rdame)\b", re.IGNORECASE)
+
 _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "graphics",
@@ -231,6 +238,14 @@ class FastPathRouter:
 
         if _FORCE_ORCHESTRATOR_RE.search(clean):
             return RouteDecision("multi_agent", "orchestrator", 0.95, "orchestrator_control_or_multi_connector")
+
+        if (
+            "finance" in self.available_specialists
+            and _MONEY_RE.search(clean)
+            and _EXPENSE_ENTRY_RE.search(clean)
+            and not _NOTES_WORDS_RE.search(clean)
+        ):
+            return RouteDecision("single_agent", "finance", 0.93, "expense_entry")
 
         matched: list[str] = []
         for domain, pattern in _DOMAIN_PATTERNS:
