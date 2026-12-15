@@ -849,6 +849,13 @@ class ObsidianVaultService:
                 new_body = f"{new_body}\n\n" + "\n\n".join(blocks) + "\n"
         elif mode == "append_to_list":
             items = [ln for ln in content.splitlines() if ln.strip()]
+            # A heading line in `content` names the list; it is never a list item ("- ## Notas").
+            headings = [ln for ln in items if ln.lstrip().startswith("#")]
+            if headings and not section_title.strip():
+                section_title = headings[0].lstrip().lstrip("#").strip()
+            items = [ln for ln in items if not ln.lstrip().startswith("#")]
+            if not items:
+                return {"status": "error", "path": rel, "message": "No hay elementos que añadir a la lista."}
             new_body, added_items = append_list_items(body, section_title, items)
             if not added_items:
                 return {"status": "noop", "path": rel, "message": "Todos esos elementos ya estaban en la lista."}

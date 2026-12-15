@@ -687,7 +687,7 @@ class TransactiveDirectory:
                 list_section=section,
             )
         ok = str(res.get("status") or "error") not in {"error", "not_found", "rejected", "confirmation_required"}
-        self._log("guardar", consulta=text, escritura_ok=ok, destino=owner)
+        self._log("guardar", consulta=text, escritura_ok=ok, destino=owner, started=started)
         return {
             **res,
             "memoria": "personal",
@@ -697,8 +697,17 @@ class TransactiveDirectory:
     def _personal_destination(self, text: str, *, tema: str, nota: str, categoria: str) -> tuple[str, str, str, str]:
         profile_folder, profile_title = PERSONAL_PROFILE_PATH.rsplit("/", 1)
         profile_title = profile_title[:-3]
-        if (categoria or "").strip().lower() in {"perfil", "identidad"} and not nota.strip():
+        nota = (nota or "").strip().removesuffix(".md").rsplit("/", 1)[-1].strip("[] ")
+        if _fold(nota) in {_fold(profile_title), "perfil", "sobre mi", "javi"}:
+            nota = ""
+            categoria = "perfil"
+        if (categoria or "").strip().lower() in {"perfil", "identidad"} and not nota:
             return profile_folder, profile_title, PROFILE_SECTION, "notas"
+        if nota:
+            found = self._existing_note_named(nota)
+            if found:
+                parent, stem = found.rsplit("/", 1) if "/" in found else ("", found)
+                return parent, stem[:-3], TOPIC_SECTION, (self.owner_for_path(found) or self.member("notas")).id
         topic = (tema or "").strip() or text
         ranked = [m for m, _ in self.rutas(topic) if m.spec.carpetas and m.id not in {"pistas", "reglas", "diario"}]
         owner = ranked[0] if ranked else self.member("notas")
@@ -706,8 +715,8 @@ class TransactiveDirectory:
             (c for c in owner.spec.carpetas if not is_agent_zone(c) and "/" not in c),
             "02_Areas",
         )
-        if nota.strip():
-            return folder, nota.strip(), TOPIC_SECTION, owner.id
+        if nota:
+            return folder, nota, TOPIC_SECTION, owner.id
         if tema.strip():
             existing = self._existing_topic_note(tema, folder)
             if existing:
@@ -715,6 +724,17 @@ class TransactiveDirectory:
                 return parent, stem[:-3], TOPIC_SECTION, owner.id
             return folder, tema.strip().capitalize(), TOPIC_SECTION, owner.id
         return profile_folder, profile_title, PROFILE_SECTION, "notas"
+
+    def _existing_note_named(self, title: str) -> str:
+        """Personal note whose file name is ``title`` (case/accent-insensitive), anywhere outside ``_ian/``."""
+        wanted = _fold(title)
+        for path in self.vault_service._iter_markdown_files():
+            rel = path.relative_to(self.vault_service.vault_path).as_posix()
+            if is_agent_zone(rel) or rel.startswith("_templates/"):
+                continue
+            if _fold(path.stem) == wanted:
+                return rel
+        return ""
 
     def _existing_topic_note(self, tema: str, folder: str) -> str:
         stems = _stems(tema)

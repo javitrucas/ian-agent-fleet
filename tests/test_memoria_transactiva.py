@@ -129,6 +129,24 @@ def test_personal_topic_goes_to_existing_topic_note(tmp_path: Path) -> None:
     assert "Mi talla de zapatilla de correr es 44" in body
 
 
+def test_nota_yo_always_means_the_profile(tmp_path: Path) -> None:
+    """Seen in staging: the model passed ``nota="Yo"`` with a gym topic and a stray Gimnasio/Yo.md appeared."""
+    db, vault, store, directory = _fleet(tmp_path)
+    directory.guardar("Mi talla de zapatillas es la 44", tipo="personal", tema="zapatillas", nota="Yo")
+    assert (vault.vault_path / PERSONAL_PROFILE_PATH).exists()
+    assert [p.relative_to(vault.vault_path).as_posix() for p in vault.vault_path.rglob("Yo.md")] == [PERSONAL_PROFILE_PATH]
+
+
+def test_nota_name_finds_the_existing_note_anywhere(tmp_path: Path) -> None:
+    db, vault, store, directory = _fleet(tmp_path)
+    _write_personal(vault, "Recetas/Ramen.md", "# Ramen\n\nCaldo de 12 horas.\n")
+    directory.guardar("Menos sal en el tare", tipo="personal", nota="ramen", tema="entreno")
+    body = (vault.vault_path / "Recetas/Ramen.md").read_text(encoding="utf-8")
+    assert "Caldo de 12 horas." in body and "Menos sal en el tare" in body
+    assert sorted(p.name for p in (vault.vault_path / "Recetas").glob("*.md")) == ["Ramen.md"]
+    assert not (vault.vault_path / "Gimnasio").exists()
+
+
 def test_rule_note_is_written_and_editable(tmp_path: Path) -> None:
     db, vault, store, directory = _fleet(tmp_path)
     directory.guardar("Muestra el calendario en vista semanal", tipo="regla", clave="vista_calendario", ambito="calendar")

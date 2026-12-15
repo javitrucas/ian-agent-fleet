@@ -783,8 +783,9 @@ class PreferenceMemoryStore:
         ranked = self._relevant_facts(query_text, facts) if facts else []
         if ranked:
             fact_lines = [
-                "\nPISTAS SOBRE JAVI (deducidas por los agentes, NO confirmadas: úsalas como indicio y no las "
-                "afirmes como hechos sin comprobarlo):"
+                "\nPISTAS SOBRE JAVI (deducidas por los agentes, NO confirmadas por él). Si respondes con una "
+                "pista, dilo como suposición («creo que…», «tengo apuntado que…, ¿sigue siendo así?»), nunca "
+                "como un hecho:"
             ]
             for f in ranked:
                 fact_lines.append(f"- [{f['category']}:{f['fact_key']}] {f['summary']}")
