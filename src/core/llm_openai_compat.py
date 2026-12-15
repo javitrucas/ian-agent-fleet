@@ -235,6 +235,7 @@ class OpenAICompatClient:
 
         if on_token is not None:
             payload["stream"] = True
+            payload["stream_options"] = {"include_usage": True}  # sin esto el stream no trae tokens
             return self._generate_stream(payload=payload, on_token=on_token)
 
         headers = {

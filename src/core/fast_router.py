@@ -53,6 +53,17 @@ _MONEY_RE = re.compile(r"(?:\d+(?:[.,]\d{1,2})?\s*(?:€|eur(?:os?)?\b|pavos\b))
 _EXPENSE_ENTRY_RE = re.compile(
     r"\b(ap[uú]nta(?:me|lo)?|anota(?:me|lo)?|a[ñn]ade|registra|mete|he\s+gastado|gast[eé]|pagu[eé])\b", re.IGNORECASE
 )
+# Frases cortas que piden actuar o datos personales: nunca van a la respuesta directa (sin herramientas),
+# que contestaría con el extracto del contexto en vivo o afirmaría haber hecho algo sin hacerlo.
+_SHORT_NEEDS_TOOLS_RE = re.compile(  # se aplica al texto sin tildes (_fold)
+    r"\b(anad\w*|apunta\w*|anota\w*|pon(?:me|lo|la|le|los|las)?|quita\w*|borra\w*|elimina\w*|"
+    r"cancela\w*|mueve\w*|cambia\w*|crea(?:me|r|lo|la)?|guarda\w*|bloquea\w*|reserva\w*|recuerda\w*|envia\w*|"
+    r"manda\w*|lee(?:me|lo|la)?|busca\w*|mira(?:me)?|dime|que\s+tengo|tengo\s+(?:algo|hueco|plan|planes)|"
+    r"hoy|manana|pasado|esta\s+(?:semana|tarde|noche)|este\s+(?:finde|fin\s+de\s+semana|mes)|lista|"
+    r"cuant[oa]s?|el\s+(?:primero|ultimo|segundo)|la\s+(?:primera|ultima|segunda))\b",
+    re.IGNORECASE,
+)
+
 _NOTES_WORDS_RE = re.compile(r"\b(nota|notas|obsidian|vault|recordatorio|recu[eé]rdame)\b", re.IGNORECASE)
 
 _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -95,7 +106,8 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(garmin|strava|entreno|entrenos|entrenamiento|entrenar|gimnasio|gym|rutina|pr\b|marcas|"
             r"sue[ñn]o|hrv|body\s+battery|pasos|correr|hyrox|mat[ií]as|sentadillas?|press\s+(?:banca|militar)|"
-            r"peso\s+muerto|dominadas|zancadas|repeticiones)\b",
+            r"peso\s+muerto|dominadas|zancadas|repeticiones|carreras?|kil[oó]metros|km|ritmo|running|"
+            r"actividades|tiradas?)\b",
             re.IGNORECASE,
         ),
     ),
@@ -243,6 +255,8 @@ class FastPathRouter:
         # Very short conversational questions with no domain keywords -> direct_chat
         word_count = len(clean.split())
         if word_count <= 7 and not any(ch in clean for ch in ("http://", "https://", "/")):
+            if _SHORT_NEEDS_TOOLS_RE.search(_fold(clean)):
+                return RouteDecision("multi_agent", "orchestrator", 0.85, "short_needs_tools")
             return RouteDecision("direct_chat", "orchestrator", 0.80, "short_conversational")
 
         return None
@@ -280,7 +294,7 @@ class FastPathRouter:
                 parsed = json.loads(raw[start_i : end_i + 1])
                 route = str(parsed.get("route") or "multi_agent").strip()
                 agent = str(parsed.get("agent") or "orchestrator").strip()
-                if route == "direct_chat":
+                if route == "direct_chat" and not _SHORT_NEEDS_TOOLS_RE.search(_fold(text)):
                     return RouteDecision("direct_chat", "orchestrator", 0.85, "llm_fast_classifier")
                 if route == "single_agent" and agent in self.available_specialists:
                     return RouteDecision("single_agent", agent, 0.85, f"llm_fast_classifier:{agent}")

@@ -65,6 +65,7 @@ from src.core.parallel import run_parallel_sync
 from src.core.tracing import TurnTracer
 from src.core.vault_provenance import vault_author_var, vault_origin_var
 from src.core.confirmations import (
+    CONFIRMATION_GATED_TOOLS,
     READ_ONLY_TOOLS,
     execute_generic_confirmation,
     is_generic_action,
@@ -96,7 +97,34 @@ _DIRECT_CHAT_GUARD = (
     "notas, memoria, entrenos, música, código), ejecutar o delegar algo, o el mensaje continúa una petición "
     f"anterior que requiere actuar (p. ej. 'pregúntale', 'hazlo', '¿y mañana?'), responde ÚNICAMENTE con "
     f"{_ESCALATE_MARKER} y nada más. Nunca digas que vas a preguntar o consultar a otro agente: o respondes "
-    "tú con lo que ya sabes, o escalas."
+    "tú con lo que ya sabes, o escalas. El CONTEXTO EN VIVO es solo un extracto (unos pocos eventos, desde ahora): "
+    "no basta para decir qué hay en la agenda, la lista, el correo o los gastos; en esos casos escala. Nunca digas "
+    "que has añadido, creado, apuntado, guardado o borrado algo: sin herramientas no puedes hacerlo."
+)
+# Respuesta directa que afirma una acción: sin herramientas no puede ser verdad → se escala.
+_CLAIMED_ACTION_RE = re.compile(
+    r"\b(?:he|te\s+he|lo\s+he|la\s+he|los\s+he|las\s+he|ya\s+he)\s+(?:a[ñn]adido|creado|apuntado|anotado|guardado|"
+    r"borrado|eliminado|quitado|movido|cambiado|actualizado|enviado|mandado|programado|registrado|reservado|bloqueado)\b",
+    re.IGNORECASE,
+)
+# Peticiones de acciones con puerta de confirmación (borrar, mover, cambiar, enviar).
+_GATED_ACTION_REQUEST_RE = re.compile(
+    r"\b(borra\w*|elimina\w*|quita\w*|cancela\w*|anula\w*|mueve\w*|cambia\w*|retrasa\w*|adelanta\w*|"
+    r"pasa(?:la|lo|las|los)\b|env[ií]a\w*|manda\w*|contesta\w*|responde(?:le)?)\b",
+    re.IGNORECASE,
+)
+# El modelo pide permiso en texto en lugar de llamar a la herramienta (que crearía la confirmación real).
+_ASKS_PERMISSION_RE = re.compile(
+    r"(?:¿\s*(?:quieres|deseas|confirmas|te\s+parece\s+bien|seguro)\b[^?]{0,120}\?|"
+    r"conf[ií]rma(?:me|lo)\b|¿\s*(?:lo|la|los|las)\s+(?:borro|elimino|muevo|cambio|env[ií]o|cancelo)\b|"
+    r"¿\s*procedo\b)",
+    re.IGNORECASE,
+)
+_CONFIRMATION_NUDGE = (
+    "[SISTEMA] Has pedido permiso en texto, pero el usuario ya ha pedido la acción. No preguntes: llama AHORA a la "
+    "herramienta correspondiente (p. ej. `delete_event`, `update_event`, `quick_reschedule`, `send_email`). El sistema "
+    "la deja pendiente y le muestra a Javi un botón para aprobarla; tu pregunta en texto no crea esa confirmación. "
+    "Solo si de verdad falta un dato imprescindible (no sabes cuál de varios eventos es), pregunta por ese dato."
 )
 
 _ACTION_REQUEST_RE = re.compile(
@@ -283,6 +311,12 @@ class OrchestratorService:
             "- **Acciones = herramientas:** si piden crear, añadir, mover, guardar o enviar algo, hazlo con la herramienta en "
             "este mismo turno; nunca respondas «hecho» sin que una herramienta lo confirme. Si devuelve "
             "`confirmation_required`, di claramente que AÚN NO está hecho y falta su confirmación.\n"
+            "- **Confirmaciones = botón, no texto:** para borrar, mover, cambiar o enviar, llama directamente a la herramienta: "
+            "el sistema la deja pendiente y Javi la aprueba con un botón. No preguntes «¿quieres que lo borre?» en texto. "
+            "Para crear algo con margen («dos horas por la tarde»), elige tú una opción razonable, créalo y dilo.\n"
+            "- **El CONTEXTO EN VIVO es un extracto:** solo trae unos pocos eventos desde ahora. Para «qué tengo hoy/mañana», "
+            "listas, correos o gastos consulta siempre la herramienta, también en el segundo turno de una conversación "
+            "(lo dicho antes puede estar desfasado).\n"
             "- **Formato y voz humana:** español natural y cercano; tablas Markdown cuando compares cifras, gastos o días."
             f"{prefs_block}"
         )
@@ -1182,7 +1216,11 @@ class OrchestratorService:
                 )
                 orch_in += turn_res.input_tokens
                 orch_out += turn_res.output_tokens
-                if _ESCALATE_MARKER in (turn_res.text or "") or direct_state["escalate"]:
+                if (
+                    _ESCALATE_MARKER in (turn_res.text or "")
+                    or direct_state["escalate"]
+                    or _CLAIMED_ACTION_RE.search(turn_res.text or "")
+                ):
                     # Sin herramientas no puede responder bien (datos reales, delegar, continuar una
                     # petición previa): seguimos por el camino completo del orquestador.
                     logger.info("direct_chat escalado al orquestador completo: %r", cleaned_text[:80])
@@ -1399,6 +1437,8 @@ class OrchestratorService:
                 )
                 guard_delegation = _needs_delegation(route, cleaned_text)
                 nudged_delegation = False
+                guard_confirmation = bool(_GATED_ACTION_REQUEST_RE.search(cleaned_text or ""))
+                nudged_confirmation = False
                 for step_idx in range(orch_max_steps):
                     if on_event is not None:
                         phase_now = "synthesizing" if collected_tools else "thinking"
@@ -1424,7 +1464,9 @@ class OrchestratorService:
                         # The first answer to an action request is held back until we know it
                         # actually delegated (otherwise it is discarded and the model is nudged).
                         held_tokens: list[str] = []
-                        hold_stream = guard_delegation and not nudged_delegation and not collected_tools
+                        hold_stream = (guard_delegation and not nudged_delegation and not collected_tools) or (
+                            guard_confirmation and not nudged_confirmation
+                        )
                         if on_event is not None:
                             gen_kwargs["on_token"] = held_tokens.append if hold_stream else _emit_orch_token
                         try:
@@ -1522,6 +1564,27 @@ class OrchestratorService:
                         )
                         messages.append(self.llm_client.make_model_message(turn_res.text or "", turn_res.raw_content))
                         messages.append(self.llm_client.make_user_message(_DELEGATION_NUDGE))
+                        continue
+                    if (
+                        not turn_res.function_calls
+                        and guard_confirmation
+                        and not nudged_confirmation
+                        and not any(t.tool_name in CONFIRMATION_GATED_TOOLS for t in collected_tools)
+                        and _ASKS_PERMISSION_RE.search(turn_res.text or "")
+                    ):
+                        nudged_confirmation = True
+                        logger.info("Ian pidió permiso en texto en vez de llamar a la herramienta: %r", cleaned_text[:80])
+                        tracer.record_span(
+                            name="guard:text_confirmation",
+                            kind="guard",
+                            agent="orchestrator",
+                            start_ms=tracer.start_offset_ms(),
+                            duration_ms=0,
+                            status="retry",
+                            detail="permiso pedido en texto; se obliga a usar la puerta de confirmación",
+                        )
+                        messages.append(self.llm_client.make_model_message(turn_res.text or "", turn_res.raw_content))
+                        messages.append(self.llm_client.make_user_message(_CONFIRMATION_NUDGE))
                         continue
                     if held_tokens and on_event is not None:
                         _emit_orch_token("".join(held_tokens))
