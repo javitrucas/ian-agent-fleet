@@ -171,7 +171,12 @@ def apply(settings: Settings, *, move_old: bool = False) -> dict[str, Any]:
             target = vault.vault_path / SYSTEM_NOTES_DIR
             target.mkdir(parents=True, exist_ok=True)
             for rel in system_notes:
-                (vault.vault_path / rel).rename(target / Path(rel).name)
+                dest = target / Path(rel).name
+                if dest.exists():
+                    # Old copy of a note the system still regenerates (the memory index): drop it, keep the live one.
+                    (vault.vault_path / rel).unlink()
+                else:
+                    (vault.vault_path / rel).rename(dest)
             vault._git_commit_if_dirty("memoria: mueve notas del sistema de tus carpetas a _ian/Sistema", author="memory")
     result["notas_del_sistema_movidas"] = system_notes
 
