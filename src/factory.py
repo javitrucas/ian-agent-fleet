@@ -37,6 +37,7 @@ from src.core.llm_mock import MockLLMClient
 from src.core.llm_router import ResilientLLMRouter
 from src.core.media_staging import MediaStagingService
 from src.core.memory import PreferenceMemoryStore
+from src.core.transactive import TransactiveDirectory
 from src.core.notifications import ReminderNotificationService
 from src.core.schedules import ScheduleService, make_orchestrator_runner, migrate_morning_briefing, seed_weekly_review
 from src.core.tts import EdgeTTSProvider, MockTTSProvider, TTSProvider
@@ -93,6 +94,8 @@ class AppContainer:
     push_service: PushService | None = None
     expenses_autofill: ExpenseAutofillService | None = None
     arrival_prompt: TravelArrivalPrompt | None = None
+    # «Quién sabe qué» (only with MEMORY_MODE=transactiva).
+    transactive_directory: TransactiveDirectory | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -145,7 +148,14 @@ def build_app_container(settings: Settings) -> AppContainer:
         db=db,
         vault_service=vault_service,
         embed_fn=getattr(llm_client, "embed_text", None),
+        mode=settings.memory_mode,
     )
+    directory = (
+        None
+        if memory_store.legacy
+        else TransactiveDirectory(db=db, vault_service=vault_service, memory_store=memory_store, mode=memory_store.mode)
+    )
+    memory_store.directory = directory
 
     calendar_service = CalendarService(
         use_mock=settings.use_mock_google,
@@ -254,9 +264,10 @@ def build_app_container(settings: Settings) -> AppContainer:
             memory_store=memory_store,
             reminder_service=reminder_service,
             gardener_service=gardener_service,
+            directory=directory,
         ),
         build_finanzas_toolkit(finance_service=finance_service, memory_store=memory_store),
-        build_memoria_toolkit(memory_store=memory_store),
+        build_memoria_toolkit(memory_store=memory_store, directory=directory),
         build_musica_toolkit(spotify_service=spotify_service, memory_store=memory_store),
         build_entreno_toolkit(
             strava_service=strava_service,
@@ -267,7 +278,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         ),
     ]
     memory_agent = build_memory_agent(
-        memory_store=memory_store, llm_client=llm_client, db=db, settings=settings
+        memory_store=memory_store, llm_client=llm_client, db=db, settings=settings, directory=directory
     )
     engineer_agent = build_engineer_agent(
         engineer_service=engineer_service,
@@ -336,6 +347,13 @@ def build_app_container(settings: Settings) -> AppContainer:
         live_tracker=LiveAgentTracker(db=db),
     )
     orchestrator.trace_exporter = LangfuseExporter.from_settings(settings)
+    if directory is not None:
+        # Pointers are checked against the fleet that really started (broken ones are never routed to).
+        directory.validate(
+            available_toolkits=set(orchestrator.toolkits),
+            available_tools={f"delegate_to_{name}" for name in orchestrator.specialists},
+        )
+        gardener_service.directory = directory
     interrupted_jobs = orchestrator.live_tracker.recover_interrupted_jobs()
     if interrupted_jobs:
         db.create_notification(
@@ -418,6 +436,7 @@ def build_app_container(settings: Settings) -> AppContainer:
         media_staging=media_staging,
         gardener_service=gardener_service,
         schedule_service=schedule_service,
+        transactive_directory=directory,
         engineering_service=engineering_service,
         browser_service=browser_service,
         data_analysis_service=data_analysis_service,

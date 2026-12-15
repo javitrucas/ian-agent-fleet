@@ -99,6 +99,8 @@ class VaultGardenerService:
         self.garmin_service = garmin_service
         self.strava_service = strava_service
         self.timezone_name = timezone_name
+        # «Quién sabe qué» (MEMORY_MODE=transactiva); set by the factory.
+        self.directory: Any | None = None
 
     def _local_now(self) -> datetime:
         try:
@@ -147,6 +149,13 @@ class VaultGardenerService:
             r"^(?:recuerda que|a partir de ahora|mi objetivo es|vivo en|trabajo en|soy alérgic[oa]|prefiero)\b",
             re.IGNORECASE,
         )
+        if self.directory is not None:
+            # «Recuerda que…» is an explicit request: Ian saved it in Javi's notes during the chat.
+            # Only first-person statements left unsaved become pistas.
+            fact_cue_re = re.compile(
+                r"^(?:mi objetivo es|vivo en|trabajo en|soy alérgic[oa])\b",
+                re.IGNORECASE,
+            )
         for msg in day_messages:
             if msg.get("role") != "user" or consolidated_facts >= 3:
                 continue
@@ -161,6 +170,7 @@ class VaultGardenerService:
                 summary=text,
                 details=f"Inferido automáticamente del chat del {day_iso}. Revísalo si no es correcto.",
                 confidence=0.6,
+                evidence=f"chat del {day_iso}",
             )
             if res.get("status") in {"saved", "updated"}:
                 consolidated_facts += 1
@@ -231,6 +241,13 @@ class VaultGardenerService:
             logger.exception("Fallo deduplicando la memoria")
             dedupe = {"merged": 0}
         memory_res = {**memory_res, "facts_merged": int(dedupe.get("merged", 0))}
+        if self.directory is not None:
+            try:
+                nightly = self.directory.nightly()
+                memory_res["pistas_caducadas"] = len((nightly.get("caducadas") or {}).get("expired") or [])
+                memory_res["directorio"] = (nightly.get("directorio") or {}).get("miembros", 0)
+            except Exception:  # noqa: BLE001 - must not break the nightly summary
+                logger.exception("Mantenimiento nocturno del directorio fallido")
 
         events_list: list[dict[str, Any]] = []
         if self.calendar_service is not None:

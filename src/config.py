@@ -118,6 +118,8 @@ class Settings:
     sleep_cycle_hour: int = 3
     sleep_cycle_minute: int = 0
     vault_gardening_weekday: int = 6
+    # "legacy" (default) or "transactiva": personal notes + agentic memory + «quién sabe qué».
+    memory_mode: str = "legacy"
     # Engineer workshop (isolated worktrees, never the deploy checkout)
     github_token: str = ""
     github_repo: str = ""
@@ -243,6 +245,7 @@ class Settings:
             use_mock_web_search=_as_bool(os.getenv("USE_MOCK_WEB_SEARCH"), False),
             use_mock_maps=_as_bool(os.getenv("USE_MOCK_MAPS"), False),
             sleep_cycle_hour=max(0, min(23, _as_int(os.getenv("SLEEP_CYCLE_HOUR"), 3))),
+            memory_mode=(os.getenv("MEMORY_MODE", "legacy").strip().lower() or "legacy"),
             sleep_cycle_minute=max(0, min(59, _as_int(os.getenv("SLEEP_CYCLE_MINUTE"), 0))),
             vault_gardening_weekday=max(0, min(6, _as_int(os.getenv("VAULT_GARDENING_WEEKDAY"), 6))),
             github_token=os.getenv("GITHUB_TOKEN", "").strip(),

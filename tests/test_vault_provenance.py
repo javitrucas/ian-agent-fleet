@@ -91,6 +91,19 @@ def test_upsert_updates_exact_title_anywhere_and_lists_grow_in_place(vault: Obsi
     assert not (vault.vault_path / "00_Inbox" / "lista de la compra.md").exists()
 
 
+def test_append_to_list_uses_a_heading_in_content_as_the_list_name(vault: ObsidianVaultService) -> None:
+    """Seen in staging: content "## Notas de cocina\n- menos sal" became the item "- ## Notas de cocina"."""
+    note = vault.vault_path / "Recetas" / "Ramen.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# Ramen\n\n## Pasos\n\n1. Caldo.\n2. Servir.\n", encoding="utf-8")
+    with requested_writer("librarian"):
+        vault.upsert_note("Recetas", "Ramen", "## Notas de cocina\n- Menos sal al tare.", mode="append_to_list")
+    body = note.read_text(encoding="utf-8")
+    assert "- ## " not in body
+    assert "## Notas de cocina\n\n- Menos sal al tare." in body
+    assert "1. Caldo.\n2. Servir." in body
+
+
 def test_replace_body_never_applies_to_a_title_match_in_another_folder(vault: ObsidianVaultService) -> None:
     src = vault.vault_path / "Ideas" / "Viaje.md"
     src.parent.mkdir(parents=True)

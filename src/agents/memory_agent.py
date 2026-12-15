@@ -11,6 +11,7 @@ from src.config import Settings
 from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
 from src.core.memory import PreferenceMemoryStore, is_noisy_memory
+from src.core.transactive import TransactiveDirectory
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +87,43 @@ _MEMORY_RULES = (
 )
 
 
-def _memory_tools(memory_store: PreferenceMemoryStore) -> list[ToolSpec]:
+_MEMORY_RULES_TRANSACTIVE = (
+    "MEMORIA DE LA FLOTA (dos memorias + «quién sabe qué»):\n"
+    "- **Memoria personal** = las notas de Javi (sus carpetas). Es la verdad. Solo se escribe ahí lo que Javi PIDE "
+    "guardar («recuerda que…», «apunta que…»): `guardar(tipo='personal')`. Los datos de identidad (ciudad, trabajo, "
+    "formación) van a su nota `Yo.md` (`categoria='perfil'`); lo demás, a la nota de su tema (`tema`/`nota`).\n"
+    "- **Memoria agéntica** (`_ian/`) = lo que los agentes producen solos: PISTAS (lo que deduces de Javi sin que lo "
+    "pida: `guardar(tipo='pista')`), REGLAS de comportamiento (`guardar(tipo='regla')` o `save_preference`), el "
+    "diario de cada noche y el directorio «quién sabe qué». Una pista nunca se copia a las notas de Javi.\n"
+    "- Antes de guardar, `recordar(consulta)` para no duplicar: si ya existe, actualiza la misma `clave`.\n"
+    "- Para responder algo personal que no tengas delante: `recordar(consulta)`. Las respuestas `personal` son "
+    "fiables; las `pista` son indicios (dilo así: «creo que…, ¿es así?»). Si `preguntar_a` señala a un miembro "
+    "(Calendar, Garmin, gastos…), pregúntale a él antes de responder. Si nadie lo sabe, dilo; no lo inventes.\n"
+    "- «Olvida que…»: pista → `invalidate_memory(clave)`; regla → `supersede_preference(clave)`; nota de Javi → "
+    "díselo y que la edite él (o `append_or_edit_note` si te lo pide).\n"
+    "- FILTRO ANTI-RUIDO: nada de saludos, eventos sueltos ni recordatorios como hechos. «Recuérdame llamar a mamá "
+    "el viernes» es una tarea (agenda), no un dato. Un hábito exige evidencia repetida o que Javi lo diga.\n"
+    "- El sujeto de una pista es SIEMPRE Javi, nunca Ian ni otro agente.\n"
+    "- `quien_sabe(tema)` enseña qué sabe cada miembro; `recall_recent_days(days, query)` para «¿qué hicimos…?»."
+)
+
+_OBSERVER_RULES_TRANSACTIVE = (
+    "Eres el proceso de memoria en segundo plano. Solo escribes en la MEMORIA AGÉNTICA:\n"
+    "- PISTA (`save_fact_memory`, con `evidence`): algo duradero que se deduce de Javi sin que lo haya pedido "
+    "guardar (dónde vive, trabajo, gustos, rutinas repetidas). Confianza baja; nunca en sus notas.\n"
+    "- REGLA (`save_preference`): cómo quiere que trabajen los agentes, si lo dice.\n"
+    "- Si Javi pidió guardarlo de forma explícita, Ian ya lo guardó en sus notas: NOOP.\n"
+    "- Comprueba antes con `recordar` y reutiliza la misma clave si ya existe. Ante la duda, NOOP.\n"
+    "- Nada de saludos, tareas, recordatorios ni eventos sueltos. El sujeto es siempre Javi."
+)
+
+
+def _memory_tools(memory_store: PreferenceMemoryStore, directory: TransactiveDirectory | None = None) -> list[ToolSpec]:
     tools = list(memory_store.build_tools())
+    if directory is not None:
+        # `recordar` replaces the two partial searches (agentic memory only / vault only).
+        tools = [t for t in tools if t.name != "search_memories"]
+        return [*directory.build_tools(), *tools]
     tools.append(
         ToolSpec(
             name="search_vault_notes",
@@ -104,8 +140,20 @@ def _memory_tools(memory_store: PreferenceMemoryStore) -> list[ToolSpec]:
     return tools
 
 
-def build_memoria_toolkit(*, memory_store: PreferenceMemoryStore) -> Toolkit:
-    """Ian's «memoria» package: durable preferences, personal facts and episodic recall."""
+def build_memoria_toolkit(
+    *, memory_store: PreferenceMemoryStore, directory: TransactiveDirectory | None = None
+) -> Toolkit:
+    """Ian's «memoria» package: personal notes on request, pistas, rules, episodic recall, «quién sabe qué»."""
+    if directory is not None:
+        return Toolkit(
+            id="memoria",
+            label="memoria personal, pistas, reglas y quién sabe qué",
+            scope="memory",
+            summary="Recordar («¿qué sabes de…?», «¿te acuerdas…?»), guardar lo que Javi pide recordar en sus notas, "
+            "pistas y reglas de los agentes, olvidar, «quién sabe qué» y memoria episódica («¿qué hicimos…?»).",
+            tools=_memory_tools(memory_store, directory),
+            instructions=lambda: _MEMORY_RULES_TRANSACTIVE,
+        )
     return Toolkit(
         id="memoria",
         label="memoria de preferencias y hechos",
@@ -123,13 +171,15 @@ def build_memory_agent(
     llm_client: LLMClient,
     db: Database,
     settings: Settings,
+    directory: TransactiveDirectory | None = None,
 ) -> SpecialistAgent:
     """Internal background worker (no face in the app) that learns from finished turns."""
 
     def _prompt() -> str:
+        rules = _OBSERVER_RULES_TRANSACTIVE if directory is not None else _MEMORY_RULES
         return (
             "Eres el proceso de memoria de Ian: trabajas en segundo plano, sin hablar con el usuario.\n"
-            f"{current_datetime_context(settings.timezone)}\n\n" + _MEMORY_RULES
+            f"{current_datetime_context(settings.timezone)}\n\n" + rules
         )
 
     return SpecialistAgent(
@@ -137,7 +187,12 @@ def build_memory_agent(
         description="Proceso interno de memoria: aprende preferencias y hechos duraderos tras cada turno.",
         system_prompt_builder=_prompt,
         model_name=settings.specialist_model,
-        tools=_memory_tools(memory_store),
+        tools=(
+            # The observer only writes agentic memory: no `guardar` (it could write Javi's notes).
+            [t for t in _memory_tools(memory_store, directory) if t.name != "guardar"]
+            if directory is not None
+            else _memory_tools(memory_store)
+        ),
         llm_client=llm_client,
         db=db,
         settings=settings,
