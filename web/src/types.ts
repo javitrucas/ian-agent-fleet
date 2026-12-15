@@ -457,6 +457,9 @@ export interface NoteMetaItem {
   summary: string;
   origin?: NoteOrigin;
   author?: string;
+  mtime?: number;
+  excerpt?: string;
+  aliases?: string[];
 }
 
 export interface NotesListResponse {
@@ -473,6 +476,10 @@ export interface NoteDetailResponse {
   author?: string;
   frontmatter: Record<string, unknown>;
   content: string;
+  /** Exact file text and its hash (the editor saves against it). */
+  raw?: string;
+  hash?: string;
+  mtime?: number;
 }
 
 export interface NoteGraphNode {

@@ -79,11 +79,11 @@ const EXAMPLES: Array<{ label: string; name: string; prompt: string; agent: stri
 ];
 
 const STATUS_META: Record<ScheduleRunStatus, { label: string; cls: string }> = {
-  running: { label: "En curso", cls: "border-sky-400/30 text-sky-300 bg-sky-500/10" },
-  ok: { label: "OK", cls: "border-emerald-400/30 text-emerald-300 bg-emerald-500/10" },
-  error: { label: "Error", cls: "border-rose-400/30 text-rose-300 bg-rose-500/10" },
-  confirmation_required: { label: "Confirmar", cls: "border-amber-400/30 text-amber-300 bg-amber-500/10" },
-  skipped: { label: "Omitida", cls: "border-white/15 text-slate-400 bg-white/5" },
+  running: { label: "En curso", cls: "border-sky-400/30 text-ink-sky bg-sky-500/10" },
+  ok: { label: "OK", cls: "border-emerald-400/30 text-ink-emerald bg-emerald-500/10" },
+  error: { label: "Error", cls: "border-rose-400/30 text-ink-rose bg-rose-500/10" },
+  confirmation_required: { label: "Confirmar", cls: "border-amber-400/30 text-ink-amber bg-amber-500/10" },
+  skipped: { label: "Omitida", cls: "border-fg/15 text-fg-2 bg-fg/5" },
 };
 
 interface FormState {
@@ -244,7 +244,7 @@ const AgentAvatar: React.FC<{ agent: string; size?: number }> = ({ agent, size =
 };
 
 const inputCls =
-  "w-full rounded-xl bg-white/5 border border-white/15 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400/50";
+  "w-full rounded-xl bg-fg/5 border border-fg/15 px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-cyan-400/50";
 
 export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose, authToken }) => {
   const [items, setItems] = useState<AgentSchedule[]>([]);
@@ -448,16 +448,16 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="schedules-drawer-title" maxWidthClass="max-w-2xl">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-5 border-b border-white/10">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-5 border-b border-fg/10">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-cyan-300 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-ink-sky shrink-0">
             <AlarmClock className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 id="schedules-drawer-title" className="text-base font-medium text-white tracking-tight">
+            <h2 id="schedules-drawer-title" className="text-base font-medium text-fg tracking-tight">
               Programación
             </h2>
-            <p className="text-xs text-slate-400 truncate">
+            <p className="text-xs text-fg-2 truncate">
               Tareas que tus agentes ejecutan solos · {items.filter((s) => s.enabled).length} activas · {timezone}
             </p>
           </div>
@@ -471,7 +471,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                 setFormError(null);
                 setPreview(null);
               }}
-              className="pressable px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-xs text-cyan-200 flex items-center gap-1.5"
+              className="pressable px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-xs text-ink-sky flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
               Nueva
@@ -481,7 +481,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             type="button"
             onClick={() => void load()}
             disabled={loading}
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-40"
+            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 transition-colors disabled:opacity-40"
             aria-label="Actualizar programaciones"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -489,7 +489,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
           <button
             type="button"
             onClick={onClose}
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 transition-colors"
             aria-label="Cerrar panel de programación"
           >
             <X className="w-4 h-4" />
@@ -499,26 +499,26 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-3">
         {error && (
-          <p className="text-xs text-rose-200 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{error}</p>
+          <p className="text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{error}</p>
         )}
         {note && !form && (
           <button
             type="button"
             onClick={() => setNote(null)}
-            className="w-full text-left text-xs text-emerald-200 bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2"
+            className="w-full text-left text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2"
           >
             {note}
           </button>
         )}
 
         {form && (
-          <div className="rounded-2xl bg-white/[0.03] border border-cyan-400/25 p-4 space-y-4">
+          <div className="rounded-2xl bg-fg/[0.03] border border-cyan-400/25 p-4 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-medium text-white">{form.id ? "Editar programación" : "Nueva programación"}</h3>
+              <h3 className="text-sm font-medium text-fg">{form.id ? "Editar programación" : "Nueva programación"}</h3>
               <button
                 type="button"
                 onClick={() => setForm(null)}
-                className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+                className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5"
                 aria-label="Cancelar"
               >
                 <X className="w-4 h-4" />
@@ -541,7 +541,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                         ...(ex.days ? { days: ex.days } : {}),
                       })
                     }
-                    className="pressable px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300"
+                    className="pressable px-2.5 py-1 rounded-full bg-fg/5 hover:bg-fg/10 border border-fg/10 text-[11px] text-fg-2"
                   >
                     {ex.label}
                   </button>
@@ -550,7 +550,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             )}
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-slate-400">Nombre</span>
+              <span className="text-[11px] text-fg-2">Nombre</span>
               <input
                 className={inputCls}
                 value={form.name}
@@ -561,8 +561,8 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             </label>
 
             <div className="space-y-1.5">
-              <span className="text-[11px] text-slate-400">Cuándo</span>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/10" role="radiogroup">
+              <span className="text-[11px] text-fg-2">Cuándo</span>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 p-1 rounded-xl bg-fg/[0.03] border border-fg/10" role="radiogroup">
                 {PRESETS.map((p) => (
                   <button
                     key={p.id}
@@ -572,8 +572,8 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                     onClick={() => patchForm({ preset: p.id })}
                     className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
                       form.preset === p.id
-                        ? "bg-cyan-500/20 text-cyan-100 border border-cyan-400/35"
-                        : "text-slate-400 hover:text-white border border-transparent"
+                        ? "bg-cyan-500/20 text-ink-sky border border-cyan-400/35"
+                        : "text-fg-2 hover:text-fg border border-transparent"
                     }`}
                   >
                     {p.label}
@@ -613,8 +613,8 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                             }
                             className={`pressable w-8 h-8 rounded-full text-xs font-medium border transition-colors ${
                               on
-                                ? "bg-cyan-500/25 text-cyan-100 border-cyan-400/40"
-                                : "bg-white/[0.03] text-slate-400 border-white/10"
+                                ? "bg-cyan-500/25 text-ink-sky border-cyan-400/40"
+                                : "bg-fg/[0.03] text-fg-2 border-fg/10"
                             }`}
                           >
                             {d}
@@ -628,7 +628,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
 
               {form.preset === "interval" && (
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2 text-xs text-slate-300">
+                  <div className="flex items-center gap-2 text-xs text-fg-2">
                     <span>Cada</span>
                     <input
                       type="number"
@@ -638,7 +638,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                       onChange={(e) => patchForm({ everyValue: Number(e.target.value) || 0 })}
                     />
                     <select
-                      className="rounded-xl bg-[#0C1220] border border-white/15 px-2.5 py-2 text-xs text-white focus:outline-none"
+                      className="rounded-xl bg-popover border border-fg/15 px-2.5 py-2 text-xs text-fg focus:outline-none"
                       value={form.everyUnit}
                       onChange={(e) => patchForm({ everyUnit: e.target.value as "h" | "min" })}
                     >
@@ -646,7 +646,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                       <option value="min">minutos</option>
                     </select>
                   </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <label className="flex items-center gap-2 text-xs text-fg-2">
                     <input
                       type="checkbox"
                       checked={form.useWindow}
@@ -680,43 +680,43 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                     placeholder="30 8 * * 1-5"
                     onChange={(e) => patchForm({ cron: e.target.value })}
                   />
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[10px] text-fg-3">
                     minuto · hora · día del mes · mes · día de la semana (1 = lunes, 0/7 = domingo)
                   </p>
                 </div>
               )}
 
-              <div className="rounded-xl bg-white/[0.02] border border-white/10 px-3 py-2 text-xs">
+              <div className="rounded-xl bg-fg/[0.02] border border-fg/10 px-3 py-2 text-xs">
                 {previewError ? (
-                  <span className="text-rose-300">{previewError}</span>
+                  <span className="text-ink-rose">{previewError}</span>
                 ) : preview ? (
                   <div className="space-y-1">
-                    <p className="text-slate-200">{preview.description}</p>
-                    <p className="text-slate-400 font-mono-tabular">
+                    <p className="text-fg">{preview.description}</p>
+                    <p className="text-fg-2 font-mono-tabular">
                       {preview.next_runs.length
                         ? preview.next_runs.map((r) => r.label).join(" · ")
                         : "Sin ejecuciones futuras"}
                     </p>
                   </div>
                 ) : (
-                  <span className="text-slate-500">Calculando próximas ejecuciones…</span>
+                  <span className="text-fg-3">Calculando próximas ejecuciones…</span>
                 )}
               </div>
             </div>
 
             {form.system ? (
-              <p className="text-xs text-slate-300 bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2">
-                <span className="text-[10px] uppercase tracking-wider text-cyan-300/80 block mb-0.5">Automática de Ian</span>
+              <p className="text-xs text-fg-2 bg-fg/[0.03] border border-fg/10 rounded-xl px-3 py-2">
+                <span className="text-[10px] uppercase tracking-wider text-ink-sky/80 block mb-0.5">Automática de Ian</span>
                 {form.prompt}
               </p>
             ) : (
             <>
             <label className="block space-y-1">
-              <span className="text-[11px] text-slate-400">Agente</span>
+              <span className="text-[11px] text-fg-2">Agente</span>
               <div className="flex items-center gap-2">
                 <AgentAvatar agent={form.agent} size={36} />
                 <select
-                  className="flex-1 rounded-xl bg-[#0C1220] border border-white/15 px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-400/50"
+                  className="flex-1 rounded-xl bg-popover border border-fg/15 px-3 py-2 text-sm text-fg focus:outline-none focus:border-cyan-400/50"
                   value={form.agent}
                   onChange={(e) => patchForm({ agent: e.target.value })}
                 >
@@ -730,7 +730,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] text-slate-400">Qué debe hacer</span>
+              <span className="text-[11px] text-fg-2">Qué debe hacer</span>
               <textarea
                 className={`${inputCls} min-h-[96px] resize-y`}
                 value={form.prompt}
@@ -747,8 +747,8 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
               onClick={() => patchForm({ deliverTelegram: !form.deliverTelegram })}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs transition-colors ${
                 form.deliverTelegram
-                  ? "bg-cyan-500/10 border-cyan-400/25 text-slate-100"
-                  : "bg-white/[0.02] border-white/10 text-slate-400"
+                  ? "bg-cyan-500/10 border-cyan-400/25 text-fg"
+                  : "bg-fg/[0.02] border-fg/10 text-fg-2"
               }`}
             >
               <span className="flex items-center gap-2">
@@ -757,7 +757,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
               </span>
               <span
                 className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                  form.deliverTelegram ? "bg-emerald-500/25 text-emerald-200" : "bg-white/10 text-slate-400"
+                  form.deliverTelegram ? "bg-emerald-500/25 text-ink-emerald" : "bg-fg/10 text-fg-2"
                 }`}
               >
                 {form.deliverTelegram ? "ON" : "OFF"}
@@ -767,14 +767,14 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             )}
 
             {formError && (
-              <p className="text-xs text-rose-200 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{formError}</p>
+              <p className="text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{formError}</p>
             )}
 
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setForm(null)}
-                className="pressable px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-300"
+                className="pressable px-3 py-2 rounded-xl bg-fg/5 hover:bg-fg/10 border border-fg/10 text-xs text-fg-2"
               >
                 Cancelar
               </button>
@@ -782,7 +782,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                 type="button"
                 disabled={saving || !form.name.trim() || !form.prompt.trim()}
                 onClick={() => void save()}
-                className="pressable px-3 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-xs text-cyan-100 disabled:opacity-40"
+                className="pressable px-3 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-xs text-ink-sky disabled:opacity-40"
               >
                 {saving ? "Guardando…" : form.id ? "Guardar cambios" : "Crear programación"}
               </button>
@@ -791,9 +791,9 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
         )}
 
         {!loading && sorted.length === 0 && !form && (
-          <div className="rounded-xl bg-white/[0.02] border border-white/10 p-6 text-center space-y-1.5">
-            <p className="text-sm text-slate-200">Aún no hay tareas programadas.</p>
-            <p className="text-xs text-slate-400">
+          <div className="rounded-xl bg-fg/[0.02] border border-fg/10 p-6 text-center space-y-1.5">
+            <p className="text-sm text-fg">Aún no hay tareas programadas.</p>
+            <p className="text-xs text-fg-2">
               Crea una aquí o pídeselo a Ian: &ldquo;todos los días a las 8 hazme el briefing&rdquo;.
             </p>
           </div>
@@ -808,34 +808,34 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             <div
               key={s.id}
               className={`rounded-xl border transition-colors ${
-                s.enabled ? "bg-white/[0.03] border-white/10" : "bg-white/[0.015] border-white/5 opacity-70"
+                s.enabled ? "bg-fg/[0.03] border-fg/10" : "bg-fg/[0.015] border-fg/5 opacity-70"
               }`}
             >
               <div className="p-3 sm:p-4 flex items-start gap-3">
                 <AgentAvatar agent={s.agent} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-medium text-white truncate">{s.name}</h3>
-                    <span className="text-[10px] text-slate-400" style={{ color: agent?.color }}>
+                    <h3 className="text-sm font-medium text-fg truncate">{s.name}</h3>
+                    <span className="text-[10px] text-fg-2" style={{ color: agent?.color }}>
                       {agent ? agent.name : s.agent_name}
                     </span>
                     {s.action === "system" && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/25 text-cyan-200 bg-cyan-500/10">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-cyan-400/25 text-ink-sky bg-cyan-500/10">
                         Automática
                       </span>
                     )}
                     {s.running && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-sky-400/30 text-sky-300 bg-sky-500/10 animate-pulse">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded border border-sky-400/30 text-ink-sky bg-sky-500/10 animate-pulse">
                         Ejecutando…
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-300">{s.description}</p>
-                  <p className="text-[11px] text-slate-400 font-mono-tabular">
+                  <p className="text-xs text-fg-2">{s.description}</p>
+                  <p className="text-[11px] text-fg-2 font-mono-tabular">
                     {s.enabled ? relativeNext(s.next_run_at, timezone) : "En pausa"}
                   </p>
                   {lastMeta && (
-                    <p className="text-[11px] text-slate-500 flex items-center gap-1.5 min-w-0">
+                    <p className="text-[11px] text-fg-3 flex items-center gap-1.5 min-w-0">
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] shrink-0 ${lastMeta.cls}`}>{lastMeta.label}</span>
                       <span className="truncate">
                         {shortDate(s.last_run_at, timezone)}
@@ -852,7 +852,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                   disabled={busy}
                   onClick={() => void toggleEnabled(s)}
                   className={`relative w-10 h-6 rounded-full border transition-colors shrink-0 disabled:opacity-50 ${
-                    s.enabled ? "bg-emerald-500/40 border-emerald-400/40" : "bg-white/10 border-white/15"
+                    s.enabled ? "bg-emerald-500/40 border-emerald-400/40" : "bg-fg/10 border-fg/15"
                   }`}
                 >
                   <span
@@ -866,7 +866,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                   type="button"
                   disabled={busy || s.running}
                   onClick={() => void runNow(s)}
-                  className="pressable px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[11px] text-amber-200 flex items-center gap-1 disabled:opacity-40"
+                  className="pressable px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[11px] text-ink-amber flex items-center gap-1 disabled:opacity-40"
                 >
                   <Play className="w-3 h-3" />
                   Ejecutar ahora
@@ -878,7 +878,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                     setFormError(null);
                     setPreview(null);
                   }}
-                  className="pressable px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-200 flex items-center gap-1"
+                  className="pressable px-2.5 py-1 rounded-lg bg-fg/5 hover:bg-fg/10 border border-fg/10 text-[11px] text-fg flex items-center gap-1"
                 >
                   <Pencil className="w-3 h-3" />
                   Editar
@@ -889,14 +889,14 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                       type="button"
                       disabled={busy}
                       onClick={() => void remove(s)}
-                      className="pressable px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] text-rose-200"
+                      className="pressable px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-[11px] text-ink-rose"
                     >
                       Sí, borrar
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(null)}
-                      className="pressable px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-300"
+                      className="pressable px-2.5 py-1 rounded-lg bg-fg/5 border border-fg/10 text-[11px] text-fg-2"
                     >
                       No
                     </button>
@@ -905,7 +905,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(s.id)}
-                    className="pressable p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/15 border border-white/10 text-slate-400 hover:text-rose-300"
+                    className="pressable p-1.5 rounded-lg bg-fg/5 hover:bg-rose-500/15 border border-fg/10 text-fg-2 hover:text-ink-rose"
                     aria-label="Borrar programación"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -915,7 +915,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                   type="button"
                   onClick={() => toggleExpand(s.id)}
                   aria-expanded={isOpen}
-                  className="pressable ml-auto px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
+                  className="pressable ml-auto px-2 py-1 rounded-lg text-[11px] text-fg-2 hover:text-fg flex items-center gap-1"
                 >
                   Historial ({s.run_count})
                   {isOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -923,24 +923,24 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
               </div>
 
               {isOpen && (
-                <div className="border-t border-white/10 px-3 sm:px-4 py-3 space-y-2">
+                <div className="border-t border-fg/10 px-3 sm:px-4 py-3 space-y-2">
                   {!runs[s.id] ? (
-                    <p className="text-[11px] text-slate-500">Cargando…</p>
+                    <p className="text-[11px] text-fg-3">Cargando…</p>
                   ) : runs[s.id].length === 0 ? (
-                    <p className="text-[11px] text-slate-500">Sin ejecuciones todavía.</p>
+                    <p className="text-[11px] text-fg-3">Sin ejecuciones todavía.</p>
                   ) : (
                     runs[s.id].map((r) => {
                       const meta = STATUS_META[r.status] || STATUS_META.error;
                       return (
-                        <details key={r.id} className="rounded-lg bg-white/[0.02] border border-white/5 px-3 py-2 group">
+                        <details key={r.id} className="rounded-lg bg-fg/[0.02] border border-fg/5 px-3 py-2 group">
                           <summary className="flex items-center gap-2 cursor-pointer list-none text-[11px]">
                             <span className={`px-1.5 py-0.5 rounded border text-[10px] shrink-0 ${meta.cls}`}>{meta.label}</span>
-                            <span className="text-slate-400 font-mono-tabular shrink-0">{shortDate(r.started_at, timezone)}</span>
-                            {r.trigger === "manual" && <span className="text-[10px] text-slate-500 shrink-0">manual</span>}
-                            <span className="text-slate-300 truncate">{r.summary || r.error}</span>
+                            <span className="text-fg-2 font-mono-tabular shrink-0">{shortDate(r.started_at, timezone)}</span>
+                            {r.trigger === "manual" && <span className="text-[10px] text-fg-3 shrink-0">manual</span>}
+                            <span className="text-fg-2 truncate">{r.summary || r.error}</span>
                           </summary>
                           {(r.reply || r.error) && (
-                            <pre className="mt-2 whitespace-pre-wrap break-words text-[11px] text-slate-300 font-sans leading-relaxed max-h-64 overflow-y-auto">
+                            <pre className="mt-2 whitespace-pre-wrap break-words text-[11px] text-fg-2 font-sans leading-relaxed max-h-64 overflow-y-auto">
                               {r.reply || r.error}
                             </pre>
                           )}
@@ -948,7 +948,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                       );
                     })
                   )}
-                  <p className="text-[10px] text-slate-500 break-words">
+                  <p className="text-[10px] text-fg-3 break-words">
                     {s.action === "system" ? s.prompt : `Prompt: ${s.prompt}`}
                   </p>
                 </div>

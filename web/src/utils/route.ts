@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** Top-level pages. Hash-based so the FastAPI SPA catch-all keeps working with no server routes. */
-export type AppPage = "chat" | "agents" | "life";
+export type AppPage = "chat" | "agents" | "notes" | "life";
 
 const HASH_TO_PAGE: Record<string, AppPage> = {
   "": "chat",
@@ -10,11 +10,14 @@ const HASH_TO_PAGE: Record<string, AppPage> = {
   agents: "agents",
   vida: "life",
   life: "life",
+  notas: "notes",
+  notes: "notes",
 };
 
 const PAGE_TO_HASH: Record<AppPage, string> = {
   chat: "#/chat",
   agents: "#/agentes",
+  notes: "#/notas",
   life: "#/vida",
 };
 
@@ -33,7 +36,9 @@ export function usePage(): [AppPage, (page: AppPage) => void] {
   }, []);
 
   const setPage = useCallback((next: AppPage) => {
-    if (window.location.hash !== PAGE_TO_HASH[next]) {
+    const current = window.location.hash.replace(/^#\/?/, "").split(/[/?]/)[0].toLowerCase();
+    // Staying on the same page keeps its sub-route (#/notas/<nota>, #/agentes/<id>).
+    if (HASH_TO_PAGE[current] !== next) {
       window.location.hash = PAGE_TO_HASH[next];
     }
     setPageState(next);
@@ -66,6 +71,42 @@ export function useAgentRoute(): [string | null, (id: string | null) => void] {
   }, []);
 
   return [agentId, open];
+}
+
+function readNotePath(): string | null {
+  const raw = window.location.hash.replace(/^#\/?/, "");
+  const m = /^(?:notas|notes)\/(.+)$/i.exec(raw);
+  if (!m) return null;
+  try {
+    const path = decodeURIComponent(m[1]);
+    return path.toLowerCase().endsWith(".md") ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `#/notas/<ruta>` → the open note (null = the notes home / map). */
+export function useNoteRoute(): [string | null, (path: string | null) => void] {
+  const [path, setPath] = useState<string | null>(() => readNotePath());
+
+  useEffect(() => {
+    const onHash = () => setPath(readNotePath());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const open = useCallback((next: string | null) => {
+    const target = next ? `#/notas/${encodeURIComponent(next)}` : PAGE_TO_HASH.notes;
+    if (window.location.hash !== target) window.location.hash = target;
+    setPath(next);
+  }, []);
+
+  return [path, open];
+}
+
+/** Link to a note from anywhere in the app. */
+export function noteHref(path: string): string {
+  return `#/notas/${encodeURIComponent(path)}`;
 }
 
 const SUBAGENTS_KEY = "ian.showSubagentsInChat";

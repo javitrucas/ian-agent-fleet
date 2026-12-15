@@ -206,17 +206,17 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
     <DrawerShell open={open} onClose={onClose} labelledBy="calendar-drawer-title" maxWidthClass="max-w-5xl">
       {/* Header */}
       {/* Header */}
-      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 space-y-3">
+      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-fg/10 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-ink-sky shrink-0">
               <CalendarIcon className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2 id="calendar-drawer-title" className="font-display text-base sm:text-lg font-semibold text-white truncate">
+              <h2 id="calendar-drawer-title" className="font-display text-base sm:text-lg font-semibold text-fg truncate">
                 Calendario
               </h2>
-              <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+              <p className="text-[11px] sm:text-xs text-fg-2 truncate">
                 {data?.mode === "mock" ? "Simulador" : "Google Calendar"} · {data?.timezone || "Europe/Dublin"}
               </p>
             </div>
@@ -227,7 +227,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               type="button"
               onClick={() => setShowCreateForm((v) => !v)}
               aria-expanded={showCreateForm}
-              className="pressable min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/35 text-sky-200 text-xs flex items-center gap-1 hover:bg-sky-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/35 text-ink-sky text-xs flex items-center gap-1 hover:bg-sky-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Nuevo</span>
@@ -236,7 +236,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               type="button"
               onClick={onRefresh}
               aria-label="Actualizar calendario"
-              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               title="Actualizar"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
@@ -245,7 +245,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Cerrar calendario"
-              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               title="Cerrar (Esc)"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -270,7 +270,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                 aria-pressed={viewMode === v.id}
                 onClick={() => onChangeView(v.id, anchorDate)}
                 className={`pressable min-h-[34px] px-2.5 py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                  viewMode === v.id ? "bg-sky-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+                  viewMode === v.id ? "bg-sky-500/25 text-fg font-medium" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 {v.label}
@@ -282,7 +282,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             <button
               type="button"
               onClick={goToday}
-              className="pressable glass-pill min-h-[34px] px-2.5 py-1 rounded-lg text-xs text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable glass-pill min-h-[34px] px-2.5 py-1 rounded-lg text-xs text-fg hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               Hoy
             </button>
@@ -290,18 +290,18 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               type="button"
               onClick={() => stepPeriod(-1)}
               aria-label="Periodo anterior"
-              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
-            <span className="text-xs font-medium text-slate-200 min-w-[106px] sm:min-w-[130px] text-center truncate">
+            <span className="text-xs font-medium text-fg min-w-[106px] sm:min-w-[130px] text-center truncate">
               {headingLabel}
             </span>
             <button
               type="button"
               onClick={() => stepPeriod(1)}
               aria-label="Periodo siguiente"
-              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -312,8 +312,8 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
       {/* Pending confirmation banner */}
       {data?.pending_confirmation && (
         <div className="mx-4 sm:mx-6 mt-3 sm:mt-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 text-xs text-amber-100">
-            <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 text-xs text-ink-amber">
+            <ShieldAlert className="w-4 h-4 text-ink-amber shrink-0 mt-0.5" aria-hidden="true" />
             <span>{data.pending_confirmation.summary_text}</span>
           </div>
           <div className="flex gap-2">
@@ -326,14 +326,14 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                   data.pending_confirmation!.action_type === "force_overlap",
                 )
               }
-              className="pressable px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
+              className="pressable px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-ink-emerald text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
             >
               Confirmar
             </button>
             <button
               type="button"
               onClick={() => onResolveConfirmation(data.pending_confirmation!.confirmation_id, false, false)}
-              className="pressable px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-slate-300 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable px-3 py-1.5 rounded-lg bg-fg/5 border border-fg/10 text-fg-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               Cancelar
             </button>
@@ -352,21 +352,21 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             placeholder={`Título del evento (${selectedDayIso})…`}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            className="sm:col-span-2 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className="sm:col-span-2 bg-fg/5 border border-fg/10 rounded-xl px-3 py-1.5 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
           />
           <input
             type="time"
             aria-label="Hora de inicio"
             value={newStartTime}
             onChange={(e) => setNewStartTime(e.target.value)}
-            className="bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className="bg-fg/5 border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg font-mono-tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
           />
           <input
             type="time"
             aria-label="Hora de fin"
             value={newEndTime}
             onChange={(e) => setNewEndTime(e.target.value)}
-            className="bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono-tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className="bg-fg/5 border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg font-mono-tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
           />
           {data?.calendars && data.calendars.length > 0 && (
             <select
@@ -374,7 +374,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               value={newCalId || data.calendars[0].id}
               onChange={(e) => setNewCalId(e.target.value)}
               style={{ backgroundColor: "var(--surface-select)" }}
-              className="border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               {data.calendars.map((c) => (
                 <option key={c.id} value={c.id} style={{ backgroundColor: "var(--surface-select)" }}>
@@ -384,7 +384,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             </select>
           )}
           {createError && (
-            <p role="alert" className="sm:col-span-6 text-xs text-rose-300">
+            <p role="alert" className="sm:col-span-6 text-xs text-ink-rose">
               {createError}
             </p>
           )}
@@ -392,14 +392,14 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="pressable flex-1 px-3 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/40 text-sky-100 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable flex-1 px-3 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/40 text-ink-sky text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               {saving ? "Guardando…" : "Crear"}
             </button>
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="pressable px-2.5 py-1.5 rounded-xl bg-white/5 text-slate-400 hover:text-white text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable px-2.5 py-1.5 rounded-xl bg-fg/5 text-fg-2 hover:text-fg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               Cerrar
             </button>
@@ -411,7 +411,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             placeholder="Nota o descripción opcional…"
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
-            className="sm:col-span-6 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className="sm:col-span-6 bg-fg/5 border border-fg/10 rounded-xl px-3 py-1.5 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
           />
         </form>
       )}
@@ -424,7 +424,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             <div className="flex flex-col">
               <div className="grid grid-cols-7 gap-1 mb-1">
                 {WEEKDAYS_SHORT.map((w) => (
-                  <div key={w} className="text-[11px] font-medium text-slate-400 text-center py-1">
+                  <div key={w} className="text-[11px] font-medium text-fg-2 text-center py-1">
                     {w}
                   </div>
                 ))}
@@ -450,12 +450,12 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                           ? "border-sky-400/60 bg-sky-500/12"
                           : isToday
                             ? "border-cyan-400/35 bg-cyan-500/5"
-                            : "border-white/8 bg-white/[0.02] hover:border-white/20"
+                            : "border-fg/8 bg-fg/[0.02] hover:border-fg/20"
                       } ${inMonth ? "" : "opacity-45"}`}
                     >
                       <span
                         className={`text-[11px] font-mono-tabular px-1.5 py-0.5 rounded-md w-fit ${
-                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-slate-300"
+                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-fg-2"
                         }`}
                       >
                         {cell.getDate()}
@@ -472,7 +472,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                             />
                           ))}
                           {dayEvents.length > 3 && (
-                            <span className="text-[8px] font-mono text-slate-400">+</span>
+                            <span className="text-[8px] font-mono text-fg-2">+</span>
                           )}
                         </div>
                       )}
@@ -482,7 +482,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         {dayEvents.slice(0, 2).map((occ) => (
                           <div
                             key={`${occ.event.id}-${occ.dayIso}`}
-                            className="text-[10px] px-1.5 py-0.5 rounded truncate text-slate-100"
+                            className="text-[10px] px-1.5 py-0.5 rounded truncate text-fg"
                             style={{
                               backgroundColor: `${calendarColor(occ.event.calendar_name)}24`,
                               borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
@@ -492,7 +492,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                           </div>
                         ))}
                         {dayEvents.length > 2 && (
-                          <span className="text-[9px] text-slate-400 pl-1">+{dayEvents.length - 2} más</span>
+                          <span className="text-[9px] text-fg-2 pl-1">+{dayEvents.length - 2} más</span>
                         )}
                       </div>
                     </button>
@@ -516,20 +516,20 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                     className={`rounded-2xl p-2.5 border min-h-[240px] flex flex-col gap-2 transition-colors duration-150 ${
                       isSelected
                         ? "border-sky-400/60 bg-sky-500/10"
-                        : "border-white/10 bg-white/[0.02] hover:border-white/20"
+                        : "border-fg/10 bg-fg/[0.02] hover:border-fg/20"
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => setSelectedDayIso(iso)}
-                      className="flex items-center justify-between border-b border-white/10 pb-1.5 w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 rounded"
+                      className="flex items-center justify-between border-b border-fg/10 pb-1.5 w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 rounded"
                     >
-                      <span className="text-[11px] uppercase text-slate-400">
+                      <span className="text-[11px] uppercase text-fg-2">
                         {WEEKDAY_SHORT_FMT.format(day)}
                       </span>
                       <span
                         className={`text-xs font-mono-tabular px-1.5 py-0.5 rounded ${
-                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-slate-200"
+                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-fg"
                         }`}
                       >
                         {day.getDate()}
@@ -537,7 +537,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                     </button>
                     <div className="space-y-1.5">
                       {dayEvs.length === 0 ? (
-                        <p className="text-[10px] text-slate-400">Libre</p>
+                        <p className="text-[10px] text-fg-2">Libre</p>
                       ) : (
                         dayEvs.map((occ) => (
                           <button
@@ -547,13 +547,13 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                               setSelectedDayIso(iso);
                               setSelectedEvent(occ.event);
                             }}
-                            className="pressable w-full text-left p-1.5 rounded-lg text-[11px] text-slate-100 hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                            className="pressable w-full text-left p-1.5 rounded-lg text-[11px] text-fg hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                             style={{
                               backgroundColor: `${calendarColor(occ.event.calendar_name)}22`,
                               borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
                             }}
                           >
-                            <div className="font-mono-tabular text-[9.5px] text-slate-300 whitespace-nowrap overflow-hidden text-ellipsis">
+                            <div className="font-mono-tabular text-[9.5px] text-fg-2 whitespace-nowrap overflow-hidden text-ellipsis">
                               {formatOccurrenceTime(occ).split(" - ")[0]}
                             </div>
                             <div className="font-medium leading-snug line-clamp-2 break-words" title={occ.event.title}>
@@ -573,7 +573,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
           {viewMode === "day" && (
             <div className="space-y-2.5">
               {(eventsByDay.get(toIsoDate(anchorDate)) || []).length === 0 ? (
-                <div className="glass-pill rounded-2xl p-8 text-center text-sm text-slate-400">
+                <div className="glass-pill rounded-2xl p-8 text-center text-sm text-fg-2">
                   Sin eventos para este día. Pulsa «Nuevo» para agendar algo.
                 </div>
               ) : (
@@ -583,7 +583,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                     type="button"
                     onClick={() => setSelectedEvent(occ.event)}
                     className={`pressable w-full text-left glass-pill rounded-2xl p-4 flex items-start justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                      selectedEvent?.id === occ.event.id ? "border-sky-400/50 bg-sky-500/10" : "hover:border-white/20"
+                      selectedEvent?.id === occ.event.id ? "border-sky-400/50 bg-sky-500/10" : "hover:border-fg/20"
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
@@ -593,19 +593,19 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: calendarColor(occ.event.calendar_name) }}
                         />
-                        <span className="text-sm font-semibold text-white truncate">{occ.event.title}</span>
+                        <span className="text-sm font-semibold text-fg truncate">{occ.event.title}</span>
                       </div>
-                      <div className="text-xs font-mono-tabular text-sky-300 flex items-center gap-1.5">
+                      <div className="text-xs font-mono-tabular text-ink-sky flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                         {formatOccurrenceTime(occ)}
                       </div>
                       {occ.event.location && (
-                        <div className="text-xs text-slate-400 flex items-center gap-1">
+                        <div className="text-xs text-fg-2 flex items-center gap-1">
                           <MapPin className="w-3 h-3" aria-hidden="true" /> {occ.event.location}
                         </div>
                       )}
                     </div>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300 shrink-0">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-fg/5 text-fg-2 shrink-0">
                       {occ.event.calendar_name || "Calendario"}
                     </span>
                   </button>
@@ -629,7 +629,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                     onClick={() => onChangeView("month", new Date(y, mIdx, 1))}
                     className="pressable glass-pill rounded-2xl p-3 text-left hover:border-sky-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
                   >
-                    <div className="text-xs font-semibold text-slate-200 mb-2">{mName}</div>
+                    <div className="text-xs font-semibold text-fg mb-2">{mName}</div>
                     <div className="grid grid-cols-7 gap-0.5 text-[9px] text-center">
                       {Array.from({ length: startOffset }).map((_, k) => (
                         <span key={`e-${k}`} />
@@ -645,8 +645,8 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                               count >= 3
                                 ? "bg-sky-500 text-white font-bold"
                                 : count > 0
-                                  ? "bg-sky-500/25 text-sky-200 font-medium"
-                                  : "text-slate-400"
+                                  ? "bg-sky-500/25 text-ink-sky font-medium"
+                                  : "text-fg-2"
                             }`}
                           >
                             {dayNum}
@@ -663,17 +663,17 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
 
         {/* Right Detail Panel: Selected Day & Selected Event */}
         <div className="glass-pill rounded-2xl p-4 flex flex-col gap-4 h-fit">
-          <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
+          <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-fg/10">
             <div>
-              <h3 className="text-[10.5px] uppercase tracking-wider text-slate-400">Agenda del día</h3>
-              <p className="font-display text-base font-semibold text-white mt-0.5">
+              <h3 className="text-[10.5px] uppercase tracking-wider text-fg-2">Agenda del día</h3>
+              <p className="font-display text-base font-semibold text-fg mt-0.5">
                 {capitalizeFirst(SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`)))}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowCreateForm(true)}
-              className="pressable shrink-0 whitespace-nowrap text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-200 hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className="pressable shrink-0 whitespace-nowrap text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-ink-sky hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
             >
               + Añadir
             </button>
@@ -681,8 +681,8 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
 
           <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
             {selectedDayEvents.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/10 px-3 py-5 text-center">
-                <p className="text-xs text-slate-400">Día despejado · sin eventos programados.</p>
+              <div className="rounded-xl border border-dashed border-fg/10 px-3 py-5 text-center">
+                <p className="text-xs text-fg-2">Día despejado · sin eventos programados.</p>
               </div>
             ) : (
               selectedDayEvents.map((occ) => {
@@ -703,11 +703,11 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                     className={`pressable w-full text-left rounded-xl p-2.5 border text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                       selectedEvent?.id === occ.event.id
                         ? "border-sky-400/55 bg-sky-500/15"
-                        : "border-white/10 bg-white/[0.02] hover:border-white/25"
+                        : "border-fg/10 bg-fg/[0.02] hover:border-fg/25"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-tabular text-[11px] text-sky-300 flex items-center gap-1.5">
+                      <span className="font-mono-tabular text-[11px] text-ink-sky flex items-center gap-1.5">
                         <span
                           aria-hidden="true"
                           className="w-2 h-2 rounded-full shrink-0"
@@ -716,13 +716,13 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         {formatOccurrenceTime(occ)}
                       </span>
                       {durLabel && (
-                        <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-white/[0.05] text-slate-400">
+                        <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-fg/[0.05] text-fg-2">
                           {durLabel}
                         </span>
                       )}
                     </div>
-                    <div className="font-medium text-white mt-1 leading-snug">{occ.event.title}</div>
-                    {occ.event.calendar_name && <div className="text-[10px] text-slate-400 mt-0.5">{occ.event.calendar_name}</div>}
+                    <div className="font-medium text-fg mt-1 leading-snug">{occ.event.title}</div>
+                    {occ.event.calendar_name && <div className="text-[10px] text-fg-2 mt-0.5">{occ.event.calendar_name}</div>}
                   </button>
                 );
               })
@@ -730,35 +730,35 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
           </div>
 
           {selectedEvent && (
-            <div className="border-t border-white/10 pt-3.5 space-y-2.5">
+            <div className="border-t border-fg/10 pt-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400">Detalle del evento</span>
-                  <h4 className="text-sm font-semibold text-white mt-0.5 leading-snug">{selectedEvent.title}</h4>
+                  <span className="text-[10px] uppercase tracking-wider text-fg-2">Detalle del evento</span>
+                  <h4 className="text-sm font-semibold text-fg mt-0.5 leading-snug">{selectedEvent.title}</h4>
                 </div>
                 <button
                   type="button"
                   onClick={() => onAskClaudiaDelete(selectedEvent)}
-                  className="pressable shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                  className="pressable shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-ink-rose text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                   title="Solicitar eliminación con confirmación"
                 >
                   <Trash2 className="w-3 h-3" aria-hidden="true" /> Borrar
                 </button>
               </div>
-              <div className="rounded-xl bg-white/[0.025] border border-white/8 px-3 py-2 space-y-1.5 text-xs">
-                <p className="font-mono-tabular text-sky-300 flex items-center gap-1.5">
+              <div className="rounded-xl bg-fg/[0.025] border border-fg/8 px-3 py-2 space-y-1.5 text-xs">
+                <p className="font-mono-tabular text-ink-sky flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>{formatFullEventSpan(selectedEvent)} · {selectedEvent.calendar_name}</span>
                 </p>
                 {selectedEvent.location && (
-                  <p className="text-slate-300 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <p className="text-fg-2 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 text-fg-2" aria-hidden="true" />
                     <span>{selectedEvent.location}</span>
                   </p>
                 )}
               </div>
               {selectedEvent.description && (
-                <p className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed bg-white/[0.02] rounded-xl p-2.5 border border-white/8">
+                <p className="text-xs text-fg-2 whitespace-pre-wrap leading-relaxed bg-fg/[0.02] rounded-xl p-2.5 border border-fg/8">
                   {selectedEvent.description}
                 </p>
               )}

@@ -61,7 +61,7 @@ const ChartCard: React.FC<{ title: string; icon: React.ReactNode; children: Reac
   className = "",
 }) => (
   <section className={`glass-pill rounded-3xl p-4 sm:p-5 flex flex-col gap-4 min-w-0 ${className}`}>
-    <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
+    <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-fg-2">
       {icon}
       {title}
     </h2>
@@ -246,8 +246,8 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
 
   return (
     <div className="space-y-3">
-      <h2 className="font-display text-lg text-slate-200 flex items-center gap-2">
-        <TrendingUp className="w-4 h-4 text-amber-300" aria-hidden="true" />
+      <h2 className="font-display text-lg text-fg flex items-center gap-2">
+        <TrendingUp className="w-4 h-4 text-ink-amber" aria-hidden="true" />
         Tendencias
       </h2>
       <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">

@@ -139,30 +139,30 @@ export const PushToggle: React.FC = () => {
   return (
     <section className="space-y-3">
       <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">Notificaciones</h3>
-        <p className="text-[11px] text-slate-400 mt-0.5">{hint[state]}</p>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">Notificaciones</h3>
+        <p className="text-[11px] text-fg-2 mt-0.5">{hint[state]}</p>
       </div>
       {(state === "off" || state === "on") && (
         <div className="flex flex-wrap gap-2">
           {state === "off" ? (
-            <button type="button" onClick={enable} disabled={busy} className={`${btn} border border-amber-400/55 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25`}>
+            <button type="button" onClick={enable} disabled={busy} className={`${btn} border border-amber-400/55 bg-amber-500/15 text-ink-amber hover:bg-amber-500/25`}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Bell className="w-4 h-4" aria-hidden="true" />}
               Activar notificaciones
             </button>
           ) : (
             <>
-              <button type="button" onClick={sendTest} disabled={busy} className={`${btn} border border-white/10 bg-white/[0.04] text-slate-200 hover:text-white`}>
+              <button type="button" onClick={sendTest} disabled={busy} className={`${btn} border border-fg/10 bg-fg/[0.04] text-fg hover:text-fg`}>
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
                 Enviar prueba
               </button>
-              <button type="button" onClick={disable} disabled={busy} className={`${btn} border border-white/10 bg-white/[0.02] text-slate-400 hover:text-white`}>
+              <button type="button" onClick={disable} disabled={busy} className={`${btn} border border-fg/10 bg-fg/[0.02] text-fg-2 hover:text-fg`}>
                 <BellOff className="w-4 h-4" aria-hidden="true" /> Desactivar
               </button>
             </>
           )}
         </div>
       )}
-      {message && <p className="text-[11px] text-amber-200/90" role="status">{message}</p>}
+      {message && <p className="text-[11px] text-ink-amber/90" role="status">{message}</p>}
     </section>
   );
 };

@@ -136,7 +136,7 @@ const Panel: React.FC<{ title: string; icon?: React.ReactNode; children: React.R
   className = "",
 }) => (
   <section className={`glass-pill rounded-3xl p-4 sm:p-5 space-y-3 ${className}`}>
-    <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
+    <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-fg-2">
       {icon}
       {title}
     </h2>
@@ -145,10 +145,10 @@ const Panel: React.FC<{ title: string; icon?: React.ReactNode; children: React.R
 );
 
 const Kpi: React.FC<{ label: string; value: string; hint?: string; tone?: "error" }> = ({ label, value, hint, tone }) => (
-  <div className="rounded-2xl bg-white/[0.04] px-3 py-2.5 min-w-0">
-    <p className="text-[10px] text-slate-400 uppercase tracking-wide">{label}</p>
-    <p className={`text-lg font-mono-tabular ${tone === "error" ? "text-rose-200" : "text-slate-100"}`}>{value}</p>
-    {hint && <p className="text-[10.5px] text-slate-500 truncate">{hint}</p>}
+  <div className="rounded-2xl bg-fg/[0.04] px-3 py-2.5 min-w-0">
+    <p className="text-[10px] text-fg-2 uppercase tracking-wide">{label}</p>
+    <p className={`text-lg font-mono-tabular ${tone === "error" ? "text-ink-rose" : "text-fg"}`}>{value}</p>
+    {hint && <p className="text-[10.5px] text-fg-3 truncate">{hint}</p>}
   </div>
 );
 
@@ -159,10 +159,10 @@ const StatusBadge: React.FC<{ status: string; isError?: boolean }> = ({ status, 
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] border ${
         err
-          ? "bg-rose-500/15 border-rose-400/30 text-rose-200"
+          ? "bg-rose-500/15 border-rose-400/30 text-ink-rose"
           : ok
-            ? "bg-emerald-500/10 border-emerald-400/20 text-emerald-200"
-            : "bg-white/[0.05] border-white/10 text-slate-300"
+            ? "bg-emerald-500/10 border-emerald-400/20 text-ink-emerald"
+            : "bg-fg/[0.05] border-fg/10 text-fg-2"
       }`}
     >
       {err ? <AlertTriangle className="w-3 h-3" aria-hidden="true" /> : ok ? <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> : null}
@@ -251,7 +251,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="pressable glass-pill rounded-full px-3 py-1.5 inline-flex items-center gap-1.5 text-sm text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+            className="pressable glass-pill rounded-full px-3 py-1.5 inline-flex items-center gap-1.5 text-sm text-fg hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             La flota
@@ -261,7 +261,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
               href={activity?.langfuse_url || "https://cloud.langfuse.com/project/cmxjizs1301gkad0j8nsdp1p9/traces"}
               target="_blank"
               rel="noreferrer noopener"
-              className="pressable glass-pill rounded-full px-3 py-1.5 inline-flex items-center gap-1.5 text-xs text-slate-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+              className="pressable glass-pill rounded-full px-3 py-1.5 inline-flex items-center gap-1.5 text-xs text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             >
               <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
               Ver en Langfuse
@@ -271,7 +271,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
               onClick={() => load()}
               disabled={loading}
               aria-label="Actualizar"
-              className="pressable glass-pill rounded-full min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-300 hover:text-white disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+              className="pressable glass-pill rounded-full min-w-[36px] min-h-[36px] flex items-center justify-center text-fg-2 hover:text-fg disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
             </button>
@@ -298,13 +298,13 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
             </span>
           </span>
           <div className="min-w-0 text-center sm:text-left">
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-100">{name}</h1>
-            <p className="text-sm text-slate-400">{profession}</p>
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg">{name}</h1>
+            <p className="text-sm text-fg-2">{profession}</p>
             <p className="mt-1.5 text-xs">
               {working ? (
-                <span className="text-emerald-200">● Trabajando{running[0] ? `: ${running[0].current_tool ? humanToolLabel(running[0].current_tool) : running[0].task}` : ""}</span>
+                <span className="text-ink-emerald">● Trabajando{running[0] ? `: ${running[0].current_tool ? humanToolLabel(running[0].current_tool) : running[0].task}` : ""}</span>
               ) : (
-                <span className="text-slate-500">En calma{jobs?.last ? ` · activo ${relTime(jobs.last.finished_at || jobs.last.started_at)}` : ""}</span>
+                <span className="text-fg-3">En calma{jobs?.last ? ` · activo ${relTime(jobs.last.finished_at || jobs.last.started_at)}` : ""}</span>
               )}
             </p>
           </div>
@@ -319,7 +319,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
               className={`pressable shrink-0 rounded-full px-3.5 py-1.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                tab === t.id ? "bg-amber-500/20 text-amber-100" : "text-slate-400 hover:text-slate-200"
+                tab === t.id ? "bg-amber-500/20 text-ink-amber" : "text-fg-2 hover:text-fg"
               }`}
             >
               {t.label}
@@ -328,10 +328,10 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
         </div>
 
         {failed && !detail && !activity && (
-          <p className="text-sm text-rose-300 py-6 text-center">No he podido cargar a {name}. Prueba a actualizar.</p>
+          <p className="text-sm text-ink-rose py-6 text-center">No he podido cargar a {name}. Prueba a actualizar.</p>
         )}
         {!failed && !detail && !activity && (
-          <div className="flex items-center justify-center py-16 text-slate-400">
+          <div className="flex items-center justify-center py-16 text-fg-2">
             <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
           </div>
         )}
@@ -362,8 +362,8 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                     {running.map((j) => (
                       <li key={j.job_id} className="flex items-start justify-between gap-3 rounded-2xl bg-emerald-500/[0.06] border border-emerald-400/15 px-3 py-2">
                         <span className="min-w-0 text-sm">
-                          <span className="block text-slate-100 line-clamp-2">{j.task}</span>
-                          <span className="block text-[11px] text-slate-400">
+                          <span className="block text-fg line-clamp-2">{j.task}</span>
+                          <span className="block text-[11px] text-fg-2">
                             {j.current_tool ? humanToolLabel(j.current_tool) : "Pensando"} · {fmtMs(j.elapsed_ms)} · {j.mode === "background" ? "segundo plano" : "en vivo"}
                           </span>
                         </span>
@@ -371,7 +371,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                           type="button"
                           onClick={() => onCancelJob(j.job_id)}
                           disabled={j.cancel_requested}
-                          className="pressable shrink-0 inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-50"
+                          className="pressable shrink-0 inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-[11px] text-ink-rose hover:bg-rose-500/20 disabled:opacity-50"
                         >
                           <Square className="w-3 h-3" aria-hidden="true" />
                           {j.cancel_requested ? "Parando…" : "Parar"}
@@ -384,11 +384,11 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
 
               {detail && (
                 <Panel title="Qué hace">
-                  <p className="text-sm text-slate-200 leading-relaxed">{detail.description}</p>
+                  <p className="text-sm text-fg leading-relaxed">{detail.description}</p>
                   {detail.skills.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {detail.skills.map((s) => (
-                        <span key={s} className="rounded-full bg-white/[0.05] border border-white/10 px-2 py-0.5 text-[11px] text-slate-300">
+                        <span key={s} className="rounded-full bg-fg/[0.05] border border-fg/10 px-2 py-0.5 text-[11px] text-fg-2">
                           {s}
                         </span>
                       ))}
@@ -401,9 +401,9 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                 <Panel title={`Herramientas (${detail.tools.length})`} icon={<Wrench className="w-3.5 h-3.5" aria-hidden="true" />}>
                   <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {detail.tools.map((t) => (
-                      <li key={t.name} className="rounded-xl bg-white/[0.03] px-2.5 py-1.5 min-w-0" title={t.description}>
-                        <span className="block text-[12px] text-slate-200 truncate first-letter:uppercase">{humanToolLabel(t.name)}</span>
-                        <span className="block text-[10.5px] text-slate-500 truncate font-mono">{t.name}</span>
+                      <li key={t.name} className="rounded-xl bg-fg/[0.03] px-2.5 py-1.5 min-w-0" title={t.description}>
+                        <span className="block text-[12px] text-fg truncate first-letter:uppercase">{humanToolLabel(t.name)}</span>
+                        <span className="block text-[10.5px] text-fg-3 truncate font-mono">{t.name}</span>
                       </li>
                     ))}
                   </ul>
@@ -420,7 +420,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                       value={currentModel}
                       disabled={savingControl}
                       onChange={(e) => updateControl({ model: e.target.value })}
-                      className="w-full rounded-xl bg-[#18161e] border border-white/12 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
+                      className="w-full rounded-xl bg-popover border border-fg/12 px-3 py-2 text-xs text-fg focus:outline-none focus:ring-2 focus:ring-amber-400/60"
                     >
                       {!runtimeSettings.available_models.some((m) => m.id === currentModel) && currentModel && (
                         <option value={currentModel}>{currentModel}</option>
@@ -432,10 +432,10 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                       ))}
                     </select>
                   ) : (
-                    <p className="text-xs text-slate-300 font-mono">{currentModel}</p>
+                    <p className="text-xs text-fg-2 font-mono">{currentModel}</p>
                   )}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10.5px] text-slate-400 mr-1">Thinking:</span>
+                    <span className="text-[10.5px] text-fg-2 mr-1">Thinking:</span>
                     {THINKING_PILLS.map((lvl) => (
                       <button
                         key={lvl.id}
@@ -445,19 +445,19 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                         onClick={() => updateControl({ thinkingLevel: lvl.id })}
                         className={`pressable px-2.5 py-1 rounded-lg text-[10.5px] font-mono border transition-colors ${
                           currentThinking === lvl.id
-                            ? "bg-amber-500/25 border-amber-400/50 text-amber-100 font-semibold"
-                            : "bg-white/[0.03] border-white/10 text-slate-400 hover:text-slate-200"
+                            ? "bg-amber-500/25 border-amber-400/50 text-ink-amber font-semibold"
+                            : "bg-fg/[0.03] border-fg/10 text-fg-2 hover:text-fg"
                         }`}
                       >
                         {lvl.label}
                       </button>
                     ))}
                   </div>
-                  {savingControl && <p className="text-[10.5px] text-amber-300">Aplicando…</p>}
+                  {savingControl && <p className="text-[10.5px] text-ink-amber">Aplicando…</p>}
                   <button
                     type="button"
                     onClick={() => onInspect(agentId)}
-                    className="pressable w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-slate-200 hover:bg-white/[0.07]"
+                    className="pressable w-full rounded-xl border border-fg/10 bg-fg/[0.03] px-3 py-2 text-xs text-fg hover:bg-fg/[0.07]"
                   >
                     Instrucciones, prompt y preguntas rápidas…
                   </button>
@@ -469,8 +469,8 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                   <ul className="space-y-2">
                     {activity.schedules.map((s) => (
                       <li key={s.id} className="text-sm">
-                        <span className={`block ${s.enabled ? "text-slate-200" : "text-slate-500 line-through"}`}>{s.name}</span>
-                        <span className="block text-[11px] text-slate-400">
+                        <span className={`block ${s.enabled ? "text-fg" : "text-fg-3 line-through"}`}>{s.name}</span>
+                        <span className="block text-[11px] text-fg-2">
                           {s.running ? "● ejecutándose ahora" : s.next_run_local ? `Próxima: ${s.next_run_local}` : s.description}
                         </span>
                       </li>
@@ -485,15 +485,15 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                     {activity.top_tools.map((t) => {
                       const max = activity.top_tools[0].count || 1;
                       return (
-                        <li key={t.name} className="text-xs text-slate-300">
+                        <li key={t.name} className="text-xs text-fg-2">
                           <div className="flex justify-between gap-2">
                             <span className="truncate first-letter:uppercase">{humanToolLabel(t.name)}</span>
                             <span className="font-mono-tabular shrink-0">
                               {t.count}
-                              {t.errors > 0 && <span className="text-rose-300"> · {t.errors} err</span>}
+                              {t.errors > 0 && <span className="text-ink-rose"> · {t.errors} err</span>}
                             </span>
                           </div>
-                          <div className="h-1 rounded-full bg-white/[0.06] mt-1 overflow-hidden">
+                          <div className="h-1 rounded-full bg-fg/[0.06] mt-1 overflow-hidden">
                             <div className="h-full rounded-full" style={{ width: `${(100 * t.count) / max}%`, background: color }} />
                           </div>
                         </li>
@@ -509,23 +509,23 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
         {tab === "activity" && activity && (
           <Panel title="Ejecuciones recientes">
             {activity.recent_runs.length === 0 ? (
-              <p className="text-sm text-slate-400">{name} no ha trabajado en los últimos {activity.days} días.</p>
+              <p className="text-sm text-fg-2">{name} no ha trabajado en los últimos {activity.days} días.</p>
             ) : (
-              <ol className="relative space-y-2 border-l border-white/10 ml-1.5">
+              <ol className="relative space-y-2 border-l border-fg/10 ml-1.5">
                 {activity.recent_runs.map((r, i) => (
                   <li key={`${r.created_at}-${i}`} className="pl-4 relative">
                     <span aria-hidden="true" className="absolute -left-[5px] top-2 w-2.5 h-2.5 rounded-full" style={{ background: color }} />
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-fg-2">
                       <time dateTime={r.created_at} title={absTime(r.created_at)}>
                         {absTime(r.created_at)}
                       </time>
-                      <span className="rounded-full bg-white/[0.05] px-1.5 py-0.5 text-slate-300">{CHANNEL_LABEL[r.channel] || r.channel}</span>
+                      <span className="rounded-full bg-fg/[0.05] px-1.5 py-0.5 text-fg-2">{CHANNEL_LABEL[r.channel] || r.channel}</span>
                       <span className="font-mono-tabular">
                         {fmtTokens(r.tokens_in)} → {fmtTokens(r.tokens_out)} tokens
                       </span>
-                      <span className="font-mono truncate text-slate-500">{r.model}</span>
+                      <span className="font-mono truncate text-fg-3">{r.model}</span>
                     </div>
-                    <p className="text-sm text-slate-200 mt-0.5 line-clamp-3 whitespace-pre-line">{r.summary || "—"}</p>
+                    <p className="text-sm text-fg mt-0.5 line-clamp-3 whitespace-pre-line">{r.summary || "—"}</p>
                   </li>
                 ))}
               </ol>
@@ -567,7 +567,7 @@ const ToolLogs: React.FC<{
               aria-pressed={filter === id}
               onClick={() => onFilter(id)}
               className={`pressable rounded-full px-2.5 py-1 text-[11px] border ${
-                filter === id ? "bg-amber-500/20 border-amber-400/40 text-amber-100" : "border-white/10 text-slate-400 hover:text-slate-200"
+                filter === id ? "bg-amber-500/20 border-amber-400/40 text-ink-amber" : "border-fg/10 text-fg-2 hover:text-fg"
               }`}
             >
               {label}
@@ -575,20 +575,20 @@ const ToolLogs: React.FC<{
           ))}
         </div>
         {calls.length === 0 ? (
-          <p className="text-sm text-slate-400">Nada por aquí con ese filtro.</p>
+          <p className="text-sm text-fg-2">Nada por aquí con ese filtro.</p>
         ) : (
           <ul className="space-y-1.5">
             {calls.map((c) => (
               <li key={c.id}>
                 <details
                   className={`group rounded-2xl border px-3 py-2 ${
-                    c.is_error ? "border-rose-400/25 bg-rose-500/[0.06]" : "border-white/[0.06] bg-white/[0.02]"
+                    c.is_error ? "border-rose-400/25 bg-rose-500/[0.06]" : "border-fg/[0.06] bg-fg/[0.02]"
                   }`}
                 >
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-lg">
                     <span className="min-w-0">
-                      <span className="block text-sm text-slate-200 truncate first-letter:uppercase">{humanToolLabel(c.tool_name)}</span>
-                      <span className="block text-[10.5px] text-slate-500 font-mono truncate">
+                      <span className="block text-sm text-fg truncate first-letter:uppercase">{humanToolLabel(c.tool_name)}</span>
+                      <span className="block text-[10.5px] text-fg-3 font-mono truncate">
                         {c.tool_name} · {absTime(c.created_at)} · {CHANNEL_LABEL[c.channel] || c.channel}
                       </span>
                     </span>
@@ -596,14 +596,14 @@ const ToolLogs: React.FC<{
                   </summary>
                   <div className="mt-2 grid gap-2 md:grid-cols-2">
                     <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-1">Argumentos</p>
-                      <pre className="max-h-48 overflow-auto rounded-xl bg-black/30 p-2 text-[11px] text-slate-300 whitespace-pre-wrap break-words">
+                      <p className="text-[10px] uppercase tracking-wide text-fg-3 mb-1">Argumentos</p>
+                      <pre className="max-h-48 overflow-auto rounded-xl bg-well p-2 text-[11px] text-fg-2 whitespace-pre-wrap break-words">
                         {prettyJson(c.arguments_preview)}
                       </pre>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-1">Resultado</p>
-                      <pre className="max-h-48 overflow-auto rounded-xl bg-black/30 p-2 text-[11px] text-slate-300 whitespace-pre-wrap break-words">
+                      <p className="text-[10px] uppercase tracking-wide text-fg-3 mb-1">Resultado</p>
+                      <pre className="max-h-48 overflow-auto rounded-xl bg-well p-2 text-[11px] text-fg-2 whitespace-pre-wrap break-words">
                         {c.result_preview || "—"}
                       </pre>
                     </div>
@@ -619,17 +619,17 @@ const ToolLogs: React.FC<{
         <Panel title="Tareas en segundo plano">
           <ul className="space-y-1.5">
             {activity.background_jobs.map((j) => (
-              <li key={j.job_id} className="rounded-2xl border border-white/[0.06] bg-white/[0.02] px-3 py-2">
+              <li key={j.job_id} className="rounded-2xl border border-fg/[0.06] bg-fg/[0.02] px-3 py-2">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-sm text-slate-200 line-clamp-2">{j.task}</span>
+                  <span className="text-sm text-fg line-clamp-2">{j.task}</span>
                   <StatusBadge status={j.status} />
                 </div>
-                <p className="text-[10.5px] text-slate-500 mt-0.5">
+                <p className="text-[10.5px] text-fg-3 mt-0.5">
                   {absTime(j.started_at)}
                   {j.finished_at ? ` → ${absTime(j.finished_at)}` : ""}
                 </p>
                 {(j.error || j.reply_preview) && (
-                  <p className={`text-[11px] mt-1 line-clamp-3 ${j.error ? "text-rose-200" : "text-slate-400"}`}>{j.error || j.reply_preview}</p>
+                  <p className={`text-[11px] mt-1 line-clamp-3 ${j.error ? "text-ink-rose" : "text-fg-2"}`}>{j.error || j.reply_preview}</p>
                 )}
               </li>
             ))}

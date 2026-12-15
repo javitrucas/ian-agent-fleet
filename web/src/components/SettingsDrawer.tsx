@@ -275,19 +275,19 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
     return (
       <div key={bucket.id} className="space-y-1">
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="text-slate-300 font-medium">
+          <span className="text-fg-2 font-medium">
             {bucket.window === "5h" ? "Ventana 5h" : "Cupo semanal"}
           </span>
           <span className="font-mono-tabular text-[10.5px]">
-            <strong className={empty ? "text-rose-300" : "text-slate-100"}>Queda {rem}%</strong>
-            <span className="text-slate-400"> · Gastado {used}%</span>
+            <strong className={empty ? "text-ink-rose" : "text-fg"}>Queda {rem}%</strong>
+            <span className="text-fg-2"> · Gastado {used}%</span>
           </span>
         </div>
-        <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
           <div className={`h-full rounded-full ${barColor}`} style={{ width: `${rem}%` }} />
         </div>
         {bucket.reset_time && (
-          <div className="text-[10px] text-slate-500">{formatResetCountdown(bucket.reset_time)}</div>
+          <div className="text-[10px] text-fg-3">{formatResetCountdown(bucket.reset_time)}</div>
         )}
       </div>
     );
@@ -343,23 +343,23 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="settings-drawer-title" maxWidthClass="max-w-xl">
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-5 border-b border-white/10 shrink-0">
+      <div className="flex items-center justify-between px-6 py-5 border-b border-fg/10 shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-ink-amber">
             <SettingsIcon className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="settings-drawer-title" className="font-display text-lg font-medium text-white tracking-tight">
+            <h2 id="settings-drawer-title" className="font-display text-lg font-medium text-fg tracking-tight">
               Configuración
             </h2>
-            <p className="text-xs text-slate-400">Experiencia, rutas de IA y motor de ingeniería</p>
+            <p className="text-xs text-fg-2">Experiencia, rutas de IA y motor de ingeniería</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Cerrar configuración"
-          className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+          className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
           title="Cerrar (Esc)"
         >
           <X className="w-4 h-4" aria-hidden="true" />
@@ -367,9 +367,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       </div>
 
       {/* Clean 3-tab navigation separating daily UX vs Model routing vs Engineering SDK */}
-      <div className="px-6 py-2.5 border-b border-white/10 shrink-0">
+      <div className="px-6 py-2.5 border-b border-fg/10 shrink-0">
         <div
-          className="grid grid-cols-3 gap-1 p-1 rounded-full bg-white/[0.03] border border-white/10"
+          className="grid grid-cols-3 gap-1 p-1 rounded-full bg-fg/[0.03] border border-fg/10"
           role="tablist"
           aria-label="Secciones de configuración"
         >
@@ -389,7 +389,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 aria-selected={active}
                 onClick={() => setActiveTab(id)}
                 className={`pressable py-1.5 px-2.5 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-                  active ? "bg-amber-500/20 text-amber-100" : "text-slate-400 hover:text-slate-200"
+                  active ? "bg-amber-500/20 text-ink-amber" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -407,10 +407,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <PushToggle />
 
             {/* Theme */}
-            <section className="pt-5 border-t border-white/10 space-y-3">
+            <section className="pt-5 border-t border-fg/10 space-y-3">
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">Apariencia</h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Ambiente del escenario y las gráficas</p>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">Apariencia</h3>
+                <p className="text-[11px] text-fg-2 mt-0.5">Ambiente del escenario y las gráficas</p>
               </div>
               <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Tema de apariencia">
                 <button
@@ -419,8 +419,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onClick={() => setTheme("dark")}
                   className={`pressable p-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                     theme === "dark"
-                      ? "border-amber-400/55 bg-amber-500/15 text-white"
-                      : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
+                      ? "border-amber-400/55 bg-amber-500/15 text-fg"
+                      : "border-fg/10 bg-fg/[0.02] text-fg-2 hover:text-fg"
                   }`}
                 >
                   <Moon className="w-4 h-4" aria-hidden="true" /> Teatro Oscuro
@@ -431,8 +431,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onClick={() => setTheme("light")}
                   className={`pressable p-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                     theme === "light"
-                      ? "border-amber-400/55 bg-amber-500/15 text-white"
-                      : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
+                      ? "border-amber-400/55 bg-amber-500/15 text-fg"
+                      : "border-fg/10 bg-fg/[0.02] text-fg-2 hover:text-fg"
                   }`}
                 >
                   <Sun className="w-4 h-4" aria-hidden="true" /> Alabastro Claro
@@ -444,12 +444,12 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             <AgentLifeSection />
 
             {/* Writing Tone (grouped cleanly near Appearance!) */}
-            <section className="pt-5 border-t border-white/10 space-y-3">
+            <section className="pt-5 border-t border-fg/10 space-y-3">
               <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">
                   Tono de escritura
                 </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-fg-2 mt-0.5">
                   Personalidad con la que redactan Ian y los especialistas
                 </p>
               </div>
@@ -469,24 +469,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     onClick={() => setWritingTone(val)}
                     className={`pressable py-2.5 px-2.5 rounded-xl border text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                       writingTone === val
-                        ? "border-amber-400/55 bg-amber-500/15 text-white"
-                        : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
+                        ? "border-amber-400/55 bg-amber-500/15 text-fg"
+                        : "border-fg/10 bg-fg/[0.02] text-fg-2 hover:text-fg"
                     }`}
                   >
                     <div className="text-xs font-medium">{label}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{sub}</div>
+                    <div className="text-[10px] text-fg-2 mt-0.5">{sub}</div>
                   </button>
                 ))}
               </div>
             </section>
 
             {/* Voice Policy + TTS */}
-            <section className="pt-5 border-t border-white/10 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-                <Volume2 className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+            <section className="pt-5 border-t border-fg/10 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-fg-2">
+                <Volume2 className="w-3.5 h-3.5 text-ink-amber" aria-hidden="true" />
                 <span>Respuesta por voz (es-ES)</span>
               </div>
-              <div className="divide-y divide-white/8 border-y border-white/10" role="radiogroup" aria-label="Política de respuesta por voz">
+              <div className="divide-y divide-fg/8 border-y border-fg/10" role="radiogroup" aria-label="Política de respuesta por voz">
                 {(
                   [
                     {
@@ -515,19 +515,19 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                       aria-checked={selected}
                       onClick={() => setVoicePolicy(opt.id)}
                       className={`w-full text-left py-2.5 px-3 flex items-start justify-between gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-                        selected ? "bg-amber-500/10" : "hover:bg-white/[0.025]"
+                        selected ? "bg-amber-500/10" : "hover:bg-fg/[0.025]"
                       }`}
                     >
                       <div>
-                        <div className={`text-xs font-medium ${selected ? "text-amber-200" : "text-slate-100"}`}>
+                        <div className={`text-xs font-medium ${selected ? "text-ink-amber" : "text-fg"}`}>
                           {opt.title}
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{opt.desc}</div>
+                        <div className="text-[11px] text-fg-2 mt-0.5">{opt.desc}</div>
                       </div>
                       <span
                         aria-hidden="true"
                         className={`mt-1 w-2.5 h-2.5 rounded-full border shrink-0 ${
-                          selected ? "bg-amber-400 border-amber-300" : "border-white/25"
+                          selected ? "bg-amber-400 border-amber-300" : "border-fg/25"
                         }`}
                       />
                     </button>
@@ -536,9 +536,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
 
               <div className="pt-1 space-y-1.5">
-                <div className="flex justify-between text-xs text-slate-300">
+                <div className="flex justify-between text-xs text-fg-2">
                   <label htmlFor="settings-tts-max-chars">Longitud máxima de audio hablado</label>
-                  <span className="font-mono-tabular text-amber-300">{ttsMaxChars} car.</span>
+                  <span className="font-mono-tabular text-ink-amber">{ttsMaxChars} car.</span>
                 </div>
                 <input
                   id="settings-tts-max-chars"
@@ -550,7 +550,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onChange={(e) => setTtsMaxChars(Number(e.target.value))}
                   className="w-full accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 rounded"
                 />
-                <div className="flex justify-between text-[10px] text-slate-500">
+                <div className="flex justify-between text-[10px] text-fg-3">
                   <span>Titular breve (150)</span>
                   <span>Natural (600)</span>
                   <span>Lectura larga (1500)</span>
@@ -560,7 +560,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
 
             {/* Traveler profile for Elias (own save button; Enter must not submit the settings form) */}
             <section
-              className="pt-5 border-t border-white/10"
+              className="pt-5 border-t border-fg/10"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault();
               }}
@@ -569,10 +569,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </section>
 
             {/* Context Window */}
-            <section className="pt-5 border-t border-white/10 space-y-1.5">
-              <div className="flex justify-between text-xs text-slate-300">
+            <section className="pt-5 border-t border-fg/10 space-y-1.5">
+              <div className="flex justify-between text-xs text-fg-2">
                 <label htmlFor="settings-max-history">Ventana de memoria en el hilo actual</label>
-                <span className="font-mono-tabular text-amber-300">{maxHistory} mensajes</span>
+                <span className="font-mono-tabular text-ink-amber">{maxHistory} mensajes</span>
               </div>
               <input
                 id="settings-max-history"
@@ -584,16 +584,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 onChange={(e) => setMaxHistory(Number(e.target.value))}
                 className="w-full accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 rounded"
               />
-              <div className="flex justify-between text-[10px] text-slate-500">
+              <div className="flex justify-between text-[10px] text-fg-3">
                 <span>Ligero y rápido (4)</span>
                 <span>Recomendado (12)</span>
                 <span>Contexto extenso (40)</span>
               </div>
 
               <div className="pt-3 space-y-1.5">
-                <div className="flex justify-between text-xs text-slate-300">
+                <div className="flex justify-between text-xs text-fg-2">
                   <label htmlFor="settings-max-tool-iterations">Pasos máximos de herramienta por consulta</label>
-                  <span className="font-mono-tabular text-amber-300">{maxToolIterations} pasos</span>
+                  <span className="font-mono-tabular text-ink-amber">{maxToolIterations} pasos</span>
                 </div>
                 <input
                   id="settings-max-tool-iterations"
@@ -605,7 +605,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onChange={(e) => setMaxToolIterations(Number(e.target.value))}
                   className="w-full accent-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 rounded"
                 />
-                <div className="flex justify-between text-[10px] text-slate-500">
+                <div className="flex justify-between text-[10px] text-fg-3">
                   <span>Corto (6)</span>
                   <span>Recomendado (24)</span>
                   <span>Profundo sin cortes (60)</span>
@@ -622,8 +622,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <div
                 className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
                   bridgeOnline
-                    ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
-                    : "border-amber-400/30 bg-amber-500/10 text-amber-200"
+                    ? "border-emerald-400/30 bg-emerald-500/10 text-ink-emerald"
+                    : "border-amber-400/30 bg-amber-500/10 text-ink-amber"
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -646,7 +646,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     disabled={refreshingQuotas}
                     aria-label="Actualizar cuotas"
                     title="Actualizar cuotas reales"
-                    className="pressable p-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                    className="pressable p-1.5 rounded-lg border border-fg/15 bg-fg/5 hover:bg-fg/10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${refreshingQuotas ? "animate-spin" : ""}`}
@@ -661,8 +661,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 {settings?.agy_usage?.groups && settings.agy_usage.groups.length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {settings.agy_usage.groups.map((grp) => (
-                      <div key={grp.name} className="p-3 rounded-xl border border-white/10 bg-white/[0.02] space-y-2.5">
-                        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-200">
+                      <div key={grp.name} className="p-3 rounded-xl border border-fg/10 bg-fg/[0.02] space-y-2.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-amber">
                           {grp.name}
                         </div>
                         <div className="space-y-2">{grp.buckets.map(renderBucketBar)}</div>
@@ -671,7 +671,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   </div>
                 ) : (
                   settings?.agy_usage?.message && (
-                    <div className="px-3 py-2 rounded-xl border border-white/10 bg-white/[0.02] text-[11px] text-slate-400">
+                    <div className="px-3 py-2 rounded-xl border border-fg/10 bg-fg/[0.02] text-[11px] text-fg-2">
                       Cuotas <code className="font-mono">agy Pro</code>: {settings.agy_usage.message}
                     </div>
                   )
@@ -680,18 +680,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 {settings?.live_quota && (
                   <div className="p-3 rounded-xl border border-emerald-400/25 bg-emerald-500/[0.05] space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-1.5 font-semibold text-emerald-200">
+                      <div className="flex items-center gap-1.5 font-semibold text-ink-emerald">
                         <Zap className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>
                           Salud &amp; Cuota en vivo · Óptimo ahora:{" "}
-                          <code className="font-mono text-white">{settings.live_quota.recommended_model}</code>
+                          <code className="font-mono text-fg">{settings.live_quota.recommended_model}</code>
                         </span>
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
                           settings.live_quota.under_pressure
-                            ? "bg-amber-500/20 text-amber-200 border border-amber-400/35"
-                            : "bg-emerald-500/20 text-emerald-200 border border-emerald-400/35"
+                            ? "bg-amber-500/20 text-ink-amber border border-amber-400/35"
+                            : "bg-emerald-500/20 text-ink-emerald border border-emerald-400/35"
                         }`}
                       >
                         {settings.live_quota.under_pressure
@@ -723,14 +723,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           return (
                             <div
                               key={m.id}
-                              className="px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/8 flex items-center justify-between gap-2 text-[10.5px]"
+                              className="px-2.5 py-1.5 rounded-lg bg-well border border-fg/8 flex items-center justify-between gap-2 text-[10.5px]"
                               title={m.last_error || m.quota_note}
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />
-                                <span className="truncate text-slate-200 font-medium">{m.label}</span>
+                                <span className="truncate text-fg font-medium">{m.label}</span>
                               </div>
-                              <span className="font-mono-tabular text-[10px] text-slate-400 shrink-0">
+                              <span className="font-mono-tabular text-[10px] text-fg-2 shrink-0">
                                 {stLabel} · {m.calls_today}
                               </span>
                             </div>
@@ -738,11 +738,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         })}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-fg/10">
                       <div className="space-y-1">
-                        <label className="text-[10.5px] text-slate-300 flex items-center justify-between">
+                        <label className="text-[10.5px] text-fg-2 flex items-center justify-between">
                           <span>Groq API Key (Gratis ~1k-14k/día)</span>
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] text-fg-2">
                             {settings.groq_configured ? `✓ ${settings.groq_key_hint}` : "No configurada"}
                           </span>
                         </label>
@@ -752,13 +752,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           value={groqApiKeyInput}
                           onChange={(e) => setGroqApiKeyInput(e.target.value)}
                           placeholder={settings.groq_configured ? "Cambiar gsk_…" : "Pega tu gsk_… gratis"}
-                          className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                          className="w-full rounded-lg bg-fg/5 border border-fg/15 px-2.5 py-1.5 text-[11px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-[10.5px] text-slate-300 flex items-center justify-between">
+                        <label className="text-[10.5px] text-fg-2 flex items-center justify-between">
                           <span>OpenRouter Key (:free $0 / barato)</span>
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] text-fg-2">
                             {settings.openrouter_configured ? `✓ ${settings.openrouter_key_hint}` : "No configurada"}
                           </span>
                         </label>
@@ -768,7 +768,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           value={openrouterApiKeyInput}
                           onChange={(e) => setOpenrouterApiKeyInput(e.target.value)}
                           placeholder={settings.openrouter_configured ? "Cambiar sk-or-…" : "Pega tu sk-or-…"}
-                          className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+                          className="w-full rounded-lg bg-fg/5 border border-fg/15 px-2.5 py-1.5 text-[11px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
                         />
                       </div>
                     </div>
@@ -778,23 +778,23 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 {settings?.api_quota_summary && (
                   <div className="p-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.04] space-y-1.5">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-sky-200">
+                      <span className="font-semibold text-ink-sky">
                         AI Studio · Hydrogen Free Tier ({settings.api_quota_summary.hydrogen_daily_limit}/día)
                       </span>
                       <span className="font-mono-tabular text-[10.5px]">
-                        <strong className="text-slate-100">
+                        <strong className="text-fg">
                           Queda {settings.api_quota_summary.hydrogen_remaining_pct}% (
                           {settings.api_quota_summary.hydrogen_remaining_today}/
                           {settings.api_quota_summary.hydrogen_daily_limit})
                         </strong>
-                        <span className="text-slate-400">
+                        <span className="text-fg-2">
                           {" "}
                           · Gastado {settings.api_quota_summary.hydrogen_used_pct}% (
                           {settings.api_quota_summary.hydrogen_used_today} hoy)
                         </span>
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-fg/10 overflow-hidden">
                       <div
                         className="h-full rounded-full bg-sky-400"
                         style={{ width: `${settings.api_quota_summary.hydrogen_remaining_pct}%` }}
@@ -805,7 +805,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
 
               {claude5hExhausted && anyAgentUsesClaude && (
-                <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-rose-200 flex items-start gap-2">
+                <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-ink-rose flex items-start gap-2">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     Tu cupo de 5 horas para <strong>Claude 5.5</strong> está al <strong>0%</strong> (
@@ -817,22 +817,22 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {/* 2 conversational routes explained clearly side-by-side */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
                 <div className="p-3 rounded-xl border border-amber-400/20 bg-amber-500/[0.04] space-y-1">
-                  <div className="flex items-center gap-1.5 font-semibold text-amber-200">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink-amber">
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Vía 1 · Puente agy (Cuenta Pro)</span>
                   </div>
-                  <p className="text-slate-400 leading-relaxed">
-                    Modelos <code className="font-mono text-slate-300">agy-cli/...</code>. Usan tu suscripción Pro en
-                    tu PC Windows (<strong className="text-slate-200">0€ extra de API</strong>). Requieren puente activo.
+                  <p className="text-fg-2 leading-relaxed">
+                    Modelos <code className="font-mono text-fg-2">agy-cli/...</code>. Usan tu suscripción Pro en
+                    tu PC Windows (<strong className="text-fg">0€ extra de API</strong>). Requieren puente activo.
                   </p>
                 </div>
                 <div className="p-3 rounded-xl border border-sky-400/20 bg-sky-500/[0.04] space-y-1">
-                  <div className="flex items-center gap-1.5 font-semibold text-sky-200">
+                  <div className="flex items-center gap-1.5 font-semibold text-ink-sky">
                     <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Vía 2 · AI Studio (API Key)</span>
                   </div>
-                  <p className="text-slate-400 leading-relaxed">
-                    Modelos <code className="font-mono text-slate-300">gemini-...</code> directos con tu clave API.
+                  <p className="text-fg-2 leading-relaxed">
+                    Modelos <code className="font-mono text-fg-2">gemini-...</code> directos con tu clave API.
                     Siempre disponibles y muy rápidos (~1–4s en Flash Lite).
                   </p>
                 </div>
@@ -840,8 +840,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </section>
 
             {/* Quick Presets (No emojis, pure lucide icons + explicit path labeling) */}
-            <section className="pt-4 border-t border-white/10 space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <section className="pt-4 border-t border-fg/10 space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">
                 Perfiles rápidos de equipo
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -856,10 +856,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   }}
                   className="pressable p-2.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
                 >
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-200">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-ink-emerald">
                     <Zap className="w-3.5 h-3.5" aria-hidden="true" /> Auto Gratis/Barato
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Elige cuota viva solo</div>
+                  <div className="text-[10px] text-fg-2 mt-0.5">Elige cuota viva solo</div>
                 </button>
 
                 <button
@@ -877,10 +877,10 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   }}
                   className="pressable p-2.5 rounded-xl border border-amber-400/30 bg-amber-500/10 hover:bg-amber-500/15 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-amber-200">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-ink-amber">
                     <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Puente Pro (`agy`)
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Tu cuota Pro · 0€ API</div>
+                  <div className="text-[10px] text-fg-2 mt-0.5">Tu cuota Pro · 0€ API</div>
                 </button>
 
                 <button
@@ -898,17 +898,17 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   }}
                   className="pressable p-2.5 rounded-xl border border-indigo-400/30 bg-indigo-500/10 hover:bg-indigo-500/15 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70"
                 >
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-indigo-200">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-ink-indigo">
                     <KeyRound className="w-3.5 h-3.5" aria-hidden="true" /> Híbrido API
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Hydrogen + Flash-Lite</div>
+                  <div className="text-[10px] text-fg-2 mt-0.5">Hydrogen + Flash-Lite</div>
                 </button>
               </div>
             </section>
 
             {/* Offline bridge warning if any agent targets agy-cli while offline */}
             {!bridgeOnline && anyAgentUsesBridge && (
-              <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-rose-200 flex items-start gap-2">
+              <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-ink-rose flex items-start gap-2">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   Hay agentes asignados a <code className="font-mono">agy-cli/...</code> mientras el puente está
@@ -919,16 +919,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             )}
 
             {/* Per-agent model routing + Thinking Level */}
-            <section className="pt-4 border-t border-white/10 space-y-2">
+            <section className="pt-4 border-t border-fg/10 space-y-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">
                   Modelo y Thinking Level por agente
                 </h3>
-                <span className="text-[10.5px] text-slate-500">
+                <span className="text-[10.5px] text-fg-3">
                   «Auto» sigue el sufijo (-low/-high)
                 </span>
               </div>
-              <div className="divide-y divide-white/8 border-y border-white/10">
+              <div className="divide-y divide-fg/8 border-y border-fg/10">
                 {Object.values(ROLE_PROFILES).map((prof) => {
                   const selectId = `agent-model-${prof.id}`;
                   const thinkId = `agent-thinking-${prof.id}`;
@@ -946,16 +946,16 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium shrink-0 ${
                               usesBridge
                                 ? isClaudeModel(currentModel)
-                                  ? "bg-indigo-500/15 text-indigo-200"
-                                  : "bg-amber-500/15 text-amber-200"
-                                : "bg-sky-500/15 text-sky-200"
+                                  ? "bg-indigo-500/15 text-ink-indigo"
+                                  : "bg-amber-500/15 text-ink-amber"
+                                : "bg-sky-500/15 text-ink-sky"
                             }`}
                           >
                             {usesBridge ? (isClaudeModel(currentModel) ? "agy · Claude" : "agy · Gemini") : "API Key"}
                           </span>
                         </div>
                         {prof.id === "engineer" && (
-                          <span className="block text-[10px] text-slate-400 mt-0.5">
+                          <span className="block text-[10px] text-fg-2 mt-0.5">
                             Chat y decisiones · Código usa «SDK Código»
                           </span>
                         )}
@@ -972,7 +972,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                             }))
                           }
                           style={{ backgroundColor: "var(--surface-select)" }}
-                          className="border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 min-w-0 flex-1 sm:flex-none sm:w-[205px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                          className="border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg min-w-0 flex-1 sm:flex-none sm:w-[205px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                         >
                           {renderGroupedOptions(
                             bridgeGeminiModels,
@@ -996,8 +996,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                           style={{ backgroundColor: "var(--surface-select)" }}
                           className={`border rounded-xl px-2 py-1.5 text-[11px] font-medium w-[84px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                             thinkingOverridden
-                              ? "border-amber-400/45 text-amber-200"
-                              : "border-white/10 text-slate-300"
+                              ? "border-amber-400/45 text-ink-amber"
+                              : "border-fg/10 text-fg-2"
                           }`}
                         >
                           {thinkingOptions.map((opt) => (
@@ -1020,36 +1020,36 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             {/* Clear 3-way architectural distinction */}
             <section className="space-y-3">
               <div>
-                <h3 className="font-display text-base font-medium text-white">
+                <h3 className="font-display text-base font-medium text-fg">
                   Motor de Ingeniería · Valencia (Código y Auditoría)
                 </h3>
-                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                <p className="text-xs text-fg-2 mt-1 leading-relaxed">
                   A diferencia de los modelos conversacionales de la pestaña anterior, este ajuste controla el{" "}
-                  <strong className="text-slate-200">sub-motor técnico</strong> con el que Valencia lee, analiza o
+                  <strong className="text-fg">sub-motor técnico</strong> con el que Valencia lee, analiza o
                   modifica archivos del repositorio.
                 </p>
               </div>
 
-              <div className="divide-y divide-white/8 border-y border-white/10 text-[11px]">
+              <div className="divide-y divide-fg/8 border-y border-fg/10 text-[11px]">
                 <div className="py-2.5 flex items-start gap-2.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <Sparkles className="w-3.5 h-3.5 text-ink-amber shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <span className="font-semibold text-amber-200">Opción A · Puente `agy` Pro (`agy-cli/...`)</span>
-                    <p className="text-slate-400">
+                    <span className="font-semibold text-ink-amber">Opción A · Puente `agy` Pro (`agy-cli/...`)</span>
+                    <p className="text-fg-2">
                       Delega la tarea al CLI Antigravity de tu PC Windows usando tu cuenta Pro (sin consumir API Key ni
                       límite de 20 req/día).
                     </p>
                   </div>
                 </div>
                 <div className="py-2.5 flex items-start gap-2.5">
-                  <Code2 className="w-3.5 h-3.5 text-indigo-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <Code2 className="w-3.5 h-3.5 text-ink-indigo shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <span className="font-semibold text-indigo-200">
+                    <span className="font-semibold text-ink-indigo">
                       Opción B · Antigravity SDK Directo (`gemini-4-hydrogen` / `3.1-pro`)
                     </span>
-                    <p className="text-slate-400">
+                    <p className="text-fg-2">
                       Ejecuta el SDK autónomo dentro del servidor usando <code className="font-mono">GEMINI_API_KEY</code>{" "}
-                      o <strong className="text-slate-200">Vertex Express</strong> si lo activas abajo.
+                      o <strong className="text-fg">Vertex Express</strong> si lo activas abajo.
                     </p>
                   </div>
                 </div>
@@ -1059,14 +1059,14 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             {/* Single unified selector + opt-in manual ID toggle (no duplicate field!) */}
             <section className="pt-2 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="engineer-sdk-model" className="text-xs font-medium text-slate-200">
+                <label htmlFor="engineer-sdk-model" className="text-xs font-medium text-fg">
                   Motor de ejecución para Valencia
                 </label>
                 <span
                   className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
                     sdkUsesBridge
-                      ? "bg-amber-500/15 text-amber-200 border border-amber-400/30"
-                      : "bg-indigo-500/15 text-indigo-200 border border-indigo-400/30"
+                      ? "bg-amber-500/15 text-ink-amber border border-amber-400/30"
+                      : "bg-indigo-500/15 text-ink-indigo border border-indigo-400/30"
                   }`}
                 >
                   {sdkUsesBridge ? "Vía Puente agy (Pro)" : "Vía Antigravity SDK"}
@@ -1079,7 +1079,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   value={engineerSdkModel}
                   onChange={(e) => setEngineerSdkModel(e.target.value)}
                   style={{ backgroundColor: "var(--surface-select)" }}
-                  className="w-full border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  className="w-full border border-fg/10 rounded-xl px-3 py-2 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   {renderGroupedOptions(
                     sdkBridgeGeminiModels,
@@ -1096,7 +1096,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   onChange={(e) => setEngineerSdkModel(e.target.value)}
                   placeholder="Ej: agy-cli/gemini-4-hydrogen-high o gemini-4-hydrogen"
                   style={{ backgroundColor: "var(--surface-select)" }}
-                  className="w-full rounded-xl border border-white/15 px-3 py-2 text-xs font-mono-tabular text-slate-100 placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  className="w-full rounded-xl border border-fg/15 px-3 py-2 text-xs font-mono-tabular text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 />
               )}
 
@@ -1104,7 +1104,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => setCustomSdkInput((v) => !v)}
-                  className="text-amber-300 hover:text-amber-200 underline underline-offset-4 focus-visible:outline-none"
+                  className="text-ink-amber hover:text-ink-amber underline underline-offset-4 focus-visible:outline-none"
                 >
                   {customSdkInput ? "Volver al selector guiado" : "Escribir ID de modelo manualmente"}
                 </button>
@@ -1113,8 +1113,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               {/* SDK Thinking Level / Effort segmented selector */}
               <div className="pt-2 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-200">Thinking Level · SDK (Valencia)</span>
-                  <span className="text-[10.5px] text-slate-400">
+                  <span className="text-xs font-medium text-fg">Thinking Level · SDK (Valencia)</span>
+                  <span className="text-[10.5px] text-fg-2">
                     {engineerSdkEffort === "auto"
                       ? "Auto según sufijo del modelo"
                       : `Forzado a «${engineerSdkEffort}»`}
@@ -1131,8 +1131,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                         title={opt.label}
                         className={`pressable px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                           active
-                            ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
-                            : "border-white/10 bg-white/[0.02] text-slate-300 hover:bg-white/[0.05]"
+                            ? "border-amber-400/60 bg-amber-500/15 text-ink-amber"
+                            : "border-fg/10 bg-fg/[0.02] text-fg-2 hover:bg-fg/[0.05]"
                         }`}
                       >
                         {opt.short_label || opt.id}
@@ -1143,7 +1143,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
 
               {!bridgeOnline && sdkUsesBridge && (
-                <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-rose-200 flex items-start gap-2">
+                <div className="px-3 py-2 rounded-xl border border-rose-400/35 bg-rose-500/10 text-[11px] text-ink-rose flex items-start gap-2">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     El puente <code className="font-mono">agy</code> está apagado en Windows; Valencia fallará al
@@ -1154,11 +1154,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </section>
 
             {/* Context-aware Vertex Express Switch */}
-            <section className="pt-4 border-t border-white/10">
+            <section className="pt-4 border-t border-fg/10">
               <div className="flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-200">Usar Vertex Express (Antigravity SDK)</div>
-                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  <div className="text-xs font-medium text-fg">Usar Vertex Express (Antigravity SDK)</div>
+                  <p className="text-[11px] text-fg-2 mt-0.5 leading-relaxed">
                     {sdkUsesBridge
                       ? "No aplica mientras Valencia use Puente agy (agy-cli/...)."
                       : "Enruta el SDK directo por Vertex Express en lugar de AI Studio."}
@@ -1174,7 +1174,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                   className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 disabled:opacity-40 disabled:cursor-not-allowed ${
                     engineerUseVertex && !sdkUsesBridge
                       ? "bg-violet-500/35 border-violet-400/60"
-                      : "bg-white/10 border-white/15"
+                      : "bg-fg/10 border-fg/15"
                   }`}
                 >
                   <span
@@ -1191,18 +1191,18 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       </form>
 
       {/* Sticky Footer with clear dirty indicator & one-click save/discard */}
-      <div className="px-6 py-3.5 border-t border-white/10 flex items-center justify-between gap-3 shrink-0 bg-white/[0.015]">
+      <div className="px-6 py-3.5 border-t border-fg/10 flex items-center justify-between gap-3 shrink-0 bg-fg/[0.015]">
         <div className="text-[11px] flex items-center gap-2 min-w-0">
           {savedFeedback ? (
-            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+            <span className="inline-flex items-center gap-1.5 text-ink-emerald font-medium">
               <Check className="w-3.5 h-3.5" aria-hidden="true" /> Guardado
             </span>
           ) : isDirty ? (
-            <span className="inline-flex items-center gap-1.5 text-amber-300">
+            <span className="inline-flex items-center gap-1.5 text-ink-amber">
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-400" /> Cambios sin guardar
             </span>
           ) : (
-            <span className="text-slate-500">Al día</span>
+            <span className="text-fg-3">Al día</span>
           )}
         </div>
 
@@ -1212,7 +1212,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               type="button"
               onClick={() => syncFromSettings(settings)}
               disabled={saving}
-              className="pressable px-3 py-1.5 rounded-xl border border-white/10 text-xs text-slate-300 hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              className="pressable px-3 py-1.5 rounded-xl border border-fg/10 text-xs text-fg-2 hover:text-fg hover:bg-fg/5 inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" /> Descartar
             </button>
@@ -1222,7 +1222,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             form="settings-drawer-form"
             disabled={saving || (!isDirty && !savedFeedback)}
             aria-live="polite"
-            className="pressable px-4 py-2 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/45 text-white text-xs font-semibold inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 disabled:opacity-45 disabled:cursor-not-allowed"
+            className="pressable px-4 py-2 rounded-xl bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/45 text-fg text-xs font-semibold inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 disabled:opacity-45 disabled:cursor-not-allowed"
           >
             {saving ? "Guardando…" : "Guardar"}
           </button>
@@ -1241,10 +1241,10 @@ const AGENT_LIFE_OPTIONS: Array<{ id: AgentLifeMode; label: string; hint: string
 const AgentLifeSection: React.FC = () => {
   const { mode, setMode, reducedMotion } = useAgentLife();
   return (
-    <section className="pt-5 border-t border-white/10 space-y-3">
+    <section className="pt-5 border-t border-fg/10 space-y-3">
       <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">Agentes vivos</h3>
-        <p className="text-[11px] text-slate-400 mt-0.5">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">Agentes vivos</h3>
+        <p className="text-[11px] text-fg-2 mt-0.5">
           Cuánto se mueven los agentes en pantalla. Se guarda en este navegador y se aplica al momento.
         </p>
       </div>
@@ -1259,17 +1259,17 @@ const AgentLifeSection: React.FC = () => {
             onClick={() => setMode(opt.id)}
             className={`pressable p-2.5 rounded-xl border text-xs font-medium flex flex-col items-center gap-0.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
               mode === opt.id
-                ? "border-amber-400/55 bg-amber-500/15 text-white"
-                : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
+                ? "border-amber-400/55 bg-amber-500/15 text-fg"
+                : "border-fg/10 bg-fg/[0.02] text-fg-2 hover:text-fg"
             }`}
           >
             <span>{opt.label}</span>
-            <span className="text-[10px] font-normal text-slate-400 text-center leading-tight">{opt.hint}</span>
+            <span className="text-[10px] font-normal text-fg-2 text-center leading-tight">{opt.hint}</span>
           </button>
         ))}
       </div>
       {reducedMotion && (
-        <p className="text-[11px] text-amber-200/80">
+        <p className="text-[11px] text-ink-amber/80">
           Tu sistema pide reducir movimiento: los agentes se quedan quietos aunque elijas otra opción.
         </p>
       )}

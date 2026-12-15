@@ -77,7 +77,8 @@ def test_apply_separates_zones_and_converts_auto_links(tmp_path: Path) -> None:
     idea_meta, idea_body = _parse_frontmatter((vault / "Ideas/Mi idea.md").read_text(encoding="utf-8"))
     assert idea_meta["origen"] == "personal" and idea_meta["autor"] == "yo"
     assert "Conexión semántica automática" not in idea_body
-    assert "%% ian:enlaces %%" in idea_body and "[[Plan]]" in idea_body
+    assert "%% ian:" not in idea_body  # relations live in _ian/, never inside the note
+    assert "[[Plan]]" in (vault / "_ian/Sistema/Relaciones sugeridas.md").read_text(encoding="utf-8")
 
     plan_meta, plan_body = _parse_frontmatter((vault / "01_Proyectos/Plan.md").read_text(encoding="utf-8"))
     assert plan_meta["origen"] == "pedido"

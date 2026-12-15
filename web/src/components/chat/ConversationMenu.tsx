@@ -47,7 +47,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
   }, [open]);
 
   const item =
-    "pressable w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2.5 text-slate-200 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70";
+    "pressable w-full text-left px-3 py-2 rounded-xl text-xs flex items-center gap-2.5 text-fg hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70";
 
   return (
     <div ref={rootRef} className="relative min-w-0">
@@ -59,11 +59,11 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="pressable flex items-center gap-1.5 min-w-0 px-2 py-1 rounded-lg text-slate-200 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+        className="pressable flex items-center gap-1.5 min-w-0 px-2 py-1 rounded-lg text-fg hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
       >
-        <MessageSquare className="w-3 h-3 text-amber-300 shrink-0" aria-hidden="true" />
+        <MessageSquare className="w-3 h-3 text-ink-amber shrink-0" aria-hidden="true" />
         <span className="truncate font-medium max-w-[150px] sm:max-w-[280px]">{title}</span>
-        <ChevronDown className={`w-3 h-3 text-slate-500 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        <ChevronDown className={`w-3 h-3 text-fg-3 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
 
       {open && (
@@ -80,7 +80,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
               onNew();
             }}
           >
-            <Plus className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" /> Nueva conversación
+            <Plus className="w-3.5 h-3.5 text-ink-amber" aria-hidden="true" /> Nueva conversación
           </button>
 
           {renaming ? (
@@ -97,28 +97,28 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 aria-label="Nuevo nombre de la conversación"
-                className="flex-1 min-w-0 bg-black/30 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-amber-400/50"
+                className="flex-1 min-w-0 bg-well border border-fg/10 rounded-lg px-2 py-1 text-xs text-fg focus:outline-none focus:border-amber-400/50"
               />
-              <button type="submit" className="pressable text-[11px] px-2 py-1 rounded-lg bg-amber-500/20 text-amber-100 border border-amber-400/30">
+              <button type="submit" className="pressable text-[11px] px-2 py-1 rounded-lg bg-amber-500/20 text-ink-amber border border-amber-400/30">
                 OK
               </button>
             </form>
           ) : (
             <button role="menuitem" type="button" className={item} onClick={() => setRenaming(true)}>
-              <PencilLine className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" /> Renombrar
+              <PencilLine className="w-3.5 h-3.5 text-fg-2" aria-hidden="true" /> Renombrar
             </button>
           )}
 
-          <div className="my-1 border-t border-white/8" />
+          <div className="my-1 border-t border-fg/8" />
 
           {canClear &&
             (confirmClear ? (
-              <div className="px-3 py-2 text-xs text-slate-300 space-y-2">
+              <div className="px-3 py-2 text-xs text-fg-2 space-y-2">
                 <p>¿Vaciar esta conversación? Se borran sus mensajes y Ian empieza de cero. No se puede deshacer.</p>
                 <div className="flex gap-1.5">
                   <button
                     type="button"
-                    className="pressable flex-1 px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/30 text-rose-100"
+                    className="pressable flex-1 px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/30 text-ink-rose"
                     onClick={() => {
                       setOpen(false);
                       onClear();
@@ -128,7 +128,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
                   </button>
                   <button
                     type="button"
-                    className="pressable flex-1 px-2 py-1 rounded-lg border border-white/10 text-slate-300"
+                    className="pressable flex-1 px-2 py-1 rounded-lg border border-fg/10 text-fg-2"
                     onClick={() => setConfirmClear(false)}
                   >
                     Cancelar
@@ -137,8 +137,8 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
               </div>
             ) : (
               <button role="menuitem" type="button" className={item} onClick={() => setConfirmClear(true)}>
-                <Eraser className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" /> Vaciar conversación
-                {contextInfo && <span className="ml-auto text-[10.5px] text-slate-500">{contextInfo}</span>}
+                <Eraser className="w-3.5 h-3.5 text-fg-2" aria-hidden="true" /> Vaciar conversación
+                {contextInfo && <span className="ml-auto text-[10.5px] text-fg-3">{contextInfo}</span>}
               </button>
             ))}
 
@@ -151,7 +151,7 @@ export const ConversationMenu: React.FC<ConversationMenuProps> = ({
               onOpenHistory();
             }}
           >
-            <History className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" /> Ver todo el historial
+            <History className="w-3.5 h-3.5 text-fg-2" aria-hidden="true" /> Ver todo el historial
           </button>
         </div>
       )}

@@ -133,7 +133,7 @@ export const DrawerShell: React.FC<DrawerShellProps> = ({
           onClose();
         }
       }}
-      className={`drawer-panel fixed inset-y-0 right-0 z-40 w-full ${maxWidthClass} glass-drawer flex flex-col shadow-2xl focus:outline-none pt-[var(--sat)] pb-[var(--sab)]`}
+      className={`drawer-panel fixed inset-y-0 right-0 z-[48] md:z-40 w-full ${maxWidthClass} glass-drawer flex flex-col shadow-2xl focus:outline-none pt-[var(--sat)] pb-[var(--sab)]`}
     >
       {children}
     </aside>
@@ -230,7 +230,7 @@ export const ConfirmClearButton: React.FC<ConfirmClearButtonProps> = ({
             setArmed(false);
             onConfirm();
           }}
-          className={`${baseClass} bg-rose-500/25 border-rose-400/50 text-rose-100 font-medium`}
+          className={`${baseClass} bg-rose-500/25 border-rose-400/50 text-ink-rose font-medium`}
         >
           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           ¿Confirmar borrado?
@@ -238,7 +238,7 @@ export const ConfirmClearButton: React.FC<ConfirmClearButtonProps> = ({
         <button
           type="button"
           onClick={() => setArmed(false)}
-          className="pressable text-[11px] px-2 py-1 rounded-lg text-slate-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+          className="pressable text-[11px] px-2 py-1 rounded-lg text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
         >
           Cancelar
         </button>
@@ -252,8 +252,8 @@ export const ConfirmClearButton: React.FC<ConfirmClearButtonProps> = ({
       onClick={() => setArmed(true)}
       className={
         variant === "pill"
-          ? `${baseClass} bg-rose-500/15 border-rose-400/30 text-rose-200 hover:bg-rose-500/25`
-          : `${baseClass} text-slate-400 hover:text-rose-300`
+          ? `${baseClass} bg-rose-500/15 border-rose-400/30 text-ink-rose hover:bg-rose-500/25`
+          : `${baseClass} text-fg-2 hover:text-ink-rose`
       }
       title="Limpiar contexto visible del agente"
     >

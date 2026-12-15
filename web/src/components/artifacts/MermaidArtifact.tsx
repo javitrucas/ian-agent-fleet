@@ -66,9 +66,9 @@ export const MermaidArtifact: React.FC<MermaidArtifactProps> = ({ code, title })
   if (errorMsg) {
     return (
       <div className="p-3.5 space-y-2 text-xs">
-        <p className="text-amber-200 font-medium">Diagrama Mermaid {title ? `(${title})` : ""}</p>
-        <p className="text-rose-300">{errorMsg}</p>
-        <pre className="p-2.5 rounded-lg bg-black/30 border border-white/10 overflow-x-auto text-[11px] font-mono text-slate-300">
+        <p className="text-ink-amber font-medium">Diagrama Mermaid {title ? `(${title})` : ""}</p>
+        <p className="text-ink-rose">{errorMsg}</p>
+        <pre className="p-2.5 rounded-lg bg-well border border-fg/10 overflow-x-auto text-[11px] font-mono text-fg-2">
           {code}
         </pre>
       </div>

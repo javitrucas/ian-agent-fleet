@@ -105,7 +105,7 @@ const JobCard: React.FC<{
           ? "bg-amber-500/[0.06] border-amber-400/35"
           : isError
             ? "bg-rose-500/[0.05] border-rose-400/25"
-            : "bg-white/[0.03] border-white/10"
+            : "bg-fg/[0.03] border-fg/10"
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -114,29 +114,29 @@ const JobCard: React.FC<{
             {isRunning ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: accent }} />
             ) : isError ? (
-              <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <XCircle className="w-3.5 h-3.5 text-ink-rose shrink-0" />
             ) : (
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-ink-emerald shrink-0" />
             )}
-            <span className="text-xs font-medium text-slate-100">
+            <span className="text-xs font-medium text-fg">
               {job.is_subagent
                 ? `Subagente · ${job.role_name || "Temporal"}`
                 : job.mode === "background"
                   ? "Segundo plano"
                   : "En escena"}
             </span>
-            <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono bg-white/[0.05] border border-white/10 text-slate-400">
+            <span className="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono bg-fg/[0.05] border border-fg/10 text-fg-2">
               {(job.elapsed_ms / 1000).toFixed(1)}s
             </span>
           </div>
-          <p className="text-xs text-slate-300 mt-1 line-clamp-2">{job.task}</p>
+          <p className="text-xs text-fg-2 mt-1 line-clamp-2">{job.task}</p>
         </div>
 
         {isRunning && onCancel && (
           <button
             type="button"
             onClick={() => onCancel(job.job_id)}
-            className="pressable px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-[11px] inline-flex items-center gap-1 shrink-0"
+            className="pressable px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-ink-rose text-[11px] inline-flex items-center gap-1 shrink-0"
           >
             <Square className="w-2.5 h-2.5 fill-current" /> Detener
           </button>
@@ -144,7 +144,7 @@ const JobCard: React.FC<{
       </div>
 
       {isRunning && job.current_tool && (
-        <div className="flex items-center gap-1.5 text-[11px] font-mono text-amber-200">
+        <div className="flex items-center gap-1.5 text-[11px] font-mono text-ink-amber">
           <span>Ejecutando ahora:</span>
           <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30">
             {job.current_tool}
@@ -153,9 +153,9 @@ const JobCard: React.FC<{
       )}
 
       {job.steps && job.steps.length > 0 && (
-        <div className="pt-1 border-t border-white/8 space-y-1 max-h-28 overflow-y-auto">
+        <div className="pt-1 border-t border-fg/8 space-y-1 max-h-28 overflow-y-auto">
           {job.steps.slice(-6).map((st, idx) => (
-            <div key={`${st.at}-${idx}`} className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div key={`${st.at}-${idx}`} className="flex items-center justify-between gap-2 text-[11px] text-fg-2">
               <span className="font-mono truncate">
                 {st.kind === "tool_call" ? "→ " : "✓ "}
                 {st.tool || st.kind}
@@ -169,11 +169,11 @@ const JobCard: React.FC<{
       )}
 
       {!isRunning && job.reply_preview && (
-        <p className="text-[11.5px] text-slate-300 bg-black/20 rounded-xl px-2.5 py-1.5 line-clamp-3">
+        <p className="text-[11.5px] text-fg-2 bg-well rounded-xl px-2.5 py-1.5 line-clamp-3">
           {job.reply_preview}
         </p>
       )}
-      {job.error && <p className="text-[11px] text-rose-300 font-mono">{job.error}</p>}
+      {job.error && <p className="text-[11px] text-ink-rose font-mono">{job.error}</p>}
     </div>
   );
 };
@@ -279,11 +279,11 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
       onClose={onClose}
       labelledBy="inspector-agent-title"
       backdropClassName="bg-black/65 backdrop-blur-sm"
-      panelClassName="glass-dropdown w-full max-w-xl max-h-[90vh] rounded-3xl overflow-hidden flex flex-col shadow-2xl border border-white/10"
+      panelClassName="glass-dropdown w-full max-w-xl max-h-[90vh] rounded-3xl overflow-hidden flex flex-col shadow-2xl border border-fg/10"
     >
       {/* Header Spotlight */}
       <div
-        className="relative px-6 pt-5 pb-4 text-center border-b border-white/10 shrink-0"
+        className="relative px-6 pt-5 pb-4 text-center border-b border-fg/10 shrink-0"
         style={{
           background: `radial-gradient(75% 110% at 50% 10%, ${accent}24 0%, transparent 72%)`,
         }}
@@ -292,7 +292,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Cerrar inspector de agente"
-          className="pressable absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+          className="pressable absolute top-4 right-4 p-2 rounded-xl text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -320,15 +320,15 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <h2 id="inspector-agent-title" className="font-display text-xl font-medium tracking-tight text-slate-100">
+            <h2 id="inspector-agent-title" className="font-display text-xl font-medium tracking-tight text-fg">
               {agent?.name || profile.name}
             </h2>
             {hasRunning ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 border border-amber-400/40 text-amber-200">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 border border-amber-400/40 text-ink-amber">
                 <Loader2 className="w-2.5 h-2.5 animate-spin" /> En ejecución
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 border border-emerald-400/25 text-emerald-200">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 border border-emerald-400/25 text-ink-emerald">
                 En escena
               </span>
             )}
@@ -345,7 +345,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
               aria-selected={tab === "live"}
               onClick={() => setTab("live")}
               className={`pressable px-3 py-1 rounded-lg flex items-center gap-1.5 ${
-                tab === "live" ? "bg-white/12 text-white font-medium" : "text-slate-400 hover:text-white"
+                tab === "live" ? "bg-fg/12 text-fg font-medium" : "text-fg-2 hover:text-fg"
               }`}
             >
               <Activity className="w-3.5 h-3.5" style={{ color: tab === "live" ? accent : undefined }} />
@@ -357,7 +357,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
               aria-selected={tab === "ask"}
               onClick={() => setTab("ask")}
               className={`pressable px-3 py-1 rounded-lg flex items-center gap-1.5 ${
-                tab === "ask" ? "bg-white/12 text-white font-medium" : "text-slate-400 hover:text-white"
+                tab === "ask" ? "bg-fg/12 text-fg font-medium" : "text-fg-2 hover:text-fg"
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" /> Pedir &amp; Perfil
@@ -368,7 +368,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
               aria-selected={tab === "tech"}
               onClick={() => setTab("tech")}
               className={`pressable px-3 py-1 rounded-lg flex items-center gap-1.5 ${
-                tab === "tech" ? "bg-white/12 text-white font-medium" : "text-slate-400 hover:text-white"
+                tab === "tech" ? "bg-fg/12 text-fg font-medium" : "text-fg-2 hover:text-fg"
               }`}
             >
               <Cpu className="w-3.5 h-3.5" /> Prompt &amp; Tools
@@ -380,7 +380,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                 aria-selected={tab === "git"}
                 onClick={() => setTab("git")}
                 className={`pressable px-3 py-1 rounded-lg flex items-center gap-1.5 ${
-                  tab === "git" ? "bg-white/12 text-white font-medium" : "text-slate-400 hover:text-white"
+                  tab === "git" ? "bg-fg/12 text-fg font-medium" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 <GitBranch className="w-3.5 h-3.5" /> Código &amp; Git
@@ -393,24 +393,24 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
       {/* Body */}
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
         {loading && !agent ? (
-          <div className="py-8 text-center text-xs text-slate-400">Cargando estado en vivo de {profile.name}…</div>
+          <div className="py-8 text-center text-xs text-fg-2">Cargando estado en vivo de {profile.name}…</div>
         ) : tab === "live" ? (
           <>
             {/* Pending confirmation if agent is waiting for user decision */}
             {agent?.pending_confirmation && onResolveConfirmation && (
               <div className="rounded-2xl border border-amber-400/45 bg-amber-500/10 p-3.5 space-y-2.5">
-                <div className="flex items-start gap-2 text-xs text-amber-100">
-                  <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                <div className="flex items-start gap-2 text-xs text-ink-amber">
+                  <ShieldAlert className="w-4 h-4 text-ink-amber shrink-0 mt-0.5" />
                   <div>
                     <p className="font-medium">Necesita tu confirmación para continuar</p>
-                    <p className="text-amber-200/90 mt-0.5">{agent.pending_confirmation.summary_text}</p>
+                    <p className="text-ink-amber/90 mt-0.5">{agent.pending_confirmation.summary_text}</p>
                   </div>
                 </div>
                 <div className="flex gap-2 justify-end">
                   <button
                     type="button"
                     onClick={() => onResolveConfirmation(agent.pending_confirmation!.confirmation_id, false, false)}
-                    className="pressable px-3 py-1 rounded-lg bg-white/5 border border-white/15 text-xs text-slate-300"
+                    className="pressable px-3 py-1 rounded-lg bg-fg/5 border border-fg/15 text-xs text-fg-2"
                   >
                     Cancelar
                   </button>
@@ -423,7 +423,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                         agent.pending_confirmation!.action_type === "force_overlap",
                       )
                     }
-                    className="pressable px-3 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-xs text-emerald-100"
+                    className="pressable px-3 py-1 rounded-lg bg-emerald-500/25 border border-emerald-400/40 text-xs text-ink-emerald"
                   >
                     Confirmar ahora
                   </button>
@@ -433,12 +433,12 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {/* Quick Live Control: Gemini Model + Thinking Level */}
             {onUpdateControl && agent && (
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 space-y-3">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
+                  <span className="text-[11px] uppercase tracking-[0.14em] text-fg-2">
                     Control en vivo
                   </span>
-                  {savingControl && <span className="text-[10.5px] text-amber-300">Aplicando…</span>}
+                  {savingControl && <span className="text-[10.5px] text-ink-amber">Aplicando…</span>}
                 </div>
 
                 {runtimeSettings?.available_models && (
@@ -454,7 +454,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                         setSavingControl(false);
                       }
                     }}
-                    className="w-full rounded-xl bg-[#18161e] border border-white/12 px-3 py-2 text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
+                    className="w-full rounded-xl bg-popover border border-fg/12 px-3 py-2 text-xs text-fg focus:outline-none focus:ring-2 focus:ring-amber-400/60"
                   >
                     {runtimeSettings.available_models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -465,7 +465,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                 )}
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10.5px] text-slate-400 mr-1">Thinking:</span>
+                  <span className="text-[10.5px] text-fg-2 mr-1">Thinking:</span>
                   {THINKING_PILLS.map((lvl) => {
                     const active = currentThinking === lvl.id;
                     return (
@@ -483,8 +483,8 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                         }}
                         className={`pressable px-2.5 py-1 rounded-lg text-[10.5px] font-mono border transition-colors ${
                           active
-                            ? "bg-amber-500/25 border-amber-400/50 text-amber-100 font-semibold"
-                            : "bg-white/[0.03] border-white/10 text-slate-400 hover:text-slate-200"
+                            ? "bg-amber-500/25 border-amber-400/50 text-ink-amber font-semibold"
+                            : "bg-fg/[0.03] border-fg/10 text-fg-2 hover:text-fg"
                         }`}
                       >
                         {lvl.label}
@@ -503,12 +503,12 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                   value={directOrder}
                   onChange={(e) => setDirectOrder(e.target.value)}
                   placeholder={`Dar una orden directa a ${agent?.name || profile.name}…`}
-                  className="flex-1 rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
+                  className="flex-1 rounded-xl bg-fg/[0.04] border border-fg/10 px-3 py-2 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:ring-2 focus:ring-amber-400/60"
                 />
                 <button
                   type="submit"
                   disabled={!directOrder.trim()}
-                  className="pressable px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-xs disabled:opacity-40 inline-flex items-center gap-1"
+                  className="pressable px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-ink-amber text-xs disabled:opacity-40 inline-flex items-center gap-1"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>
@@ -517,7 +517,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {/* Live Jobs (Running + Recent Session Tasks) */}
             <div className="space-y-2.5">
-              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-fg-2">
                 Actividad en vivo y tareas recientes
               </p>
               {liveJobs.length > 0 ? (
@@ -529,20 +529,20 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                   {agent.metrics.recent_runs.slice(0, 4).map((run, idx) => (
                     <div
                       key={`${run.created_at}-${idx}`}
-                      className="rounded-2xl border border-white/8 bg-white/[0.02] p-3 text-xs space-y-1"
+                      className="rounded-2xl border border-fg/8 bg-fg/[0.02] p-3 text-xs space-y-1"
                     >
-                      <div className="flex items-center justify-between gap-2 text-[10.5px] text-slate-400 font-mono">
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] text-fg-2 font-mono">
                         <span>{run.model_name}</span>
                         <span>
                           {run.input_tokens} in / {run.output_tokens} out
                         </span>
                       </div>
-                      <p className="text-slate-200 line-clamp-3 leading-relaxed">{run.summary}</p>
+                      <p className="text-fg line-clamp-3 leading-relaxed">{run.summary}</p>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-400 py-3">
+                <p className="text-xs text-fg-2 py-3">
                   Sin ejecuciones registradas todavía en esta sesión.
                 </p>
               )}
@@ -550,7 +550,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {agent && agent.recent_traces && agent.recent_traces.length > 0 && (
               <div className="space-y-2">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-fg-2">
                   Waterfall de Latencia (últimos turnos)
                 </p>
                 <TraceWaterfall traces={agent.recent_traces} highlightAgent={agent.id} />
@@ -559,18 +559,18 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {agent && agent.metrics.recent_tools.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-fg-2">
                   Últimas herramientas ejecutadas
                 </p>
-                <div className="divide-y divide-white/8 border-y border-white/8">
+                <div className="divide-y divide-fg/8 border-y border-fg/8">
                   {agent.metrics.recent_tools.slice(0, 5).map((t, i) => (
                     <div key={`${t.tool_name}-${i}`} className="py-2 flex items-center justify-between gap-3 text-xs">
-                      <span className="font-mono text-slate-200 truncate">{t.tool_name}</span>
+                      <span className="font-mono text-fg truncate">{t.tool_name}</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-mono shrink-0 ${
                           t.status === "error"
-                            ? "bg-rose-500/15 text-rose-300"
-                            : "bg-emerald-500/15 text-emerald-300"
+                            ? "bg-rose-500/15 text-ink-rose"
+                            : "bg-emerald-500/15 text-ink-emerald"
                         }`}
                       >
                         {t.status}
@@ -583,10 +583,10 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
           </>
         ) : tab === "ask" ? (
           <>
-            <p className="text-xs text-slate-300 leading-relaxed">{persona.bio}</p>
+            <p className="text-xs text-fg-2 leading-relaxed">{persona.bio}</p>
 
             <div>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-fg-2 mb-2">
                 Pídele algo rápido
               </p>
               <div className="space-y-2">
@@ -595,10 +595,10 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                     key={prompt}
                     type="button"
                     onClick={() => handlePromptClick(prompt)}
-                    className="pressable w-full text-left px-3.5 py-2.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 flex items-center justify-between gap-3 group transition-colors"
+                    className="pressable w-full text-left px-3.5 py-2.5 rounded-2xl bg-fg/[0.03] hover:bg-fg/[0.07] border border-fg/10 flex items-center justify-between gap-3 group transition-colors"
                   >
-                    <span className="text-xs text-slate-100 leading-snug">{prompt}</span>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-100 shrink-0" />
+                    <span className="text-xs text-fg leading-snug">{prompt}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-fg-2 group-hover:text-fg shrink-0" />
                   </button>
                 ))}
               </div>
@@ -606,8 +606,8 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {agent && agent.skills.length > 0 && (
               <div>
-                <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2">Especialidades</p>
-                <ul className="space-y-1.5 text-xs text-slate-300">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-fg-2 mb-2">Especialidades</p>
+                <ul className="space-y-1.5 text-xs text-fg-2">
                   {agent.skills.map((skill) => (
                     <li key={skill} className="flex items-center gap-2.5">
                       <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accent }} />
@@ -620,12 +620,12 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {agent && agent.learned_preferences.length > 0 && (
               <div>
-                <p className="text-[11px] uppercase tracking-[0.14em] text-slate-400 mb-2">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-fg-2 mb-2">
                   Lo que recuerda de ti
                 </p>
-                <div className="divide-y divide-white/8 border-y border-white/8">
+                <div className="divide-y divide-fg/8 border-y border-fg/8">
                   {agent.learned_preferences.map((p) => (
-                    <div key={p.id} className="py-2 text-xs text-slate-200 leading-relaxed">
+                    <div key={p.id} className="py-2 text-xs text-fg leading-relaxed">
                       {p.rule_text}
                     </div>
                   ))}
@@ -634,10 +634,10 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
             )}
           </>
         ) : tab === "git" && roleKey === "engineer" ? (
-          <div className="space-y-4 text-xs text-slate-300">
+          <div className="space-y-4 text-xs text-fg-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 font-mono text-[11px]">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-ink-indigo font-mono text-[11px]">
                   <GitBranch className="w-3 h-3" />
                   {repoGit?.current_branch || "main"}
                 </span>
@@ -646,7 +646,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                     href={repoGit.github_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 hover:border-white/25 text-slate-200 text-[11px]"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-fg/[0.04] border border-fg/10 hover:border-fg/25 text-fg text-[11px]"
                   >
                     <ExternalLink className="w-3 h-3" /> {repoGit.github_repo || "GitHub"}
                   </a>
@@ -656,7 +656,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                     href={repoGit.compare_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[11px]"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-ink-emerald text-[11px]"
                   >
                     <GitPullRequest className="w-3 h-3" /> Abrir PR
                   </a>
@@ -665,7 +665,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
               <button
                 type="button"
                 onClick={() => void loadRepoGit()}
-                className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-slate-300 hover:text-white text-[11px]"
+                className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-fg/[0.04] border border-fg/10 text-fg-2 hover:text-fg text-[11px]"
               >
                 <RefreshCw className={`w-3 h-3 ${loadingGit ? "animate-spin" : ""}`} />
                 Actualizar
@@ -677,14 +677,14 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePromptClick("Pide a Valencia que muestre el diff visual de los últimos cambios en el chat")}
-                  className="pressable px-3 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 text-[11px] hover:bg-indigo-500/25"
+                  className="pressable px-3 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-ink-indigo text-[11px] hover:bg-indigo-500/25"
                 >
                   Mostrar diff visual en chat
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePromptClick("Pide a Valencia que revise el estado de tests, ramas y proponga o prepare PR si procede")}
-                  className="pressable px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-slate-200 text-[11px] hover:bg-white/[0.08]"
+                  className="pressable px-3 py-1.5 rounded-xl bg-fg/[0.04] border border-fg/10 text-fg text-[11px] hover:bg-fg/[0.08]"
                 >
                   Auditar tests y GitHub
                 </button>
@@ -693,7 +693,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {repoGit?.changed_files && repoGit.changed_files.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                <p className="text-[10.5px] uppercase tracking-wider text-fg-2">
                   Cambios activos ({repoGit.changed_files.length})
                 </p>
                 <div className="space-y-1 max-h-32 overflow-y-auto">
@@ -702,15 +702,15 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                       key={f.path}
                       type="button"
                       onClick={() => void loadRepoGit(f.path)}
-                      className="pressable w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/8"
+                      className="pressable w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-fg/[0.03] hover:bg-fg/[0.07] border border-fg/8"
                     >
-                      <span className="font-mono text-[11px] text-slate-200 truncate">
-                        <span className="text-amber-300 mr-1.5">{f.status}</span>
+                      <span className="font-mono text-[11px] text-fg truncate">
+                        <span className="text-ink-amber mr-1.5">{f.status}</span>
                         {f.path}
                       </span>
                       <span className="font-mono text-[10px] shrink-0">
-                        <span className="text-emerald-300">+{f.additions}</span>{" "}
-                        <span className="text-rose-300">-{f.deletions}</span>
+                        <span className="text-ink-emerald">+{f.additions}</span>{" "}
+                        <span className="text-ink-rose">-{f.deletions}</span>
                       </span>
                     </button>
                   ))}
@@ -720,7 +720,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
             {repoGit?.recent_commits && repoGit.recent_commits.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                <p className="text-[10.5px] uppercase tracking-wider text-fg-2">
                   Últimos commits (pulsa para ver diff)
                 </p>
                 <div className="space-y-1 max-h-32 overflow-y-auto">
@@ -729,14 +729,14 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                       key={c.hash}
                       type="button"
                       onClick={() => void loadRepoGit(undefined, c.hash)}
-                      className="pressable w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.06] border border-white/8"
+                      className="pressable w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-fg/[0.02] hover:bg-fg/[0.06] border border-fg/8"
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
-                        <GitCommit className="w-3 h-3 text-indigo-300 shrink-0" />
-                        <span className="font-mono text-[10.5px] text-amber-300 shrink-0">{c.hash}</span>
-                        <span className="text-[11px] text-slate-200 truncate">{c.message}</span>
+                        <GitCommit className="w-3 h-3 text-ink-indigo shrink-0" />
+                        <span className="font-mono text-[10.5px] text-ink-amber shrink-0">{c.hash}</span>
+                        <span className="text-[11px] text-fg truncate">{c.message}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-slate-400 shrink-0">{c.date}</span>
+                      <span className="font-mono text-[10px] text-fg-2 shrink-0">{c.date}</span>
                     </button>
                   ))}
                 </div>
@@ -746,21 +746,21 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
             {repoGit?.unified_diff && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                  <p className="text-[10.5px] uppercase tracking-wider text-fg-2">
                     Diff ({repoGit.diff_target || "HEAD"})
                   </p>
                 </div>
-                <pre className="rounded-2xl border border-white/10 bg-black/30 p-3 max-h-56 overflow-auto font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words">
+                <pre className="rounded-2xl border border-fg/10 bg-well p-3 max-h-56 overflow-auto font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap break-words">
                   {repoGit.unified_diff.split("\n").slice(0, 120).map((ln, idx) => {
                     const cls = ln.startsWith("+") && !ln.startsWith("+++")
-                      ? "text-emerald-300"
+                      ? "text-ink-emerald"
                       : ln.startsWith("-") && !ln.startsWith("---")
-                        ? "text-rose-300"
+                        ? "text-ink-rose"
                         : ln.startsWith("@@")
-                          ? "text-amber-300"
+                          ? "text-ink-amber"
                           : ln.startsWith("diff --git")
-                            ? "text-indigo-300 font-semibold"
-                            : "text-slate-300";
+                            ? "text-ink-indigo font-semibold"
+                            : "text-fg-2";
                     return (
                       <div key={idx} className={cls}>
                         {ln}
@@ -773,20 +773,20 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
           </div>
         ) : (
           agent && (
-            <div className="space-y-4 text-xs text-slate-300">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10">
+            <div className="space-y-4 text-xs text-fg-2">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-fg/[0.04] border border-fg/10">
                   <Mic className="w-3 h-3" style={{ color: accent }} />
                   Voz {agent.voice.replace("es-ES-", "").replace("Neural", "")}
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 font-mono text-[10.5px]">
+                <span className="px-2.5 py-1 rounded-full bg-fg/[0.04] border border-fg/10 font-mono text-[10.5px]">
                   {agent.metrics.runs_count} turnos · ${agent.metrics.estimated_cost_usd.toFixed(4)}
                 </span>
               </div>
 
               {onSavePrompt && (
                 <div className="space-y-1.5">
-                  <label htmlFor="agent-custom-prompt" className="text-[10.5px] uppercase tracking-wider text-slate-400 block">
+                  <label htmlFor="agent-custom-prompt" className="text-[10.5px] uppercase tracking-wider text-fg-2 block">
                     Personalidad e instrucciones extra (en vivo)
                   </label>
                   <textarea
@@ -795,19 +795,19 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                     value={customDraft}
                     onChange={(e) => setCustomDraft(e.target.value)}
                     placeholder="Ej.: Háblame más cercano, prioriza notas en 04_Recursos…"
-                    className="w-full rounded-xl bg-white/[0.04] border border-white/10 p-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400/70"
+                    className="w-full rounded-xl bg-fg/[0.04] border border-fg/10 p-2.5 text-xs text-fg placeholder:text-fg-3 focus:outline-none focus:ring-2 focus:ring-amber-400/70"
                   />
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-slate-500">Se aplica al instante en el próximo turno.</span>
+                    <span className="text-[10px] text-fg-3">Se aplica al instante en el próximo turno.</span>
                     <button
                       type="button"
                       onClick={handleSaveCustomPrompt}
                       disabled={savingPrompt}
-                      className="pressable px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-[11px] inline-flex items-center gap-1"
+                      className="pressable px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-ink-amber text-[11px] inline-flex items-center gap-1"
                     >
                       {savedPromptOk ? (
                         <>
-                          <Check className="w-3 h-3 text-emerald-300" /> Guardado
+                          <Check className="w-3 h-3 text-ink-emerald" /> Guardado
                         </>
                       ) : savingPrompt ? (
                         "Guardando…"
@@ -821,11 +821,11 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
 
               {agent.tools.length > 0 && (
                 <div className="space-y-1">
-                  <p className="text-[10.5px] uppercase tracking-wider text-slate-400">
+                  <p className="text-[10.5px] uppercase tracking-wider text-fg-2">
                     Herramientas ({agent.tools.length})
                   </p>
                   {agent.tools.map((t) => (
-                    <div key={t.name} className="font-mono text-[10.5px] text-slate-300 truncate">
+                    <div key={t.name} className="font-mono text-[10.5px] text-fg-2 truncate">
                       · {t.name}
                     </div>
                   ))}

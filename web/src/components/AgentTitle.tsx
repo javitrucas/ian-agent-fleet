@@ -18,15 +18,15 @@ export const AgentTitle: React.FC<AgentTitleProps> = ({ name, profession, color,
       className={`inline-flex items-baseline gap-1.5 tracking-wide ${compact ? "text-[11px]" : "text-xs sm:text-sm"}`}
     >
       <span
-        className={compact ? "font-semibold text-slate-100" : "font-display font-semibold text-base text-slate-100"}
+        className={compact ? "font-semibold text-fg" : "font-display font-semibold text-base text-fg"}
         style={!compact ? { textShadow: `0 0 18px ${color}33` } : undefined}
       >
         {name}
       </span>
-      <span className="text-slate-500" aria-hidden="true">
+      <span className="text-fg-3" aria-hidden="true">
         ·
       </span>
-      <span className="text-slate-400 font-normal">{profession}</span>
+      <span className="text-fg-2 font-normal">{profession}</span>
     </span>
   );
 };

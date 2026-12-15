@@ -60,22 +60,22 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ page, openDrawer, gr
             onClick={() => setMoreOpen(false)}
             className="absolute inset-0 bg-black/50 backdrop-blur-[2px] animate-[fade-in_160ms_ease-out]"
           />
-          <div className="absolute inset-x-0 bottom-0 glass-dropdown rounded-t-3xl border-t border-white/10 px-4 pt-2 pb-[calc(4.75rem+var(--sab))] shadow-2xl animate-[sheet-up_220ms_cubic-bezier(0.32,0.72,0,1)]">
-            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/20" aria-hidden="true" />
+          <div className="absolute inset-x-0 bottom-0 glass-dropdown rounded-t-3xl border-t border-fg/10 px-4 pt-2 pb-[calc(4.75rem+var(--sab))] shadow-2xl animate-[sheet-up_220ms_cubic-bezier(0.32,0.72,0,1)]">
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-fg/20" aria-hidden="true" />
             <div className="flex items-center justify-between mb-1">
-              <p className="text-sm font-semibold text-slate-100">Más</p>
+              <p className="text-sm font-semibold text-fg">Más</p>
               <button
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="Cerrar"
-                className="pressable w-9 h-9 rounded-full flex items-center justify-center text-slate-400 hover:text-white"
+                className="pressable w-9 h-9 rounded-full flex items-center justify-center text-fg-2 hover:text-fg"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
             {groups.map((g) => (
               <div key={g.id} className="mt-2">
-                <p className="px-1 pb-1.5 text-[10.5px] uppercase tracking-[0.16em] text-slate-500">{g.label}</p>
+                <p className="px-1 pb-1.5 text-[10.5px] uppercase tracking-[0.16em] text-fg-3">{g.label}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {g.items.map((it) => (
                     <button
@@ -87,8 +87,8 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ page, openDrawer, gr
                       }}
                       className={`pressable min-h-[48px] rounded-2xl px-3.5 text-left text-[13px] font-medium flex items-center gap-2.5 border ${
                         openDrawer === it.id
-                          ? "bg-white/10 border-amber-400/40 text-white"
-                          : "bg-white/[0.04] border-white/8 text-slate-200"
+                          ? "bg-fg/10 border-amber-400/40 text-fg"
+                          : "bg-fg/[0.04] border-fg/8 text-fg"
                       }`}
                     >
                       <span className={`w-2 h-2 rounded-full shrink-0 ${it.dot}`} aria-hidden="true" />
@@ -104,7 +104,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ page, openDrawer, gr
 
       <nav
         aria-label="Navegación"
-        className="md:hidden relative z-[46] shrink-0 border-t border-white/10 bg-[color:var(--glass-bg)] backdrop-blur-xl px-1.5 pt-1 pb-[max(0.375rem,var(--sab))] grid grid-cols-5"
+        className="md:hidden relative z-[46] shrink-0 border-t border-fg/10 bg-[color:var(--glass-bg)] backdrop-blur-xl px-1.5 pt-1 pb-[max(0.375rem,var(--sab))] grid grid-cols-5"
       >
         {tabs.map((t) => {
           const Icon = t.icon;
@@ -115,7 +115,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({ page, openDrawer, gr
               onClick={() => press(t.key)}
               aria-current={t.active ? "page" : undefined}
               className={`pressable min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-1 text-[10.5px] font-medium transition-colors ${
-                t.active ? "text-amber-200" : "text-slate-400"
+                t.active ? "text-ink-amber" : "text-fg-2"
               }`}
             >
               <span

@@ -246,9 +246,9 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
 
   const listPane = (
     <div className="flex flex-col min-h-0 h-full">
-      <div className="p-3 space-y-2.5 border-b border-white/8">
+      <div className="p-3 space-y-2.5 border-b border-fg/8">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="search"
             aria-label="Buscar notas"
@@ -256,7 +256,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar título, tema o #etiqueta…"
-            className="w-full bg-white/[0.03] border border-white/10 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+            className="w-full bg-fg/[0.03] border border-fg/10 rounded-xl pl-8 pr-3 py-2 text-xs text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           />
         </div>
         <div className="grid grid-cols-4 gap-0.5 glass-pill rounded-xl p-0.5 text-[11px]" role="group" aria-label="Filtrar por autoría">
@@ -272,12 +272,12 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                   setFolderFilter("");
                 }}
                 className={`pressable min-h-[32px] rounded-lg flex flex-col items-center justify-center leading-tight ${
-                  originFilter === t.id ? "bg-amber-500/20 text-white font-medium" : "text-slate-400 hover:text-white"
+                  originFilter === t.id ? "bg-amber-500/20 text-fg font-medium" : "text-fg-2 hover:text-fg"
                 }`}
                 title={t.id === "all" ? "Todas las notas" : ORIGIN_META[t.id].description}
               >
                 <span>{t.label}</span>
-                <span className="font-mono-tabular text-[9.5px] text-slate-500">{n}</span>
+                <span className="font-mono-tabular text-[9.5px] text-fg-3">{n}</span>
               </button>
             );
           })}
@@ -288,7 +288,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             aria-pressed={!folderFilter}
             onClick={() => setFolderFilter("")}
             className={`pressable min-h-[28px] px-2.5 rounded-full text-[11px] border ${
-              !folderFilter ? "bg-white/10 border-white/20 text-white" : "border-white/10 text-slate-400 hover:text-slate-200"
+              !folderFilter ? "bg-fg/10 border-fg/20 text-fg" : "border-fg/10 text-fg-2 hover:text-fg"
             }`}
           >
             Todas las carpetas
@@ -300,19 +300,19 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
               aria-pressed={folderFilter === f}
               onClick={() => setFolderFilter(folderFilter === f ? "" : f)}
               className={`pressable min-h-[28px] px-2.5 rounded-full text-[11px] border inline-flex items-center gap-1.5 ${
-                folderFilter === f ? "bg-white/10 border-white/20 text-white" : "border-white/10 text-slate-400 hover:text-slate-200"
+                folderFilter === f ? "bg-fg/10 border-fg/20 text-fg" : "border-fg/10 text-fg-2 hover:text-fg"
               }`}
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: folderColor(f) }} aria-hidden="true" />
               {folderLabel(f)}
-              <span className="font-mono-tabular text-[9.5px] text-slate-500">{n}</span>
+              <span className="font-mono-tabular text-[9.5px] text-fg-3">{n}</span>
             </button>
           ))}
         </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">
         {filteredNotes.length === 0 ? (
-          <p className="text-xs text-slate-400 p-4 text-center">{loading ? "Cargando…" : "No hay notas con estos filtros."}</p>
+          <p className="text-xs text-fg-2 p-4 text-center">{loading ? "Cargando…" : "No hay notas con estos filtros."}</p>
         ) : (
           filteredNotes.map((note) => {
             const isSelected = selectedPath === note.path;
@@ -324,19 +324,19 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                 onClick={() => openNote(note.path)}
                 aria-current={isSelected ? "true" : undefined}
                 className={`pressable w-full text-left rounded-xl px-3 py-2.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                  isSelected ? "bg-amber-500/[0.12] border-amber-400/35" : "border-transparent hover:bg-white/[0.04]"
+                  isSelected ? "bg-amber-500/[0.12] border-amber-400/35" : "border-transparent hover:bg-fg/[0.04]"
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${ORIGIN_META[origin].dot}`} title={ORIGIN_META[origin].label} aria-hidden="true" />
-                  <span className={`text-[13px] truncate ${isSelected ? "text-white font-medium" : "text-slate-200"}`}>
+                  <span className={`text-[13px] truncate ${isSelected ? "text-fg font-medium" : "text-fg"}`}>
                     {noteTitle(note.path, note.title)}
                   </span>
-                  <span className="ml-auto text-[10px] text-slate-500 shrink-0">{relativeDay(note.updated)}</span>
+                  <span className="ml-auto text-[10px] text-fg-3 shrink-0">{relativeDay(note.updated)}</span>
                 </div>
                 <div className="flex items-center gap-1.5 mt-1 pl-3.5 min-w-0">
-                  <span className="text-[10.5px] text-slate-500 shrink-0">{folderLabel(topFolder(note.path))}</span>
-                  {note.summary && <span className="text-[10.5px] text-slate-500 truncate">· {note.summary}</span>}
+                  <span className="text-[10.5px] text-fg-3 shrink-0">{folderLabel(topFolder(note.path))}</span>
+                  {note.summary && <span className="text-[10.5px] text-fg-3 truncate">· {note.summary}</span>}
                 </div>
               </button>
             );
@@ -348,20 +348,20 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
 
   const readerPane = !selectedNote ? (
     <div className="h-full flex flex-col items-center justify-center gap-2 text-center p-8">
-      <FileText className="w-8 h-8 text-amber-300/45" aria-hidden="true" />
-      <p className="text-sm text-slate-300 font-medium">Elige una nota</p>
-      <p className="text-xs text-slate-400 max-w-xs">Ábrela desde la lista o desde el grafo para leerla y ver con qué está conectada.</p>
+      <FileText className="w-8 h-8 text-ink-amber/45" aria-hidden="true" />
+      <p className="text-sm text-fg-2 font-medium">Elige una nota</p>
+      <p className="text-xs text-fg-2 max-w-xs">Ábrela desde la lista o desde el grafo para leerla y ver con qué está conectada.</p>
     </div>
   ) : (
     <article className="px-5 sm:px-8 py-6 mx-auto max-w-[70ch] space-y-5">
       <header className="space-y-2.5">
-        <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+        <p className="text-[11px] text-fg-3 flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full" style={{ background: folderColor(topFolder(selectedNote.path)) }} aria-hidden="true" />
           {folderLabel(topFolder(selectedNote.path))}
-          <span className="text-slate-600">/</span>
+          <span className="text-fg-3">/</span>
           <span className="font-mono-tabular truncate">{selectedNote.path.split("/").pop()}</span>
         </p>
-        <h3 className="font-display text-[26px] font-semibold text-white tracking-tight leading-tight">{selectedTitle}</h3>
+        <h3 className="font-display text-[26px] font-semibold text-fg tracking-tight leading-tight">{selectedTitle}</h3>
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full border ${ORIGIN_META[selectedOrigin].chip}`}
@@ -370,7 +370,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             {selectedOrigin === "agente" ? <Sparkles className="w-3 h-3" aria-hidden="true" /> : <span className={`w-1.5 h-1.5 rounded-full ${ORIGIN_META[selectedOrigin].dot}`} aria-hidden="true" />}
             {originLine}
           </span>
-          <span className="text-[11px] text-slate-500">
+          <span className="text-[11px] text-fg-3">
             {[
               fm.created ? `Creada ${relativeDay(String(fm.created))}` : "",
               fm.updated || history?.[0]?.date ? `editada ${relativeDay(String(fm.updated || history?.[0]?.date || ""))}` : "",
@@ -390,7 +390,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                   setSearch(t);
                   setMobilePane("list");
                 }}
-                className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/10 text-slate-300 hover:text-amber-200 hover:border-amber-400/30"
+                className="text-[11px] px-2 py-0.5 rounded-full bg-fg/[0.04] border border-fg/10 text-fg-2 hover:text-ink-amber hover:border-amber-400/30"
                 title={`Ver notas con #${t}`}
               >
                 #{t}
@@ -401,19 +401,19 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
       </header>
 
       <WikiLinkContext.Provider value={openWikiLink}>
-        <MarkdownContent content={stripDuplicateLeadingHeading(human, selectedTitle)} className="text-[14.5px] leading-7 text-slate-200" />
+        <MarkdownContent content={stripDuplicateLeadingHeading(human, selectedTitle)} className="text-[14.5px] leading-7 text-fg" />
         {blocks.registro && (
           <aside className="rounded-xl border border-dashed border-violet-400/35 bg-violet-500/[0.05] px-4 py-3" aria-label="Notas automáticas de Ian">
-            <p className="text-[11px] font-semibold text-violet-200 flex items-center gap-1.5 mb-1.5">
+            <p className="text-[11px] font-semibold text-ink-indigo flex items-center gap-1.5 mb-1.5">
               <Sparkles className="w-3 h-3" aria-hidden="true" /> Añadido automáticamente por Ian
             </p>
-            <MarkdownContent content={blocks.registro} className="text-xs text-slate-300" />
+            <MarkdownContent content={blocks.registro} className="text-xs text-fg-2" />
           </aside>
         )}
       </WikiLinkContext.Provider>
 
       {selectedOrigin === "agente" && (sources.length > 0 || selectedNote.path.startsWith(`${AGENT_ZONE}/`)) && (
-        <p className="text-[11px] text-slate-500 flex items-start gap-1.5 border-t border-white/8 pt-3">
+        <p className="text-[11px] text-fg-3 flex items-start gap-1.5 border-t border-fg/8 pt-3">
           <Info className="w-3.5 h-3.5 mt-px shrink-0" aria-hidden="true" />
           <span>
             Nota de la zona de Ian: se regenera sola y no es texto tuyo.
@@ -439,16 +439,16 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="notes-drawer-title" maxWidthClass="max-w-[1480px] bg-[var(--surface-select)]!">
-      <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-white/10">
+      <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-fg/10">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300 shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-ink-amber shrink-0">
             <BookOpen className="w-4 h-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h2 id="notes-drawer-title" className="font-display text-base sm:text-lg font-semibold tracking-tight text-white truncate">
+            <h2 id="notes-drawer-title" className="font-display text-base sm:text-lg font-semibold tracking-tight text-fg truncate">
               Notas
             </h2>
-            <p className="text-[11px] text-slate-400 truncate flex items-center gap-2">
+            <p className="text-[11px] text-fg-2 truncate flex items-center gap-2">
               {(["personal", "pedido", "agente"] as const).map((o) => (
                 <span key={o} className="inline-flex items-center gap-1" title={ORIGIN_META[o].description}>
                   <span className={`w-1.5 h-1.5 rounded-full ${ORIGIN_META[o].dot}`} aria-hidden="true" />
@@ -472,7 +472,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
                 aria-pressed={centerView === id}
                 onClick={() => setCenterView(id)}
                 className={`pressable min-h-[34px] px-3 rounded-lg flex items-center gap-1.5 ${
-                  centerView === id ? "bg-amber-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+                  centerView === id ? "bg-amber-500/25 text-fg font-medium" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" aria-hidden="true" /> {label}
@@ -484,7 +484,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             onClick={onRefresh}
             aria-label="Actualizar notas"
             title="Actualizar"
-            className="pressable min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            className="pressable min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           </button>
@@ -493,7 +493,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             onClick={onClose}
             aria-label="Cerrar notas"
             title="Cerrar (Esc)"
-            className="pressable min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+            className="pressable min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -516,7 +516,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
             aria-selected={mobilePane === id}
             onClick={() => setMobilePane(id)}
             className={`pressable min-h-[36px] rounded-lg flex items-center justify-center gap-1.5 ${
-              mobilePane === id ? "bg-amber-500/25 text-white font-medium" : "text-slate-400"
+              mobilePane === id ? "bg-amber-500/25 text-fg font-medium" : "text-fg-2"
             }`}
           >
             <Icon className="w-3.5 h-3.5" aria-hidden="true" /> {label}
@@ -525,7 +525,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
       </div>
 
       <div className="flex-1 min-h-0 lg:grid lg:grid-cols-[300px_minmax(0,1fr)_310px]">
-        <aside className={`${mobilePane === "list" ? "flex" : "hidden"} lg:flex flex-col min-h-0 h-full lg:border-r border-white/8`} aria-label="Lista de notas">
+        <aside className={`${mobilePane === "list" ? "flex" : "hidden"} lg:flex flex-col min-h-0 h-full lg:border-r border-fg/8`} aria-label="Lista de notas">
           {listPane}
         </aside>
 
@@ -535,22 +535,22 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
           </div>
           <div className={`${centerView === "read" ? "lg:block" : "lg:hidden"} ${mobilePane === "note" ? "block" : "hidden"} flex-1 min-h-0 overflow-y-auto`}>
             {readerPane}
-            <div className="lg:hidden border-t border-white/8">{contextPane}</div>
+            <div className="lg:hidden border-t border-fg/8">{contextPane}</div>
           </div>
         </main>
 
-        <aside className="hidden lg:block min-h-0 h-full overflow-y-auto border-l border-white/8 bg-white/[0.01]" aria-label="Conexiones de la nota">
+        <aside className="hidden lg:block min-h-0 h-full overflow-y-auto border-l border-fg/8 bg-fg/[0.01]" aria-label="Conexiones de la nota">
           {selectedNote && centerView === "graph" && (
             <div className="px-4 pt-4">
               <button
                 type="button"
                 onClick={() => setCenterView("read")}
-                className="w-full text-left rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] p-3"
+                className="w-full text-left rounded-xl border border-fg/10 bg-fg/[0.03] hover:bg-fg/[0.06] p-3"
               >
-                <p className="text-[10.5px] text-slate-500">{folderLabel(topFolder(selectedNote.path))}</p>
-                <p className="text-sm font-semibold text-white leading-snug">{selectedTitle}</p>
-                {fm.summary ? <p className="text-[11px] text-slate-400 mt-1 line-clamp-3">{String(fm.summary)}</p> : null}
-                <p className="text-[10.5px] text-amber-300/80 mt-1.5">Leer la nota →</p>
+                <p className="text-[10.5px] text-fg-3">{folderLabel(topFolder(selectedNote.path))}</p>
+                <p className="text-sm font-semibold text-fg leading-snug">{selectedTitle}</p>
+                {fm.summary ? <p className="text-[11px] text-fg-2 mt-1 line-clamp-3">{String(fm.summary)}</p> : null}
+                <p className="text-[10.5px] text-ink-amber/80 mt-1.5">Leer la nota →</p>
               </button>
             </div>
           )}
@@ -559,7 +559,7 @@ export const NotesDrawer: React.FC<NotesDrawerProps> = ({
       </div>
 
       {toast && (
-        <div role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-full border border-white/10 bg-slate-950/95 px-4 py-2 text-xs text-slate-100 shadow-xl">
+        <div role="status" className="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 rounded-full border border-fg/10 bg-popover px-4 py-2 text-xs text-fg shadow-xl">
           {toast}
         </div>
       )}

@@ -101,8 +101,8 @@ export function BrowserStatusPill({ authToken, pollMs = 8000, className = "" }: 
         title={status.current_url || status.memory_note}
         className={`flex items-center gap-1.5 rounded-full border pl-2.5 pr-1 py-1 text-[11px] font-medium backdrop-blur ${
           status.awaiting_user
-            ? "border-amber-400/40 bg-amber-500/10 text-amber-200"
-            : "border-sky-400/30 bg-sky-500/10 text-sky-200"
+            ? "border-amber-400/40 bg-amber-500/10 text-ink-amber"
+            : "border-sky-400/30 bg-sky-500/10 text-ink-sky"
         }`}
       >
         <Compass className={`w-3.5 h-3.5 ${status.awaiting_user ? "" : "animate-pulse"}`} aria-hidden="true" />
@@ -112,7 +112,7 @@ export function BrowserStatusPill({ authToken, pollMs = 8000, className = "" }: 
           onClick={() => void viewScreenshot()}
           disabled={busy !== null}
           aria-label="Ver captura del navegador"
-          className="pressable p-1 rounded-full hover:bg-white/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          className="pressable p-1 rounded-full hover:bg-fg/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
         >
           {busy === "shot" ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -125,7 +125,7 @@ export function BrowserStatusPill({ authToken, pollMs = 8000, className = "" }: 
           onClick={() => void closeBrowser()}
           disabled={busy !== null}
           aria-label="Cerrar navegador"
-          className="pressable p-1 rounded-full hover:bg-white/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+          className="pressable p-1 rounded-full hover:bg-fg/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
         >
           {busy === "close" ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -136,7 +136,7 @@ export function BrowserStatusPill({ authToken, pollMs = 8000, className = "" }: 
       </div>
 
       {error && (
-        <div role="alert" className="absolute top-full mt-1 right-0 whitespace-nowrap text-[10px] text-rose-300">
+        <div role="alert" className="absolute top-full mt-1 right-0 whitespace-nowrap text-[10px] text-ink-rose">
           {error}
         </div>
       )}
@@ -145,14 +145,14 @@ export function BrowserStatusPill({ authToken, pollMs = 8000, className = "" }: 
         <div
           role="dialog"
           aria-label="Captura del navegador de Elias"
-          className="absolute top-full right-0 mt-2 z-50 w-[min(560px,90vw)] rounded-xl border border-white/15 bg-slate-950/95 p-2 shadow-2xl"
+          className="absolute top-full right-0 mt-2 z-50 w-[min(560px,90vw)] rounded-xl border border-fg/15 bg-popover p-2 shadow-2xl"
         >
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
             <a
               href={status.current_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="truncate text-[11px] text-sky-300 hover:underline"
+              className="truncate text-[11px] text-ink-sky hover:underline"
             >
               {status.current_url}
             </a>
@@ -160,12 +160,12 @@ export function BrowserStatusPill({ authToken, pollMs = 8000, className = "" }: 
               type="button"
               onClick={() => setShot(null)}
               aria-label="Cerrar captura"
-              className="pressable p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              className="pressable p-1 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
-          <img src={shotUrl} alt="Última captura del navegador" className="w-full h-auto rounded-lg border border-white/10" />
+          <img src={shotUrl} alt="Última captura del navegador" className="w-full h-auto rounded-lg border border-fg/10" />
         </div>
       )}
     </div>

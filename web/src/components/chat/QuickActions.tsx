@@ -70,7 +70,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({ message, onOpenNote,
   const actions = useMemo(() => deriveQuickActions(message), [message]);
   if (!actions.length) return null;
   const cls =
-    "pressable inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-slate-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60";
+    "pressable inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] bg-fg/[0.04] hover:bg-fg/[0.08] border border-fg/10 text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60";
   return (
     <div className="flex flex-wrap gap-1.5 mt-2.5">
       {actions.map((a) => {
@@ -78,7 +78,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({ message, onOpenNote,
         if (a.kind === "pr") {
           return (
             <a key={a.target} href={a.target} target="_blank" rel="noreferrer noopener" className={cls}>
-              <Icon className="w-3 h-3 text-violet-300" aria-hidden="true" />
+              <Icon className="w-3 h-3 text-ink-indigo" aria-hidden="true" />
               {a.label}
             </a>
           );
@@ -91,7 +91,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({ message, onOpenNote,
             onClick={() => (a.kind === "note" ? onOpenNote(a.target) : onOpenCalendar())}
             className={cls}
           >
-            <Icon className={`w-3 h-3 ${a.kind === "note" ? "text-amber-300" : "text-sky-300"}`} aria-hidden="true" />
+            <Icon className={`w-3 h-3 ${a.kind === "note" ? "text-ink-amber" : "text-ink-sky"}`} aria-hidden="true" />
             {a.label}
           </button>
         );

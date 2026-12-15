@@ -27,7 +27,7 @@ class ArtifactErrorBoundary extends Component<
     if (this.state.hasError) {
       return (
         this.props.fallback ?? (
-          <div className="p-4 text-xs text-slate-400">
+          <div className="p-4 text-xs text-fg-2">
             No se pudo cargar el renderizador nativo del artefacto.
           </div>
         )
@@ -49,7 +49,7 @@ export const ArtifactRenderer: React.FC<ArtifactRendererProps> = ({
   fallback,
 }) => {
   const loadingFallback = (
-    <div className="p-6 flex items-center justify-center text-xs text-slate-400">
+    <div className="p-6 flex items-center justify-center text-xs text-fg-2">
       Cargando visualización...
     </div>
   );

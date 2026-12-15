@@ -60,23 +60,23 @@ function isActive(status: EngineeringTaskStatus | string): boolean {
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  queued: "bg-slate-500/15 text-slate-200 border-slate-400/25",
-  preparing: "bg-sky-500/15 text-sky-200 border-sky-400/25",
-  coding: "bg-indigo-500/15 text-indigo-200 border-indigo-400/25",
-  testing: "bg-amber-500/15 text-amber-200 border-amber-400/25",
-  fixing: "bg-orange-500/15 text-orange-200 border-orange-400/25",
-  committing: "bg-sky-500/15 text-sky-200 border-sky-400/25",
-  pushing: "bg-sky-500/15 text-sky-200 border-sky-400/25",
-  pr_open: "bg-violet-500/15 text-violet-200 border-violet-400/25",
-  ci_running: "bg-violet-500/15 text-violet-200 border-violet-400/25",
-  ready: "bg-emerald-500/15 text-emerald-200 border-emerald-400/25",
-  ci_failed: "bg-rose-500/15 text-rose-200 border-rose-400/25",
-  tests_failed: "bg-rose-500/15 text-rose-200 border-rose-400/25",
-  needs_input: "bg-amber-500/15 text-amber-200 border-amber-400/25",
-  error: "bg-rose-500/15 text-rose-200 border-rose-400/25",
-  cancelled: "bg-slate-500/15 text-slate-300 border-slate-400/25",
-  merged: "bg-emerald-500/20 text-emerald-100 border-emerald-400/35",
-  discarded: "bg-slate-500/10 text-slate-400 border-slate-400/20",
+  queued: "bg-fg-3/15 text-fg border-fg-3/25",
+  preparing: "bg-sky-500/15 text-ink-sky border-sky-400/25",
+  coding: "bg-indigo-500/15 text-ink-indigo border-indigo-400/25",
+  testing: "bg-amber-500/15 text-ink-amber border-amber-400/25",
+  fixing: "bg-orange-500/15 text-ink-amber border-orange-400/25",
+  committing: "bg-sky-500/15 text-ink-sky border-sky-400/25",
+  pushing: "bg-sky-500/15 text-ink-sky border-sky-400/25",
+  pr_open: "bg-violet-500/15 text-ink-indigo border-violet-400/25",
+  ci_running: "bg-violet-500/15 text-ink-indigo border-violet-400/25",
+  ready: "bg-emerald-500/15 text-ink-emerald border-emerald-400/25",
+  ci_failed: "bg-rose-500/15 text-ink-rose border-rose-400/25",
+  tests_failed: "bg-rose-500/15 text-ink-rose border-rose-400/25",
+  needs_input: "bg-amber-500/15 text-ink-amber border-amber-400/25",
+  error: "bg-rose-500/15 text-ink-rose border-rose-400/25",
+  cancelled: "bg-fg-3/15 text-fg-2 border-fg-3/25",
+  merged: "bg-emerald-500/20 text-ink-emerald border-emerald-400/35",
+  discarded: "bg-fg-3/10 text-fg-2 border-fg-3/20",
 };
 
 const StatusPill: React.FC<{ task: Pick<EngineeringTask, "status" | "status_label"> }> = ({ task }) => (
@@ -92,23 +92,23 @@ const StatusPill: React.FC<{ task: Pick<EngineeringTask, "status" | "status_labe
 
 function testsBadge(status: string): { label: string; cls: string; icon: React.ReactNode } {
   if (status === "passed")
-    return { label: "Tests OK", cls: "text-emerald-200 bg-emerald-500/15 border-emerald-400/25", icon: <CheckCircle2 className="w-3.5 h-3.5" /> };
-  if (!status) return { label: "Tests —", cls: "text-slate-300 bg-white/[0.04] border-white/10", icon: <CircleDot className="w-3.5 h-3.5" /> };
-  return { label: `Tests ${status}`, cls: "text-rose-200 bg-rose-500/15 border-rose-400/25", icon: <XCircle className="w-3.5 h-3.5" /> };
+    return { label: "Tests OK", cls: "text-ink-emerald bg-emerald-500/15 border-emerald-400/25", icon: <CheckCircle2 className="w-3.5 h-3.5" /> };
+  if (!status) return { label: "Tests —", cls: "text-fg-2 bg-fg/[0.04] border-fg/10", icon: <CircleDot className="w-3.5 h-3.5" /> };
+  return { label: `Tests ${status}`, cls: "text-ink-rose bg-rose-500/15 border-rose-400/25", icon: <XCircle className="w-3.5 h-3.5" /> };
 }
 
 function ciBadge(status: string): { label: string; cls: string } {
   switch (status) {
     case "success":
-      return { label: "CI verde", cls: "text-emerald-200 bg-emerald-500/15 border-emerald-400/25" };
+      return { label: "CI verde", cls: "text-ink-emerald bg-emerald-500/15 border-emerald-400/25" };
     case "failure":
-      return { label: "CI roja", cls: "text-rose-200 bg-rose-500/15 border-rose-400/25" };
+      return { label: "CI roja", cls: "text-ink-rose bg-rose-500/15 border-rose-400/25" };
     case "pending":
-      return { label: "CI en curso", cls: "text-violet-200 bg-violet-500/15 border-violet-400/25" };
+      return { label: "CI en curso", cls: "text-ink-indigo bg-violet-500/15 border-violet-400/25" };
     case "":
-      return { label: "Sin CI", cls: "text-slate-300 bg-white/[0.04] border-white/10" };
+      return { label: "Sin CI", cls: "text-fg-2 bg-fg/[0.04] border-fg/10" };
     default:
-      return { label: `CI ${status}`, cls: "text-slate-300 bg-white/[0.04] border-white/10" };
+      return { label: `CI ${status}`, cls: "text-fg-2 bg-fg/[0.04] border-fg/10" };
   }
 }
 
@@ -276,12 +276,12 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
   const listPane = (
     <div className="flex flex-col min-h-0 h-full">
-      <div className="px-4 sm:px-5 py-3 border-b border-white/10 space-y-3">
+      <div className="px-4 sm:px-5 py-3 border-b border-fg/10 space-y-3">
         <button
           type="button"
           onClick={() => setComposerOpen((v) => !v)}
           aria-expanded={composerOpen}
-          className="pressable w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-100 text-xs font-medium"
+          className="pressable w-full inline-flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-ink-amber text-xs font-medium"
         >
           <span className="inline-flex items-center gap-1.5">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -291,33 +291,33 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         </button>
         {composerOpen && (
           <form onSubmit={submitTask} className="space-y-2">
-            <label className="block text-[11px] text-slate-400">
+            <label className="block text-[11px] text-fg-2">
               Título
               <input
                 value={draft.title}
                 onChange={(e) => setDraft({ ...draft, title: e.target.value })}
                 maxLength={140}
                 placeholder="Ej: Añadir exportación CSV de gastos"
-                className="mt-1 w-full rounded-lg bg-black/25 border border-white/10 px-2.5 py-1.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400/50"
+                className="mt-1 w-full rounded-lg bg-well border border-fg/10 px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-amber-400/50"
               />
             </label>
-            <label className="block text-[11px] text-slate-400">
+            <label className="block text-[11px] text-fg-2">
               Instrucciones
               <textarea
                 value={draft.instructions}
                 onChange={(e) => setDraft({ ...draft, instructions: e.target.value })}
                 rows={6}
                 placeholder="Qué hay que cambiar, dónde, criterios de aceptación y qué tests añadir."
-                className="mt-1 w-full rounded-lg bg-black/25 border border-white/10 px-2.5 py-1.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400/50 resize-y"
+                className="mt-1 w-full rounded-lg bg-well border border-fg/10 px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-amber-400/50 resize-y"
               />
             </label>
             <div className="flex items-end gap-2">
-              <label className="block flex-1 text-[11px] text-slate-400">
+              <label className="block flex-1 text-[11px] text-fg-2">
                 Rama base
                 <input
                   value={draft.base_branch}
                   onChange={(e) => setDraft({ ...draft, base_branch: e.target.value })}
-                  className="mt-1 w-full rounded-lg bg-black/25 border border-white/10 px-2.5 py-1.5 text-sm text-white font-mono focus:outline-none focus:border-amber-400/50"
+                  className="mt-1 w-full rounded-lg bg-well border border-fg/10 px-2.5 py-1.5 text-sm text-fg font-mono focus:outline-none focus:border-amber-400/50"
                 />
               </label>
               <button
@@ -329,7 +329,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
                 Lanzar
               </button>
             </div>
-            <p className="text-[10.5px] text-slate-500 leading-snug">
+            <p className="text-[10.5px] text-fg-3 leading-snug">
               Se trabaja en una rama y worktree aislados: nunca toca main ni el checkout del VPS hasta que tú mergees.
             </p>
           </form>
@@ -337,9 +337,9 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
       </div>
       <div className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 space-y-2">
         {tasks.length === 0 && !loading && (
-          <div className="rounded-xl bg-white/[0.02] border border-white/10 p-5 text-center space-y-1">
-            <p className="text-sm text-slate-200">Aún no hay tareas.</p>
-            <p className="text-xs text-slate-400">Pídeselas a Valencia en el chat o lanza una desde aquí.</p>
+          <div className="rounded-xl bg-fg/[0.02] border border-fg/10 p-5 text-center space-y-1">
+            <p className="text-sm text-fg">Aún no hay tareas.</p>
+            <p className="text-xs text-fg-2">Pídeselas a Valencia en el chat o lanza una desde aquí.</p>
           </div>
         )}
         {tasks.map((t) => (
@@ -348,14 +348,14 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
             type="button"
             onClick={() => selectTask(t.id)}
             className={`pressable w-full text-left rounded-xl border px-3 py-2.5 transition-colors ${
-              selectedId === t.id ? "bg-white/[0.07] border-amber-400/35" : "bg-white/[0.02] border-white/10 hover:bg-white/[0.05]"
+              selectedId === t.id ? "bg-fg/[0.07] border-amber-400/35" : "bg-fg/[0.02] border-fg/10 hover:bg-fg/[0.05]"
             }`}
           >
             <div className="flex items-start justify-between gap-2">
-              <span className="text-sm text-white leading-snug line-clamp-2">{t.title}</span>
+              <span className="text-sm text-fg leading-snug line-clamp-2">{t.title}</span>
               <StatusPill task={t} />
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-slate-400">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-fg-2">
               <span className="font-mono">#{t.id}</span>
               <span className="inline-flex items-center gap-1 font-mono truncate max-w-[12rem]">
                 <GitBranch className="w-3 h-3" aria-hidden="true" />
@@ -391,16 +391,16 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
       <div className="space-y-4">
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-base sm:text-lg text-white font-medium leading-snug">{t.title}</h3>
+            <h3 className="text-base sm:text-lg text-fg font-medium leading-snug">{t.title}</h3>
             <StatusPill task={t} />
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="font-mono px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-amber-200 inline-flex items-center gap-1">
+            <span className="font-mono px-2 py-0.5 rounded-md bg-fg/[0.05] border border-fg/10 text-ink-amber inline-flex items-center gap-1">
               <GitBranch className="w-3 h-3" aria-hidden="true" />
               {t.branch}
             </span>
-            <span className="text-slate-500">desde</span>
-            <span className="font-mono px-2 py-0.5 rounded-md bg-white/[0.03] border border-white/10 text-slate-300">{t.base_branch}</span>
+            <span className="text-fg-3">desde</span>
+            <span className="font-mono px-2 py-0.5 rounded-md bg-fg/[0.03] border border-fg/10 text-fg-2">{t.base_branch}</span>
             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${tb.cls}`}>
               {tb.icon}
               {tb.label}
@@ -418,7 +418,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
                 href={t.pr_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-violet-400/30 bg-violet-500/15 text-violet-100 hover:brightness-125"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-violet-400/30 bg-violet-500/15 text-ink-indigo hover:brightness-125"
               >
                 <GitPullRequest className="w-3 h-3" aria-hidden="true" />
                 PR #{t.pr_number}
@@ -426,13 +426,13 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
               </a>
             )}
           </div>
-          <p className="text-[10.5px] text-slate-500">
+          <p className="text-[10.5px] text-fg-3">
             #{t.id} · iteración {t.iteration || 1} · motor {t.engine}
             {t.model ? ` · ${t.model}` : ""} · {formatWhen(t.updated_at)}
           </p>
-          {t.note && <p className="text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-400/20 rounded-lg px-2.5 py-1.5">{t.note}</p>}
+          {t.note && <p className="text-[11px] text-ink-amber/90 bg-amber-500/10 border border-amber-400/20 rounded-lg px-2.5 py-1.5">{t.note}</p>}
           {t.error && (
-            <p className="text-[11px] text-rose-200 bg-rose-500/10 border border-rose-400/25 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap">{t.error}</p>
+            <p className="text-[11px] text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap">{t.error}</p>
           )}
         </div>
 
@@ -443,7 +443,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
               type="button"
               onClick={() => runAction("cancel")}
               disabled={Boolean(busyAction)}
-              className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/15 text-slate-200 text-xs disabled:opacity-40"
+              className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-fg/[0.05] hover:bg-fg/[0.1] border border-fg/15 text-fg text-xs disabled:opacity-40"
             >
               <Square className="w-3.5 h-3.5" aria-hidden="true" />
               Cancelar
@@ -472,24 +472,24 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
                 setConfirmMerge(false);
               }}
               disabled={Boolean(busyAction)}
-              className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/30 text-rose-100 text-xs disabled:opacity-40"
+              className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/30 text-ink-rose text-xs disabled:opacity-40"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
               Descartar
             </button>
           )}
         </div>
-        {!closed && !mergeable && mergeHint && !active && <p className="text-[10.5px] text-slate-500 -mt-2">{mergeHint}</p>}
+        {!closed && !mergeable && mergeHint && !active && <p className="text-[10.5px] text-fg-3 -mt-2">{mergeHint}</p>}
 
         {confirmMerge && (
           <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-2" role="alertdialog" aria-label="Confirmar merge">
-            <p className="text-xs text-amber-100 flex items-start gap-2">
+            <p className="text-xs text-ink-amber flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               Se hará squash-merge de la PR #{t.pr_number} en <span className="font-mono">{t.base_branch}</span>. El push a main dispara la CI y
               el despliegue automático en el VPS.
             </p>
             <div className="flex gap-2 justify-end">
-              <button type="button" onClick={() => setConfirmMerge(false)} className="pressable px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:bg-white/5">
+              <button type="button" onClick={() => setConfirmMerge(false)} className="pressable px-3 py-1.5 rounded-lg text-xs text-fg-2 hover:bg-fg/5">
                 No
               </button>
               <button
@@ -506,9 +506,9 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         )}
         {confirmDiscard && (
           <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 p-3 space-y-2" role="alertdialog" aria-label="Confirmar descarte">
-            <p className="text-xs text-rose-100">Se cerrará la PR (si existe), se borrará la rama remota y el worktree. No se puede deshacer.</p>
+            <p className="text-xs text-ink-rose">Se cerrará la PR (si existe), se borrará la rama remota y el worktree. No se puede deshacer.</p>
             <div className="flex gap-2 justify-end">
-              <button type="button" onClick={() => setConfirmDiscard(false)} className="pressable px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:bg-white/5">
+              <button type="button" onClick={() => setConfirmDiscard(false)} className="pressable px-3 py-1.5 rounded-lg text-xs text-fg-2 hover:bg-fg/5">
                 No
               </button>
               <button
@@ -525,46 +525,46 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         )}
 
         {/* Summary */}
-        <section className="rounded-xl bg-white/[0.02] border border-white/10 p-3 sm:p-4">
-          <h4 className="text-[11px] uppercase tracking-wide text-slate-400 mb-2">Resumen de Valencia</h4>
+        <section className="rounded-xl bg-fg/[0.02] border border-fg/10 p-3 sm:p-4">
+          <h4 className="text-[11px] uppercase tracking-wide text-fg-2 mb-2">Resumen de Valencia</h4>
           {t.summary ? (
             <MarkdownContent content={t.summary} className="text-sm" />
           ) : (
-            <p className="text-xs text-slate-400">{active ? "Trabajando… el resumen aparecerá al terminar." : "Sin resumen."}</p>
+            <p className="text-xs text-fg-2">{active ? "Trabajando… el resumen aparecerá al terminar." : "Sin resumen."}</p>
           )}
         </section>
 
         {/* Files + diff */}
         {(t.files_changed?.length || 0) > 0 && (
-          <section className="rounded-xl bg-white/[0.02] border border-white/10 p-3 sm:p-4 space-y-2">
+          <section className="rounded-xl bg-fg/[0.02] border border-fg/10 p-3 sm:p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-[11px] uppercase tracking-wide text-slate-400">Archivos</h4>
-              {t.diffstat && <span className="text-[10.5px] text-slate-400 font-mono">{t.diffstat}</span>}
+              <h4 className="text-[11px] uppercase tracking-wide text-fg-2">Archivos</h4>
+              {t.diffstat && <span className="text-[10.5px] text-fg-2 font-mono">{t.diffstat}</span>}
             </div>
             <ul className="space-y-1">
               {t.files_changed.map((f) => (
                 <li key={f.path} className="flex items-center justify-between gap-2 text-[11.5px] font-mono">
-                  <span className="inline-flex items-center gap-1.5 text-slate-200 truncate">
-                    <FileCode2 className="w-3 h-3 text-indigo-300 shrink-0" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-fg truncate">
+                    <FileCode2 className="w-3 h-3 text-ink-indigo shrink-0" aria-hidden="true" />
                     <span className="truncate">{f.path}</span>
                   </span>
                   <span className="shrink-0">
-                    <span className="text-emerald-300">+{f.additions}</span> <span className="text-rose-300">-{f.deletions}</span>
+                    <span className="text-ink-emerald">+{f.additions}</span> <span className="text-ink-rose">-{f.deletions}</span>
                   </span>
                 </li>
               ))}
             </ul>
             {diff ? (
-              <div className="rounded-xl border border-white/10 bg-black/20 -mx-1">
+              <div className="rounded-xl border border-fg/10 bg-well -mx-1">
                 <CodeDiffArtifact payload={{ diff: diff.diff, branch: diff.branch }} />
-                {diff.truncated && <p className="px-4 pb-3 text-[10.5px] text-slate-500">Diff recortado (~200 KB).</p>}
+                {diff.truncated && <p className="px-4 pb-3 text-[10.5px] text-fg-3">Diff recortado (~200 KB).</p>}
               </div>
             ) : (
               <button
                 type="button"
                 onClick={loadDiff}
                 disabled={diffLoading}
-                className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-200 text-xs disabled:opacity-40"
+                className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-fg/[0.05] hover:bg-fg/[0.1] border border-fg/10 text-fg text-xs disabled:opacity-40"
               >
                 {diffLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCode2 className="w-3.5 h-3.5" />}
                 Ver diff
@@ -575,10 +575,10 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
         {/* Tests */}
         {(t.test_status || t.test_output_tail) && (
-          <section className="rounded-xl bg-white/[0.02] border border-white/10 p-3 sm:p-4 space-y-2">
+          <section className="rounded-xl bg-fg/[0.02] border border-fg/10 p-3 sm:p-4 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-[11px] uppercase tracking-wide text-slate-400">Verificación</h4>
-              <span className="text-[10.5px] text-slate-400">
+              <h4 className="text-[11px] uppercase tracking-wide text-fg-2">Verificación</h4>
+              <span className="text-[10.5px] text-fg-2">
                 {t.fix_rounds ? `${t.fix_rounds} ronda(s) de corrección` : ""}
                 {t.web_check_status ? ` · web: ${t.web_check_status}` : ""}
               </span>
@@ -589,8 +589,8 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
             </span>
             {t.test_output_tail && (
               <details className="group">
-                <summary className="cursor-pointer text-[11px] text-slate-400 hover:text-slate-200 select-none">Ver salida de pytest</summary>
-                <pre className="mt-2 p-3 rounded-xl bg-black/35 border border-white/10 overflow-x-auto max-h-72 text-[11px] leading-relaxed font-mono text-slate-300 whitespace-pre">
+                <summary className="cursor-pointer text-[11px] text-fg-2 hover:text-fg select-none">Ver salida de pytest</summary>
+                <pre className="mt-2 p-3 rounded-xl bg-well border border-fg/10 overflow-x-auto max-h-72 text-[11px] leading-relaxed font-mono text-fg-2 whitespace-pre">
                   {t.test_output_tail}
                 </pre>
               </details>
@@ -600,15 +600,15 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
         {/* Iterate */}
         {!closed && (
-          <section className="rounded-xl bg-white/[0.02] border border-white/10 p-3 sm:p-4 space-y-2">
-            <h4 className="text-[11px] uppercase tracking-wide text-slate-400">Iterar</h4>
+          <section className="rounded-xl bg-fg/[0.02] border border-fg/10 p-3 sm:p-4 space-y-2">
+            <h4 className="text-[11px] uppercase tracking-wide text-fg-2">Iterar</h4>
             <textarea
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
               rows={3}
               disabled={active}
               placeholder={active ? "Espera a que termine esta ejecución para iterar." : "Qué quieres que cambie o corrija (misma rama y PR)."}
-              className="w-full rounded-lg bg-black/25 border border-white/10 px-2.5 py-1.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400/50 resize-y disabled:opacity-50"
+              className="w-full rounded-lg bg-well border border-fg/10 px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-amber-400/50 resize-y disabled:opacity-50"
             />
             <div className="flex justify-end">
               <button
@@ -625,22 +625,22 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         )}
 
         {/* Timeline */}
-        <section className="rounded-xl bg-white/[0.02] border border-white/10 p-3 sm:p-4">
-          <h4 className="text-[11px] uppercase tracking-wide text-slate-400 mb-2">Actividad</h4>
+        <section className="rounded-xl bg-fg/[0.02] border border-fg/10 p-3 sm:p-4">
+          <h4 className="text-[11px] uppercase tracking-wide text-fg-2 mb-2">Actividad</h4>
           {events.length === 0 ? (
-            <p className="text-xs text-slate-400">Sin eventos todavía.</p>
+            <p className="text-xs text-fg-2">Sin eventos todavía.</p>
           ) : (
             <ol className="space-y-1.5">
               {events.map((ev) => (
                 <li key={ev.id} className="flex gap-2 text-[11.5px] leading-snug">
-                  <span className="shrink-0 font-mono text-[10.5px] text-slate-500 w-16">{formatTime(ev.at)}</span>
+                  <span className="shrink-0 font-mono text-[10.5px] text-fg-3 w-16">{formatTime(ev.at)}</span>
                   <span
                     className={`shrink-0 w-1.5 h-1.5 mt-1.5 rounded-full ${
-                      ev.kind === "status" ? "bg-amber-300" : ev.kind === "tool" ? "bg-indigo-300" : ev.kind === "edit" ? "bg-emerald-300" : "bg-slate-400"
+                      ev.kind === "status" ? "bg-amber-300" : ev.kind === "tool" ? "bg-indigo-300" : ev.kind === "edit" ? "bg-emerald-300" : "bg-fg-3"
                     }`}
                     aria-hidden="true"
                   />
-                  <span className={`min-w-0 break-words ${ev.kind === "tool" ? "font-mono text-slate-400" : "text-slate-200"}`}>{ev.message}</span>
+                  <span className={`min-w-0 break-words ${ev.kind === "tool" ? "font-mono text-fg-2" : "text-fg"}`}>{ev.message}</span>
                 </li>
               ))}
             </ol>
@@ -652,26 +652,26 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="workshop-drawer-title" maxWidthClass="max-w-5xl">
-      <div className="flex items-center justify-between px-4 sm:px-6 py-4 sm:py-5 border-b border-white/10">
+      <div className="flex items-center justify-between px-4 sm:px-6 py-4 sm:py-5 border-b border-fg/10">
         <div className="flex items-center gap-3 min-w-0">
           {selectedId && (
             <button
               type="button"
               onClick={() => selectTask(null)}
-              className="pressable md:hidden p-2 -ml-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/5"
+              className="pressable md:hidden p-2 -ml-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5"
               aria-label="Volver a la lista de tareas"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <div className="w-9 h-9 shrink-0 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300">
+          <div className="w-9 h-9 shrink-0 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-ink-amber">
             <Hammer className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 id="workshop-drawer-title" className="text-base font-medium text-white tracking-tight">
+            <h2 id="workshop-drawer-title" className="text-base font-medium text-fg tracking-tight">
               Taller de Valencia
             </h2>
-            <p className="text-xs text-slate-400 truncate">
+            <p className="text-xs text-fg-2 truncate">
               Ramas aisladas con tests, PR y CI · {activeCount > 0 ? `${activeCount} en marcha` : "nada en marcha"}
             </p>
           </div>
@@ -681,7 +681,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
             type="button"
             onClick={refresh}
             disabled={loading}
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-40"
+            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 transition-colors disabled:opacity-40"
             aria-label="Actualizar el Taller"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -689,7 +689,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
           <button
             type="button"
             onClick={onClose}
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 transition-colors"
             aria-label="Cerrar el Taller"
           >
             <X className="w-4 h-4" />
@@ -700,32 +700,32 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
       {(error || flash) && (
         <div className="px-4 sm:px-6 pt-3 space-y-2">
           {error && (
-            <p className="text-[11.5px] text-rose-200 bg-rose-500/10 border border-rose-400/25 rounded-lg px-3 py-2 flex items-start gap-2">
+            <p className="text-[11.5px] text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-lg px-3 py-2 flex items-start gap-2">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
               {error}
             </p>
           )}
-          {flash && <p className="text-[11.5px] text-amber-100 bg-amber-500/10 border border-amber-400/25 rounded-lg px-3 py-2">{flash}</p>}
+          {flash && <p className="text-[11.5px] text-ink-amber bg-amber-500/10 border border-amber-400/25 rounded-lg px-3 py-2">{flash}</p>}
         </div>
       )}
 
       <div className="flex-1 min-h-0 flex">
-        <div className={`${selectedId ? "hidden md:flex" : "flex"} flex-col w-full md:w-80 md:shrink-0 md:border-r border-white/10 min-h-0`}>{listPane}</div>
+        <div className={`${selectedId ? "hidden md:flex" : "flex"} flex-col w-full md:w-80 md:shrink-0 md:border-r border-fg/10 min-h-0`}>{listPane}</div>
         <div className={`${selectedId ? "flex" : "hidden md:flex"} flex-1 flex-col min-h-0 overflow-y-auto px-4 sm:px-6 py-4`}>
           {selectedId ? (
             detail ? (
               renderDetail(detail)
             ) : (
-              <div className="flex items-center gap-2 text-xs text-slate-400">
+              <div className="flex items-center gap-2 text-xs text-fg-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                 Cargando tarea…
               </div>
             )
           ) : (
             <div className="m-auto max-w-sm text-center space-y-2">
-              <Hammer className="w-6 h-6 mx-auto text-amber-300/80" aria-hidden="true" />
-              <p className="text-sm text-slate-200">Elige una tarea para ver su progreso.</p>
-              <p className="text-xs text-slate-400">
+              <Hammer className="w-6 h-6 mx-auto text-ink-amber/80" aria-hidden="true" />
+              <p className="text-sm text-fg">Elige una tarea para ver su progreso.</p>
+              <p className="text-xs text-fg-2">
                 Valencia programa en una rama aislada, ejecuta los tests, abre la PR y espera a la CI. Tú decides si iterar, mergear o descartar.
               </p>
             </div>

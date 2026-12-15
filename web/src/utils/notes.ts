@@ -7,21 +7,21 @@ export const ORIGIN_META: Record<NoteOrigin, { label: string; short: string; dot
     label: "Escrita por ti",
     short: "Tuya",
     dot: "bg-sky-300",
-    chip: "bg-sky-400/10 border-sky-300/30 text-sky-200",
+    chip: "bg-sky-400/10 border-sky-300/30 text-ink-sky",
     description: "Texto tuyo. Los agentes solo añaden al final o dentro del bloque de Ian.",
   },
   pedido: {
     label: "Pedida a un agente",
     short: "Pedida",
     dot: "bg-amber-300",
-    chip: "bg-amber-400/10 border-amber-300/30 text-amber-200",
+    chip: "bg-amber-400/10 border-amber-300/30 text-ink-amber",
     description: "La escribió un agente porque se lo pediste en el chat.",
   },
   agente: {
     label: "Generada por Ian",
     short: "Ian",
     dot: "bg-violet-300",
-    chip: "bg-violet-400/10 border-violet-300/30 text-violet-200",
+    chip: "bg-violet-400/10 border-violet-300/30 text-ink-indigo",
     description: "Contenido automático (índices, resúmenes, memoria, registros). Vive en la zona de Ian.",
   },
 };
@@ -46,6 +46,17 @@ export const AGENT_NAMES: Record<string, string> = {
 export function agentName(author?: string): string {
   if (!author) return "";
   return AGENT_NAMES[author.toLowerCase()] || author;
+}
+
+export function isAgentPath(path: string): boolean {
+  return path === AGENT_ZONE || path.startsWith(`${AGENT_ZONE}/`);
+}
+
+/** The two memories: Javi's notes (written by him or saved on his request) and Ian's own. */
+export type NoteKind = "personal" | "ian";
+
+export function noteKind(origin: string | undefined, path: string): NoteKind {
+  return isAgentPath(path) || origin === "agente" ? "ian" : "personal";
 }
 
 export function originOf(origin: string | undefined, path: string): NoteOrigin {

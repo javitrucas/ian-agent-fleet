@@ -441,11 +441,11 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
             </button>
             <span
               translate="no"
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 px-1.5 py-0.5 rounded-full glass-pill text-[10px] whitespace-nowrap text-slate-200 opacity-80 group-hover:opacity-100"
+              className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 px-1.5 py-0.5 rounded-full glass-pill text-[10px] whitespace-nowrap text-fg opacity-80 group-hover:opacity-100"
             >
               {prof.name}
               {act && sp.phase === "fly" && (
-                <span className="hidden group-hover:inline text-slate-400"> · {act.label}</span>
+                <span className="hidden group-hover:inline text-fg-2"> · {act.label}</span>
               )}
             </span>
           </div>

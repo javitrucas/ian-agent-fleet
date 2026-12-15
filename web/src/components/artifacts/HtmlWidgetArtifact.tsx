@@ -122,24 +122,24 @@ export const HtmlWidgetArtifact: React.FC<HtmlWidgetArtifactProps> = ({
     return (
       <div className="p-3 sm:p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono-tabular text-[11px] text-slate-400">
+          <span className="font-mono-tabular text-[11px] text-fg-2">
             {rows.length} filas · {columns.length} columnas
           </span>
           <button
             type="button"
             onClick={copyCsv}
-            className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+            className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-fg/[0.05] hover:bg-fg/[0.1] border border-fg/10 text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
           >
-            {copiedCsv ? <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
+            {copiedCsv ? <Check className="w-3 h-3 text-ink-emerald" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
             {copiedCsv ? "CSV copiado" : "Copiar CSV"}
           </button>
         </div>
-        <div className="overflow-x-auto rounded-xl border border-white/10">
+        <div className="overflow-x-auto rounded-xl border border-fg/10">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-white/[0.04] border-b border-white/10">
+              <tr className="bg-fg/[0.04] border-b border-fg/10">
                 {columns.map((col, idx) => (
-                  <th key={idx} className="px-3 py-2 font-semibold text-amber-200 whitespace-nowrap">
+                  <th key={idx} className="px-3 py-2 font-semibold text-ink-amber whitespace-nowrap">
                     {col}
                   </th>
                 ))}
@@ -147,9 +147,9 @@ export const HtmlWidgetArtifact: React.FC<HtmlWidgetArtifactProps> = ({
             </thead>
             <tbody>
               {rows.map((row, rIdx) => (
-                <tr key={rIdx} className="border-b border-white/[0.06] last:border-b-0 hover:bg-white/[0.025]">
+                <tr key={rIdx} className="border-b border-fg/[0.06] last:border-b-0 hover:bg-fg/[0.025]">
                   {columns.map((_c, cIdx) => (
-                    <td key={cIdx} className="px-3 py-2 text-slate-200 font-mono-tabular whitespace-nowrap">
+                    <td key={cIdx} className="px-3 py-2 text-fg font-mono-tabular whitespace-nowrap">
                       {row[cIdx] ?? "—"}
                     </td>
                   ))}

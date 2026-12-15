@@ -43,14 +43,14 @@ export const ConfirmationCard: React.FC<ConfirmationCardProps> = ({ confirmation
       className="w-full rounded-2xl border border-amber-400/35 bg-amber-500/[0.07] px-4 py-3 animate-specialist-enter"
     >
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 p-1.5 rounded-lg bg-amber-500/15 text-amber-300 shrink-0">
+        <span className="mt-0.5 p-1.5 rounded-lg bg-amber-500/15 text-ink-amber shrink-0">
           <Icon className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[10.5px] uppercase tracking-wider text-amber-300/90 font-medium">
+          <p className="text-[10.5px] uppercase tracking-wider text-ink-amber/90 font-medium">
             Necesito tu OK · {meta.label}
           </p>
-          <p className="text-sm text-slate-100 mt-0.5 whitespace-pre-wrap break-words">{c.summary_text}</p>
+          <p className="text-sm text-fg mt-0.5 whitespace-pre-wrap break-words">{c.summary_text}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 mt-3 sm:pl-9">
@@ -59,7 +59,7 @@ export const ConfirmationCard: React.FC<ConfirmationCardProps> = ({ confirmation
             type="button"
             disabled={Boolean(busy)}
             onClick={() => run("overlap")}
-            className={`${btn} bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 focus-visible:ring-emerald-400/70`}
+            className={`${btn} bg-emerald-500/20 border border-emerald-400/35 text-ink-emerald focus-visible:ring-emerald-400/70`}
           >
             {busy === "overlap" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
             Ignorar solapamiento
@@ -69,7 +69,7 @@ export const ConfirmationCard: React.FC<ConfirmationCardProps> = ({ confirmation
             type="button"
             disabled={Boolean(busy)}
             onClick={() => run("approve")}
-            className={`${btn} bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 focus-visible:ring-emerald-400/70`}
+            className={`${btn} bg-emerald-500/20 border border-emerald-400/35 text-ink-emerald focus-visible:ring-emerald-400/70`}
           >
             {busy === "approve" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
             Aprobar
@@ -80,7 +80,7 @@ export const ConfirmationCard: React.FC<ConfirmationCardProps> = ({ confirmation
             type="button"
             disabled={Boolean(busy)}
             onClick={() => run("overlap")}
-            className={`${btn} bg-amber-500/15 border border-amber-400/35 text-amber-200 focus-visible:ring-amber-400/70`}
+            className={`${btn} bg-amber-500/15 border border-amber-400/35 text-ink-amber focus-visible:ring-amber-400/70`}
           >
             {busy === "overlap" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <AlertTriangle className="w-3.5 h-3.5" />}
             Ignorar solapamiento
@@ -90,7 +90,7 @@ export const ConfirmationCard: React.FC<ConfirmationCardProps> = ({ confirmation
           type="button"
           disabled={Boolean(busy)}
           onClick={() => run("cancel")}
-          className={`${btn} bg-white/5 border border-white/10 text-slate-300 hover:text-white focus-visible:ring-cyan-400/70`}
+          className={`${btn} bg-fg/5 border border-fg/10 text-fg-2 hover:text-fg focus-visible:ring-cyan-400/70`}
         >
           {busy === "cancel" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
           Cancelar

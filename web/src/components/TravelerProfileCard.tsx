@@ -31,7 +31,7 @@ const FIELDS: FieldDef[] = [
 ];
 
 const INPUT_CLASS =
-  "w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75";
+  "w-full rounded-lg bg-fg/5 border border-fg/15 px-2.5 py-1.5 text-[11px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75";
 
 /**
  * Settings card to edit Elias's traveler profile (data he may use to fill booking forms).
@@ -100,13 +100,13 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
   };
 
   return (
-    <section className="pt-5 border-t border-white/10 space-y-3" aria-labelledby="traveler-profile-title">
+    <section className="pt-5 border-t border-fg/10 space-y-3" aria-labelledby="traveler-profile-title">
       <div className="flex items-center justify-between gap-2">
         <h3
           id="traveler-profile-title"
-          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300"
+          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-fg-2"
         >
-          <Plane className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+          <Plane className="w-3.5 h-3.5 text-ink-amber" aria-hidden="true" />
           <span>Perfil de viajero (Elias)</span>
         </h3>
         <button
@@ -114,17 +114,17 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
           onClick={() => void load()}
           disabled={loading}
           aria-label="Recargar perfil de viajero"
-          className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+          className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
         </button>
       </div>
 
-      <p className="text-[11px] text-slate-400 leading-relaxed">
+      <p className="text-[11px] text-fg-2 leading-relaxed">
         Elias usa estos datos para rellenar reservas y compras hasta el paso de pago. El pago lo haces tú.
       </p>
 
-      <div className="flex items-start gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-2.5 py-2 text-[11px] text-emerald-200">
+      <div className="flex items-start gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-2.5 py-2 text-[11px] text-ink-emerald">
         <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
         <span>
           Nunca se guardan datos de pago (tarjetas, IBAN) ni documentos de identidad (DNI, NIE, pasaporte). Esos los
@@ -134,7 +134,7 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
 
       <div className="grid grid-cols-2 gap-2">
         {FIELDS.map((f) => (
-          <label key={f.key} className="space-y-1 text-[11px] text-slate-300">
+          <label key={f.key} className="space-y-1 text-[11px] text-fg-2">
             <span>{f.label}</span>
             <input
               type={f.type || "text"}
@@ -157,7 +157,7 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
         ))}
       </div>
 
-      <label className="block space-y-1 text-[11px] text-slate-300">
+      <label className="block space-y-1 text-[11px] text-fg-2">
         <span>Notas (preferencias: ventanilla, equipaje, cadenas hoteleras…)</span>
         <textarea
           value={profile.notes}
@@ -171,14 +171,14 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
       </label>
 
       {error && (
-        <div role="alert" className="text-[11px] text-rose-300">
+        <div role="alert" className="text-[11px] text-ink-rose">
           {error}
         </div>
       )}
 
       <div className="flex items-center justify-end gap-2">
         {saved && !error && (
-          <span className="flex items-center gap-1 text-[11px] text-emerald-300" role="status">
+          <span className="flex items-center gap-1 text-[11px] text-ink-emerald" role="status">
             <Check className="w-3.5 h-3.5" aria-hidden="true" /> Guardado
           </span>
         )}
@@ -186,7 +186,7 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
           type="button"
           onClick={() => void save()}
           disabled={saving || loading}
-          className="pressable py-1.5 px-3 rounded-full text-xs font-medium bg-amber-500/15 text-amber-200 border border-amber-400/30 hover:bg-amber-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+          className="pressable py-1.5 px-3 rounded-full text-xs font-medium bg-amber-500/15 text-ink-amber border border-amber-400/30 hover:bg-amber-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
         >
           {saving ? "Guardando…" : "Guardar perfil"}
         </button>

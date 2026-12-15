@@ -84,21 +84,21 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
   return (
     <section
       aria-label={`Visualización en escena: ${artifact.title}`}
-      className="animate-specialist-enter glass-pill rounded-3xl border border-white/10 shadow-2xl flex flex-col overflow-hidden w-full h-[380px] sm:h-[440px] lg:h-[490px]"
+      className="animate-specialist-enter glass-pill rounded-3xl border border-fg/10 shadow-2xl flex flex-col overflow-hidden w-full h-[380px] sm:h-[440px] lg:h-[490px]"
     >
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 gap-2">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-fg/10 gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-            <h2 className="font-display text-sm sm:text-base font-medium text-white truncate">
+            <h2 className="font-display text-sm sm:text-base font-medium text-fg truncate">
               {artifact.title}
             </h2>
-            <span className="hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-slate-300 border border-white/10 shrink-0">
+            <span className="hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-fg/5 text-fg-2 border border-fg/10 shrink-0">
               {artifactAuthor(artifact)} · En escena
             </span>
           </div>
           {artifact.summary && (
-            <p className="text-[11px] text-slate-400 truncate mt-0.5">{artifact.summary}</p>
+            <p className="text-[11px] text-fg-2 truncate mt-0.5">{artifact.summary}</p>
           )}
         </div>
 
@@ -110,7 +110,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
                 aria-pressed={viewMode === "interactive"}
                 onClick={() => setViewMode("interactive")}
                 className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                  viewMode === "interactive" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
+                  viewMode === "interactive" ? "bg-amber-500/20 text-fg" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 Interactivo
@@ -120,7 +120,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
                 aria-pressed={viewMode === "svg"}
                 onClick={() => setViewMode("svg")}
                 className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-                  viewMode === "svg" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
+                  viewMode === "svg" ? "bg-amber-500/20 text-fg" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 SVG
@@ -133,7 +133,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
               type="button"
               onClick={downloadPng}
               aria-label="Descargar imagen PNG"
-              className="pressable px-2 py-1 rounded-lg text-[10px] font-medium text-slate-300 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+              className="pressable px-2 py-1 rounded-lg text-[10px] font-medium text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
               title="Descargar PNG"
             >
               PNG
@@ -143,7 +143,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
             type="button"
             onClick={downloadArtifact}
             aria-label={`Descargar visualización (${viewMode === "svg" && artifact.svg ? "SVG" : "HTML"})`}
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
             title={viewMode === "svg" && artifact.svg ? "Descargar SVG" : "Descargar HTML"}
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -152,7 +152,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
             type="button"
             onClick={onExpand}
             aria-label="Ampliar visualización a pantalla completa"
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
             title="Ampliar"
           >
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -161,7 +161,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Retirar visualización de la escena"
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
             title="Cerrar"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />

@@ -225,9 +225,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="Hace copia de seguridad y migra.")
     parser.add_argument("--mover-antiguas", action="store_true", help="Quita de tus carpetas las notas de memoria antiguas.")
     parser.add_argument("--rollback", type=Path, help="Ruta al manifest.json de la copia de seguridad.")
+    parser.add_argument(
+        "--limpiar-bloques", action="store_true",
+        help="Quita de tus notas los bloques %%%% ian:… %%%% (relaciones y anotaciones pasan a _ian/).",
+    )
     args = parser.parse_args(argv)
     if args.rollback:
         out = rollback(args.rollback)
+    elif args.limpiar_bloques:
+        _db, vault, _store = _build(Settings.from_env())
+        vault._ensure_git_identity()
+        out = vault.clean_managed_blocks()
     else:
         settings = Settings.from_env()
         out = apply(settings, move_old=args.mover_antiguas) if args.apply else plan(settings)

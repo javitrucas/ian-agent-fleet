@@ -140,9 +140,12 @@ def test_vault_gardening_normalizes_links_orphans_and_builds_mocs(tmp_path: Path
     meta_a, body_a = _parse_frontmatter(raw_a)
     # Personal notes only gain the provenance field; no invented title/area/status/summary.
     assert meta_a == {"origen": "personal"}
-    # The user's text is intact; the relation lives only inside the managed [!ian] block.
+    # The user's text is intact; the relation lives in the agentic zone, never inside the note.
     assert body_a.startswith("# Plan Hyrox\n\nEntreno carrera 8 km y trineo hyrox fuerza resistencia.\n" + HYROX_FILLER)
-    assert "%% ian:enlaces %%" in body_a and "[[Nutricion Hyrox]]" in body_a
+    assert "%% ian:" not in body_a and "[[Nutricion Hyrox]]" not in body_a
+    relations = vault.read_note("_ian/Sistema/Relaciones sugeridas.md")
+    assert relations["origin"] == "agente"
+    assert "[[Nutricion Hyrox]]" in relations["content"] and "[[Plan Hyrox]]" in relations["content"]
     assert "## Notas relacionadas" not in body_a
     assert "[[Bizcocho]]" not in body_a  # below threshold: no meaningless relation
 

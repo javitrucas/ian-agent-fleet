@@ -77,7 +77,7 @@ const FleetOrb: React.FC<OrbProps> = ({ agent, jobs, working, big, showSubagents
         <AgentOrb role={role} color={color} ring={profile.ringStyle} working={working} orbSize={orbSize} faceSize={faceSize} reducedMotion={reducedMotion} />
         {showSubagents && subRunning > 0 && (
           <span
-            className="absolute -top-1 -right-1 rounded-full bg-slate-900/90 border border-white/15 px-1.5 py-0.5 text-[10px] text-slate-200 font-mono-tabular"
+            className="absolute -top-1 -right-1 rounded-full bg-popover border border-fg/15 px-1.5 py-0.5 text-[10px] text-fg font-mono-tabular"
             title={`${subRunning} subagente(s) trabajando`}
           >
             +{subRunning}
@@ -85,12 +85,12 @@ const FleetOrb: React.FC<OrbProps> = ({ agent, jobs, working, big, showSubagents
         )}
       </span>
       <span className="text-center leading-tight">
-        <span className={`block font-display ${big ? "text-base" : "text-sm"} text-slate-100`}>{agent.name}</span>
-        <span className="block text-[11px] text-slate-400">{agent.profession}</span>
+        <span className={`block font-display ${big ? "text-base" : "text-sm"} text-fg`}>{agent.name}</span>
+        <span className="block text-[11px] text-fg-2">{agent.profession}</span>
       </span>
       <span
         className={`max-w-full truncate rounded-full px-2 py-0.5 text-[10.5px] ${
-          working ? "bg-emerald-500/15 text-emerald-200 border border-emerald-400/25" : "text-slate-500"
+          working ? "bg-emerald-500/15 text-ink-emerald border border-emerald-400/25" : "text-fg-3"
         }`}
         title={working ? doing : jobs?.last ? `Último: ${jobs.last.task}` : undefined}
       >
@@ -147,7 +147,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     return (
       <Suspense
         fallback={
-          <div className="flex-1 flex items-center justify-center text-slate-400">
+          <div className="flex-1 flex items-center justify-center text-fg-2">
             <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
           </div>
         }
@@ -178,8 +178,8 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
       <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-100">La flota</h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg">La flota</h1>
+            <p className="text-sm text-fg-2 mt-1">
               {agents === null
                 ? "Reuniendo a la flota…"
                 : workingCount > 0
@@ -187,7 +187,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                   : "Todos en calma. Toca una bolita para ver su actividad, logs y métricas."}
             </p>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 glass-pill rounded-full px-3 py-1.5 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-xs text-fg-2 glass-pill rounded-full px-3 py-1.5 cursor-pointer">
             <input
               type="checkbox"
               checked={showSubagents}
@@ -199,7 +199,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
         </div>
 
         {agents === null && (
-          <div className="flex items-center justify-center py-16 text-slate-400">
+          <div className="flex items-center justify-center py-16 text-fg-2">
             <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
           </div>
         )}

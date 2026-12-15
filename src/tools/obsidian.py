@@ -87,6 +87,10 @@ AUTO_LINK_EXCLUDED_FOLDERS = ("Papelera", "Trash", "Archivo", "_templates", "_as
 # filters "everything looks a bit alike" vaults where a fixed threshold alone links hubs.
 AUTO_LINK_OUTLIER_K = 1.5
 AUTO_LINK_MAX_PER_NOTE = 4
+# Ian never writes inside Javi's notes on his own: suggested relations and automatic annotations
+# live in the agentic zone and point at his notes with wikilinks (so Obsidian's graph shows them).
+AGENT_RELATIONS_NOTE = f"{AGENT_ZONE}/Sistema/Relaciones sugeridas.md"
+AGENT_ANNOTATIONS_DIR = f"{AGENT_ZONE}/Anotaciones"
 
 WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
 INLINE_TAG_RE = re.compile(r"(?:^|\s)#([A-Za-z_áéíóúñÁÉÍÓÚÑ][A-Za-z0-9_áéíóúñÁÉÍÓÚÑ-]*)")
@@ -147,6 +151,30 @@ def _title_key(text: str) -> str:
     cleaned = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii")
     cleaned = re.sub(r"[_\-.]+", " ", cleaned.lower())
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", "", cleaned)).strip()
+
+
+def _excerpt(body: str, limit: int = 160) -> str:
+    """First readable words of a note (no headings, marks, callouts or managed blocks)."""
+    text = strip_managed_blocks(body)
+    text = re.sub(r"%%.*?%%", " ", text, flags=re.DOTALL)
+    lines = []
+    for line in text.splitlines():
+        t = line.strip()
+        if not t or t.startswith("#") or re.match(r"^>\s*\[!", t) or t.startswith("|") or t.startswith("```"):
+            continue
+        t = re.sub(r"^[>\-*+]\s*(\[[ xX]\]\s*)?|^\d+[.)]\s*", "", t)
+        t = re.sub(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]", lambda m: m.group(2) or m.group(1), t)
+        t = re.sub(r"[*_`~]+", "", t)
+        if t:
+            lines.append(t)
+        if sum(len(x) for x in lines) > limit:
+            break
+    out = " ".join(lines)
+    return out[:limit].rstrip() + ("…" if len(out) > limit else "")
+
+
+def _text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _note_tags(meta: dict[str, Any], body: str) -> list[str]:
@@ -409,7 +437,7 @@ class ObsidianVaultService:
             rel = path.relative_to(self.vault_path).as_posix()
             if rel.startswith("_templates/"):
                 continue
-            meta, _ = _parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+            meta, body = _parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
             notes.append(
                 {
                     "path": rel,
@@ -419,6 +447,9 @@ class ObsidianVaultService:
                     "summary": str(meta.get("summary", "")),
                     "origin": note_origin(meta, rel),
                     "author": str(meta.get("autor") or ""),
+                    "mtime": path.stat().st_mtime,
+                    "excerpt": _excerpt(body),
+                    "aliases": [str(a) for a in (meta.get("aliases") or []) if str(a).strip()],
                 }
             )
         return {
@@ -461,6 +492,7 @@ class ObsidianVaultService:
 
     def _scan_vault(self, folders: list[str] | None = None) -> list[dict[str, Any]]:
         notes: list[dict[str, Any]] = []
+        agent_map = self._agent_link_map()
         for path in self._iter_markdown_files(folders):
             rel = path.relative_to(self.vault_path).as_posix()
             if rel.startswith("_templates/"):
@@ -468,8 +500,24 @@ class ObsidianVaultService:
             raw_text = path.read_text(encoding="utf-8", errors="replace")
             meta, body = _parse_frontmatter(raw_text)
             human, agent = _split_links(body)
-            notes.append({"path": path, "rel": rel, "meta": meta, "body": body, "human": human, "agent": agent})
+            extra = [stem for stem in agent_map.get(rel, []) if stem not in agent]
+            notes.append({"path": path, "rel": rel, "meta": meta, "body": body, "human": human, "agent": agent + extra})
         return notes
+
+    def _agent_link_map(self) -> dict[str, list[str]]:
+        """Active automatic relations (``note_links``), by note path → linked stems."""
+        if self.db is None or not hasattr(self.db, "list_note_links"):
+            return {}
+        out: dict[str, list[str]] = {}
+        try:
+            rows = self.db.list_note_links(status="active")
+        except Exception:  # noqa: BLE001
+            return {}
+        for row in rows:
+            src, dst = str(row["source"]), str(row["target"])
+            out.setdefault(src, []).append(Path(dst).stem)
+            out.setdefault(dst, []).append(Path(src).stem)
+        return out
 
     @staticmethod
     def _build_link_index(rels: list[str]) -> dict[str, list[str]]:
@@ -486,7 +534,7 @@ class ObsidianVaultService:
         """Build the vault graph from explicit links only (no tag-pair hairball).
 
         Edge kinds: ``wikilink`` (written by a person or on request, solid) and ``agente``
-        (auto-relations inside the managed `[!ian]` block, dashed and reviewable).
+        (automatic relations from ``note_links``, dashed and reviewable; never written in the note).
         """
         scanned = self._scan_vault([folder] if folder.strip() else None)
         if not include_agent_zone:
@@ -637,7 +685,64 @@ class ObsidianVaultService:
             "author": str(meta.get("autor") or ""),
             "frontmatter": meta,
             "content": body,
+            # The exact file, for the web editor (it edits text, never re-serialises Markdown).
+            "raw": raw,
+            "hash": _text_hash(raw),
+            "mtime": path.stat().st_mtime,
         }
+
+    # ------------------------------------------------------------------
+    # Direct edits from the web editor (the user's own hand)
+    # ------------------------------------------------------------------
+
+    def _editable_note_path(self, relative_path: str) -> Path:
+        rel = relative_path.strip().lstrip("/\\")
+        if not rel.lower().endswith(".md"):
+            raise ValueError("Solo se pueden editar notas Markdown (.md).")
+        target = self._resolve_safe_path(rel)
+        parts = target.relative_to(self.vault_path).parts
+        if any(p.startswith(".") for p in parts) or parts[0] == "_templates":
+            raise ValueError("Esa ruta no es una nota editable.")
+        return target
+
+    def save_note_text(self, relative_path: str, text: str, *, base_hash: str = "") -> dict[str, Any]:
+        """Write the note exactly as given (the editor sends the whole file).
+
+        ``base_hash`` is the hash the editor loaded; if the file changed underneath (an edit in
+        Obsidian synced meanwhile), nothing is written and the current version is returned.
+        """
+        target = self._editable_note_path(relative_path)
+        rel = target.relative_to(self.vault_path).as_posix()
+        if not target.exists():
+            return {"status": "not_found", "path": rel}
+        current = target.read_text(encoding="utf-8", errors="replace")
+        if base_hash and _text_hash(current) != base_hash:
+            return {"status": "conflict", "path": rel, "raw": current, "hash": _text_hash(current)}
+        if current == text:
+            return {"status": "noop", "path": rel, "hash": _text_hash(current)}
+        pre_commit = self._git_backup_before_write(f"editar {rel}")
+        target.write_text(text, encoding="utf-8")
+        commit = self._git_commit_if_dirty(f"{current_author()}: editar {rel}")
+        self._refresh_note_embedding(rel)
+        return {"status": "saved", "path": rel, "hash": _text_hash(text), "pre_edit_backup_commit": pre_commit, "commit": commit}
+
+    def create_blank_note(self, folder: str, title: str) -> dict[str, Any]:
+        """New empty note from the web: minimal frontmatter, the way Obsidian users keep them."""
+        clean_title = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|#^\[\]]+', " ", title or "")).strip() or "Sin título"
+        clean_folder = (folder or "00_Inbox").strip().strip("/") or "00_Inbox"
+        target = self._editable_note_path(f"{clean_folder}/{clean_title}.md")
+        n = 2
+        while target.exists():
+            target = self._editable_note_path(f"{clean_folder}/{clean_title} {n}.md")
+            n += 1
+        origin = ORIGIN_AGENT if is_agent_zone(clean_folder) else ORIGIN_PERSONAL
+        text = f"---\norigen: {origin}\ncreated: '{date.today().isoformat()}'\n---\n\n# {target.stem}\n\n"
+        pre_commit = self._git_backup_before_write(f"crear {target.name}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        rel = target.relative_to(self.vault_path).as_posix()
+        commit = self._git_commit_if_dirty(f"{current_author()}: crear {rel}")
+        return {"status": "created", "path": rel, "raw": text, "hash": _text_hash(text), "pre_edit_backup_commit": pre_commit, "commit": commit}
 
     def _find_entity(self, title: str, folder: str = "", *, include_agent_zone: bool = False) -> list[str]:
         """Exact entity match: same normalized title or alias anywhere in the vault.
@@ -806,8 +911,8 @@ class ObsidianVaultService:
 
         Modes: ``append_dated_section`` (``## AAAA-MM-DD — título``), ``append_to_list``
         (insert items into the list under ``## section_title`` without duplicates) and
-        ``replace_body``. Autonomous writers never touch the user's text: in personal or
-        requested notes they only append inside the managed ``[!ian]`` block.
+        ``replace_body``. Autonomous writers never touch personal or requested notes: what they
+        want to add goes to ``_ian/Anotaciones/<nota>.md``, which links back to the note.
         """
         target = self._resolve_safe_path(relative_path)
         if not target.exists() or not target.is_file():
@@ -826,19 +931,8 @@ class ObsidianVaultService:
             return {"status": "noop", "path": rel, "message": "Ese contenido ya estaba en la nota; no se ha duplicado."}
 
         if origin == ORIGIN_AGENT and owner != ORIGIN_AGENT:
-            heading = f"**{today}" + (f" — {section_title.strip()}" if section_title.strip() else "") + "**"
-            new_body = append_to_managed_block(body, "registro", [heading, *content.splitlines()])
-            pre_commit = self._git_backup_before_write(f"anotar en {rel}")
-            target.write_text(_render_markdown(meta, new_body), encoding="utf-8")
-            post_commit = self._git_commit_if_dirty(f"{author}: anotación automática en {rel}")
-            return {
-                "status": "updated",
-                "path": rel,
-                "mode": "managed_block",
-                "message": "Nota personal: Ian solo ha escrito dentro de su bloque [!ian].",
-                "pre_edit_backup_commit": pre_commit,
-                "commit": post_commit,
-            }
+            heading = today + (f" — {section_title.strip()}" if section_title.strip() else "")
+            return self._append_agent_annotation(rel, heading, content)
 
         added_items: list[str] | None = None
         if mode == "replace_body":
@@ -1226,8 +1320,8 @@ class ObsidianVaultService:
         """Stage 2 of Semantic Linking.
 
         On request (chat) it writes a normal `[[wikilink]]` under `## Notas relacionadas`.
-        Autonomous callers get a reviewable agent relation instead (managed `[!ian]` block +
-        `note_links` row); relations the user rejected are never re-created.
+        Autonomous callers get a reviewable agent relation instead (`note_links` row, listed in
+        `_ian/Sistema/Relaciones sugeridas.md`); relations the user rejected are never re-created.
         """
         src = self._resolve_safe_path(source_path)
         dst = self._resolve_safe_path(target_path)
@@ -1299,27 +1393,92 @@ class ObsidianVaultService:
     # ------------------------------------------------------------------
 
     def _render_agent_links(self, rel_path: str) -> bool:
-        """Re-render the `ian:enlaces` block of a note from the active `note_links` rows."""
+        """Keep automatic relations out of the note itself and refresh the agentic relations note.
+
+        Older versions wrote them inside the note (``%% ian:enlaces %%``); that block is removed
+        here. The relations live in ``note_links`` and in ``_ian/Sistema/Relaciones sugeridas.md``.
+        """
+        changed = False
         target = self._resolve_safe_path(rel_path)
-        if not target.exists() or self.db is None:
+        if target.exists() and target.is_file():
+            raw = target.read_text(encoding="utf-8", errors="replace")
+            meta, body = _parse_frontmatter(raw)
+            if read_managed_block(body, "enlaces"):
+                target.write_text(_render_markdown(meta, write_managed_block(body, "enlaces", [])), encoding="utf-8")
+                changed = True
+        return self._render_agent_relations_note() or changed
+
+    def _render_agent_relations_note(self) -> bool:
+        """``_ian/Sistema/Relaciones sugeridas.md``: every active automatic relation, as wikilinks."""
+        if self.db is None or not hasattr(self.db, "list_note_links"):
             return False
-        raw = target.read_text(encoding="utf-8", errors="replace")
-        meta, body = _parse_frontmatter(raw)
-        human_links = {k.lower() for k in _split_links(body)[0]}
         lines: list[str] = []
-        for row in self.db.list_note_links(rel_path, status="active"):
-            other = row["target"] if row["source"] == rel_path else row["source"]
-            other_stem = Path(other).stem
-            if other_stem.lower() in human_links or not (self.vault_path / other).exists():
+        for row in sorted(self.db.list_note_links(status="active"), key=lambda r: (r["source"], r["target"])):
+            a, b = str(row["source"]), str(row["target"])
+            if not (self.vault_path / a).exists() or not (self.vault_path / b).exists():
                 continue
             pct = f"{round(float(row.get('score') or 0) * 100)}%"
             reason = str(row.get("reason") or "relación temática").strip()
-            lines.append(f"- [[{other_stem}]] — {reason} · {pct}")
-        new_body = write_managed_block(body, "enlaces", lines)
-        if new_body.strip() == body.strip():
+            lines.append(f"- [[{Path(a).stem}]] ↔ [[{Path(b).stem}]] — {reason} · {pct}")
+        target = self.vault_path / AGENT_RELATIONS_NOTE
+        if not lines and not target.exists():
             return False
-        target.write_text(_render_markdown(meta, new_body), encoding="utf-8")
+        meta = {
+            "title": "Relaciones sugeridas",
+            "tags": ["sistema", "relaciones"],
+            "summary": "Notas tuyas que Ian cree relacionadas. Ian no escribe nada dentro de tus notas.",
+            "origen": ORIGIN_AGENT,
+            "autor": "librarian",
+        }
+        body = (
+            "# Relaciones sugeridas\n\n"
+            "Ian cree que estas notas tuyas están relacionadas. No escribe nada dentro de ellas: si una relación "
+            "te sirve, acéptala desde la web (añade el enlace en las dos notas) o descártala para que no vuelva.\n\n"
+            + ("\n".join(lines) if lines else "_Ahora mismo no hay ninguna sugerencia pendiente._")
+            + "\n"
+        )
+        if target.exists():
+            old_meta, old_body = _parse_frontmatter(target.read_text(encoding="utf-8", errors="replace"))
+            if old_body.strip() == body.strip():
+                return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(_render_markdown(meta, body), encoding="utf-8")
         return True
+
+    def _append_agent_annotation(self, rel: str, heading: str, content: str) -> dict[str, Any]:
+        """Automatic note about one of Javi's notes, written in ``_ian/Anotaciones/`` (never inside his note)."""
+        stem = Path(rel).stem
+        target = self.vault_path / AGENT_ANNOTATIONS_DIR / f"{stem}.md"
+        today = date.today().isoformat()
+        if target.exists():
+            meta, body = _parse_frontmatter(target.read_text(encoding="utf-8", errors="replace"))
+        else:
+            meta = {
+                "title": f"Anotaciones · {stem}",
+                "tags": ["anotaciones"],
+                "created": today,
+                "summary": f"Lo que Ian ha ido anotando por su cuenta sobre [[{stem}]].",
+                "origen": ORIGIN_AGENT,
+                "autor": current_author(),
+                "sobre": f"[[{stem}]]",
+            }
+            body = f"# Anotaciones sobre [[{stem}]]\n\nIan apunta aquí lo que quiere añadir a tu nota sin tocarla.\n"
+        meta["updated"] = today
+        body = f"{body.rstrip()}\n\n## {heading}\n\n{content.strip()}\n"
+        pre_commit = self._git_backup_before_write(f"anotar sobre {rel}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(_render_markdown(meta, body), encoding="utf-8")
+        ann_rel = target.relative_to(self.vault_path).as_posix()
+        post_commit = self._git_commit_if_dirty(f"{current_author()}: anotación sobre {rel} en {ann_rel}")
+        return {
+            "status": "updated",
+            "path": ann_rel,
+            "about": rel,
+            "mode": "agent_annotation",
+            "message": f"Nota personal: Ian no la toca; lo ha apuntado en {ann_rel}.",
+            "pre_edit_backup_commit": pre_commit,
+            "commit": post_commit,
+        }
 
     def _linkable(self, rel_path: str) -> bool:
         if is_agent_zone(rel_path) or rel_path.split("/", 1)[0] in AUTO_LINK_EXCLUDED_FOLDERS:
@@ -1453,6 +1612,35 @@ class ObsidianVaultService:
             self._render_agent_links(rel)
         commit = self._git_commit_if_dirty(f"usuario: acepta relación {a_rel} <-> {b_rel}", origin=ORIGIN_PERSONAL)
         return {"status": "accepted", "source_path": a_rel, "target_path": b_rel, "commit": commit}
+
+    def clean_managed_blocks(self) -> dict[str, Any]:
+        """One-off cleanup: take every ``%% ian:… %%`` block out of Javi's notes.
+
+        Relations stay in ``note_links`` (and the relations note); automatic annotations move to
+        ``_ian/Anotaciones/``. His own text is not touched.
+        """
+        cleaned: list[str] = []
+        moved: list[str] = []
+        pre_commit = self._git_backup_before_write("quitar bloques de Ian de tus notas")
+        for path in self._iter_markdown_files():
+            rel = path.relative_to(self.vault_path).as_posix()
+            if is_agent_zone(rel) or rel.startswith("_templates/"):
+                continue
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            if "%% ian:" not in raw:
+                continue
+            meta, body = _parse_frontmatter(raw)
+            log = [ln for ln in read_managed_block(body, "registro")]
+            if any(ln.strip() for ln in log):
+                text = "\n".join(ln[2:-2] if ln.startswith("**") and ln.endswith("**") else ln for ln in log).strip()
+                ann = self._append_agent_annotation(rel, "Anotaciones anteriores (estaban dentro de tu nota)", text)
+                moved.append(ann["path"])
+            new_body = strip_managed_blocks(body)
+            path.write_text(_render_markdown(meta, new_body), encoding="utf-8")
+            cleaned.append(rel)
+        self._render_agent_relations_note()
+        commit = self._git_commit_if_dirty("memoria: quita los bloques de Ian de tus notas (ahora viven en _ian/)", origin=ORIGIN_AGENT)
+        return {"status": "ok", "notas_limpias": cleaned, "anotaciones": moved, "pre_edit_backup_commit": pre_commit, "commit": commit}
 
     def get_note_relations(self, rel_path: str) -> dict[str, Any]:
         """Everything the context panel needs: outgoing links, backlinks, agent relations,

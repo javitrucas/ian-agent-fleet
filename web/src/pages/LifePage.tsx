@@ -144,7 +144,7 @@ const Card: React.FC<{
 }> = ({ title, icon, action, className = "", children }) => (
   <section className={`glass-pill rounded-3xl p-4 sm:p-5 flex flex-col gap-3 ${className}`}>
     <header className="flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
+      <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-fg-2">
         {icon}
         {title}
       </h2>
@@ -152,7 +152,7 @@ const Card: React.FC<{
         <button
           type="button"
           onClick={action.onClick}
-          className="pressable text-[11px] text-amber-300 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-full px-2 py-0.5"
+          className="pressable text-[11px] text-ink-amber hover:text-ink-amber focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-full px-2 py-0.5"
         >
           {action.label}
         </button>
@@ -226,16 +226,16 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
       <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-5">
         <div className="flex items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-100">Tu vida</h1>
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg">Tu vida</h1>
             {data && (
-              <p className="text-sm text-slate-400 mt-1 first-letter:uppercase">
+              <p className="text-sm text-fg-2 mt-1 first-letter:uppercase">
                 {data.now.weekday}, {Number(data.now.date.slice(8, 10))} {MONTHS[Number(data.now.date.slice(5, 7)) - 1]}
               </p>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               {location?.city && (
-                <span className="glass-pill rounded-full px-2.5 py-1 inline-flex items-center gap-1.5 text-slate-200">
-                  <MapPin className="w-3 h-3 text-amber-300" aria-hidden="true" />
+                <span className="glass-pill rounded-full px-2.5 py-1 inline-flex items-center gap-1.5 text-fg">
+                  <MapPin className="w-3 h-3 text-ink-amber" aria-hidden="true" />
                   {[location.city, location.country].filter(Boolean).join(", ")}
                 </span>
               )}
@@ -243,12 +243,12 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                 type="button"
                 onClick={handleUseMyLocation}
                 disabled={locating}
-                className="pressable rounded-full px-2.5 py-1 border border-amber-400/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 inline-flex items-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                className="pressable rounded-full px-2.5 py-1 border border-amber-400/30 bg-amber-500/10 text-ink-amber hover:bg-amber-500/20 inline-flex items-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
               >
                 {locating ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <MapPin className="w-3 h-3" aria-hidden="true" />}
                 Usar mi ubicación
               </button>
-              {locateFailed && <span className="text-rose-300">No pude leer la ubicación (¿permiso denegado?).</span>}
+              {locateFailed && <span className="text-ink-rose">No pude leer la ubicación (¿permiso denegado?).</span>}
             </div>
           </div>
           <button
@@ -256,19 +256,19 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             onClick={load}
             disabled={loading}
             aria-label="Actualizar"
-            className="pressable glass-pill rounded-full min-w-[42px] min-h-[42px] flex items-center justify-center text-slate-300 hover:text-white disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+            className="pressable glass-pill rounded-full min-w-[42px] min-h-[42px] flex items-center justify-center text-fg-2 hover:text-fg disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
 
         {!data && loading && (
-          <div className="flex items-center gap-2 text-slate-400 text-sm py-10 justify-center">
+          <div className="flex items-center gap-2 text-fg-2 text-sm py-10 justify-center">
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Preparando tu resumen…
           </div>
         )}
         {!data && failed && (
-          <p className="text-sm text-rose-300 py-6 text-center">No he podido cargar el resumen. Prueba a actualizar.</p>
+          <p className="text-sm text-ink-rose py-6 text-center">No he podido cargar el resumen. Prueba a actualizar.</p>
         )}
 
         {data && (
@@ -282,7 +282,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
               >
                 {todayEvents.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] text-amber-300 font-medium">Hoy</p>
+                    <p className="text-[11px] text-ink-amber font-medium">Hoy</p>
                     {todayEvents.map((ev) => (
                       <EventRow key={ev.id} ev={ev} tz={tz} />
                     ))}
@@ -290,7 +290,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                 )}
                 {upcoming.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[11px] text-slate-400 font-medium">Próximos días</p>
+                    <p className="text-[11px] text-fg-2 font-medium">Próximos días</p>
                     {upcoming.map((ev) => (
                       <EventRow key={ev.id} ev={ev} tz={tz} />
                     ))}
@@ -303,24 +303,24 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
               <Card title="Tiempo" icon={<CloudSun className="w-3.5 h-3.5" aria-hidden="true" />}>
                 <div className="flex items-baseline gap-3">
                   {data.weather.current.temperature_c !== undefined && data.weather.current.temperature_c !== null && (
-                    <span className="font-display text-4xl text-slate-100">{Math.round(data.weather.current.temperature_c)}°</span>
+                    <span className="font-display text-4xl text-fg">{Math.round(data.weather.current.temperature_c)}°</span>
                   )}
-                  <span className="text-sm text-slate-300">
+                  <span className="text-sm text-fg-2">
                     {data.weather.current.condition}
-                    <span className="block text-xs text-slate-400">{data.weather.location}</span>
+                    <span className="block text-xs text-fg-2">{data.weather.location}</span>
                   </span>
                 </div>
                 {data.weather.daily.length > 0 && (
                   <div className="grid grid-cols-3 gap-2">
                     {data.weather.daily.map((d) => (
-                      <div key={d.date} className="rounded-2xl bg-white/[0.04] px-2.5 py-2 text-center">
-                        <p className="text-[11px] text-slate-400">{formatWhen(d.date, tz).split(" · ")[0]}</p>
-                        <p className="text-sm text-slate-200 font-mono-tabular">
+                      <div key={d.date} className="rounded-2xl bg-fg/[0.04] px-2.5 py-2 text-center">
+                        <p className="text-[11px] text-fg-2">{formatWhen(d.date, tz).split(" · ")[0]}</p>
+                        <p className="text-sm text-fg font-mono-tabular">
                           {d.temp_min_c !== undefined && d.temp_min_c !== null ? Math.round(d.temp_min_c) : "–"}°/
                           {d.temp_max_c !== undefined && d.temp_max_c !== null ? Math.round(d.temp_max_c) : "–"}°
                         </p>
                         {d.precipitation_prob_max_pct ? (
-                          <p className="text-[10px] text-sky-300">{d.precipitation_prob_max_pct}% lluvia</p>
+                          <p className="text-[10px] text-ink-sky">{d.precipitation_prob_max_pct}% lluvia</p>
                         ) : null}
                       </div>
                     ))}
@@ -338,8 +338,8 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                 <ul className="space-y-1.5">
                   {data.reminders.items.slice(0, 6).map((r) => (
                     <li key={r.id} className="flex items-start justify-between gap-2 text-sm">
-                      <span className="text-slate-200">🔔 {r.title}</span>
-                      {r.due_at && <span className="text-[11px] text-slate-400 shrink-0">{formatWhen(r.due_at, tz)}</span>}
+                      <span className="text-fg">🔔 {r.title}</span>
+                      {r.due_at && <span className="text-[11px] text-fg-2 shrink-0">{formatWhen(r.due_at, tz)}</span>}
                     </li>
                   ))}
                 </ul>
@@ -350,12 +350,12 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
               <Card title="Esperan tu confirmación" icon={<ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />}>
                 <ul className="space-y-1.5">
                   {data.approvals.items.slice(0, 5).map((a) => (
-                    <li key={a.id} className="text-sm text-slate-200 line-clamp-2">
+                    <li key={a.id} className="text-sm text-fg line-clamp-2">
                       ⏳ {a.summary}
                     </li>
                   ))}
                 </ul>
-                <p className="text-[11px] text-slate-400">Respóndele «confirmo» o «cancela» en el chat.</p>
+                <p className="text-[11px] text-fg-2">Respóndele «confirmo» o «cancela» en el chat.</p>
               </Card>
             )}
 
@@ -364,11 +364,11 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                 {healthStats.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {healthStats.map(([k, v]) => (
-                      <div key={k} className="rounded-2xl bg-white/[0.04] px-2.5 py-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wide">{HEALTH_LABELS[k].label}</p>
-                        <p className="text-base text-slate-100 font-mono-tabular">
+                      <div key={k} className="rounded-2xl bg-fg/[0.04] px-2.5 py-2">
+                        <p className="text-[10px] text-fg-2 uppercase tracking-wide">{HEALTH_LABELS[k].label}</p>
+                        <p className="text-base text-fg font-mono-tabular">
                           {typeof v === "number" ? Math.round(v * 10) / 10 : v}
-                          {HEALTH_LABELS[k].unit ? <span className="text-xs text-slate-400"> {HEALTH_LABELS[k].unit}</span> : null}
+                          {HEALTH_LABELS[k].unit ? <span className="text-xs text-fg-2"> {HEALTH_LABELS[k].unit}</span> : null}
                         </p>
                       </div>
                     ))}
@@ -378,11 +378,11 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                   <ul className="space-y-1.5">
                     {data.health!.activities!.map((a, i) => (
                       <li key={a.id ?? i} className="flex items-center justify-between gap-2 text-sm">
-                        <span className="text-slate-200 inline-flex items-center gap-1.5 min-w-0">
-                          <Activity className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                        <span className="text-fg inline-flex items-center gap-1.5 min-w-0">
+                          <Activity className="w-3.5 h-3.5 text-ink-emerald shrink-0" aria-hidden="true" />
                           <span className="truncate">{a.label || a.name || a.sport_type}</span>
                         </span>
-                        <span className="text-[11px] text-slate-400 shrink-0 font-mono-tabular">
+                        <span className="text-[11px] text-fg-2 shrink-0 font-mono-tabular">
                           {[
                             a.start_time_local ? formatWhen(a.start_time_local.replace(" ", "T"), tz).split(" ").slice(0, 3).join(" ") : "",
                             a.label ? "" : a.duration_min ? `${Math.round(a.duration_min)} min` : "",
@@ -416,12 +416,12 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                 {(data.finance.top_categories?.length || 0) > 0 && (
                   <ul className="space-y-1.5">
                     {data.finance.top_categories!.slice(0, 4).map((c) => (
-                      <li key={c.group} className="text-xs text-slate-300">
+                      <li key={c.group} className="text-xs text-fg-2">
                         <div className="flex justify-between">
                           <span>{c.group}</span>
                           <span className="font-mono-tabular">{Math.round(c.total_eur)} €</span>
                         </div>
-                        <div className="h-1 rounded-full bg-white/[0.06] mt-1 overflow-hidden">
+                        <div className="h-1 rounded-full bg-fg/[0.06] mt-1 overflow-hidden">
                           <div className="h-full rounded-full bg-emerald-400/70" style={{ width: `${Math.min(100, c.percentage)}%` }} />
                         </div>
                       </li>
@@ -438,7 +438,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                 action={{ label: "Abrir taller", onClick: () => onOpenDrawer("workshop") }}
               >
                 {data.taller.active > 0 && (
-                  <p className="text-[11px] text-emerald-300">
+                  <p className="text-[11px] text-ink-emerald">
                     ● {data.taller.active} {data.taller.active === 1 ? "tarea en marcha" : "tareas en marcha"}
                   </p>
                 )}
@@ -446,10 +446,10 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                   {data.taller.tasks.slice(0, 5).map((t) => (
                     <li key={t.id} className="text-sm min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-slate-200 line-clamp-1">{t.title}</span>
+                        <span className="text-fg line-clamp-1">{t.title}</span>
                         <TaskBadge label={t.status_label || t.status} active={!!t.active} />
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-fg-2">
                         {t.branch && (
                           <span className="inline-flex items-center gap-1 font-mono truncate max-w-[180px]">
                             <GitBranch className="w-3 h-3" aria-hidden="true" />
@@ -463,7 +463,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                             href={t.pr_url}
                             target="_blank"
                             rel="noreferrer noopener"
-                            className="inline-flex items-center gap-0.5 text-amber-300 hover:text-amber-200"
+                            className="inline-flex items-center gap-0.5 text-ink-amber hover:text-ink-amber"
                           >
                             PR{t.pr_number ? ` #${t.pr_number}` : ""}
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -486,10 +486,10 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                   {data.schedules.items.map((s) => (
                     <li key={s.id} className="flex items-start justify-between gap-2 text-sm">
                       <span className="min-w-0">
-                        <span className="block text-slate-200 truncate">{s.name}</span>
-                        {s.agent_name && <span className="block text-[11px] text-slate-500 truncate">{s.agent_name}</span>}
+                        <span className="block text-fg truncate">{s.name}</span>
+                        {s.agent_name && <span className="block text-[11px] text-fg-3 truncate">{s.agent_name}</span>}
                       </span>
-                      {s.next_run_local && <span className="text-[11px] text-slate-400 shrink-0 text-right">{s.next_run_local}</span>}
+                      {s.next_run_local && <span className="text-[11px] text-fg-2 shrink-0 text-right">{s.next_run_local}</span>}
                     </li>
                   ))}
                 </ul>
@@ -508,10 +508,10 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                       <button
                         type="button"
                         onClick={() => (onOpenNote ? onOpenNote(n.path) : onOpenDrawer("notes"))}
-                        className="pressable w-full text-left rounded-xl px-2 py-1.5 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                        className="pressable w-full text-left rounded-xl px-2 py-1.5 hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                       >
-                        <span className="block text-sm text-slate-200 truncate">{n.title}</span>
-                        <span className="block text-[11px] text-slate-400 truncate">
+                        <span className="block text-sm text-fg truncate">{n.title}</span>
+                        <span className="block text-[11px] text-fg-2 truncate">
                           {n.updated}
                           {n.summary ? ` · ${n.summary}` : ""}
                         </span>
@@ -537,7 +537,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
 const TaskBadge: React.FC<{ label: string; active: boolean }> = ({ label, active }) => (
   <span
     className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] border ${
-      active ? "bg-emerald-500/10 border-emerald-400/25 text-emerald-200" : "bg-white/[0.04] border-white/10 text-slate-300"
+      active ? "bg-emerald-500/10 border-emerald-400/25 text-ink-emerald" : "bg-fg/[0.04] border-fg/10 text-fg-2"
     }`}
   >
     {label}
@@ -552,7 +552,7 @@ const CheckBadge: React.FC<{ label: string; status: string }> = ({ label, status
   return (
     <span
       className={`rounded-full px-1.5 py-0.5 border ${
-        ok ? "border-emerald-400/25 text-emerald-200" : bad ? "border-rose-400/30 text-rose-200" : "border-white/10 text-slate-300"
+        ok ? "border-emerald-400/25 text-ink-emerald" : bad ? "border-rose-400/30 text-ink-rose" : "border-fg/10 text-fg-2"
       }`}
     >
       {label} {ok ? "✓" : bad ? "✗" : "…"}
@@ -562,21 +562,21 @@ const CheckBadge: React.FC<{ label: string; status: string }> = ({ label, status
 };
 
 const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="rounded-2xl bg-white/[0.04] px-2.5 py-2">
-    <p className="text-[10px] text-slate-400 uppercase tracking-wide">{label}</p>
-    <p className="text-base text-slate-100 font-mono-tabular">{value}</p>
+  <div className="rounded-2xl bg-fg/[0.04] px-2.5 py-2">
+    <p className="text-[10px] text-fg-2 uppercase tracking-wide">{label}</p>
+    <p className="text-base text-fg font-mono-tabular">{value}</p>
   </div>
 );
 
 const EventRow: React.FC<{ ev: LifeEvent; tz: string }> = ({ ev, tz }) => (
   <div className="flex items-start justify-between gap-2 text-sm">
     <span className="min-w-0">
-      <span className="block text-slate-200 truncate">{ev.title}</span>
-      {ev.location && <span className="block text-[11px] text-slate-400 truncate">📍 {ev.location}</span>}
+      <span className="block text-fg truncate">{ev.title}</span>
+      {ev.location && <span className="block text-[11px] text-fg-2 truncate">📍 {ev.location}</span>}
     </span>
-    <span className="text-[11px] text-slate-400 shrink-0 text-right">
+    <span className="text-[11px] text-fg-2 shrink-0 text-right">
       {formatWhen(ev.start, tz)}
-      {ev.calendar_name && <span className="block text-[10px] text-slate-500">{ev.calendar_name}</span>}
+      {ev.calendar_name && <span className="block text-[10px] text-fg-3">{ev.calendar_name}</span>}
     </span>
   </div>
 );

@@ -22,12 +22,12 @@ const Section: React.FC<{ title: string; count?: number; hint?: string; icon: Re
   children,
 }) => (
   <section className="space-y-1.5">
-    <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+    <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-2">
       {icon}
       {title}
-      {typeof count === "number" && <span className="ml-auto font-mono-tabular text-slate-500 normal-case">{count}</span>}
+      {typeof count === "number" && <span className="ml-auto font-mono-tabular text-fg-3 normal-case">{count}</span>}
     </h4>
-    {hint && <p className="text-[10.5px] text-slate-500 leading-snug">{hint}</p>}
+    {hint && <p className="text-[10.5px] text-fg-3 leading-snug">{hint}</p>}
     {children}
   </section>
 );
@@ -45,15 +45,15 @@ const LinkRow: React.FC<{ card: NoteRelationCard; onOpen: (p: string) => void }>
     <button
       type="button"
       onClick={() => onOpen(card.path!)}
-      className="pressable w-full text-left rounded-lg px-2 py-1.5 hover:bg-white/[0.05] flex items-center gap-2 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+      className="pressable w-full text-left rounded-lg px-2 py-1.5 hover:bg-fg/[0.05] flex items-center gap-2 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
       title={card.summary || card.title}
     >
       <OriginDot origin={card.origin} path={card.path} />
       <span className="truncate">{card.title}</span>
     </button>
   ) : (
-    <p className="px-2 py-1.5 text-xs text-slate-500 flex items-center gap-2" title="Enlace a una nota que todavía no existe">
-      <span className="w-1.5 h-1.5 rounded-full border border-slate-500 shrink-0" aria-hidden="true" />
+    <p className="px-2 py-1.5 text-xs text-fg-3 flex items-center gap-2" title="Enlace a una nota que todavía no existe">
+      <span className="w-1.5 h-1.5 rounded-full border border-fg-3 shrink-0" aria-hidden="true" />
       <span className="truncate italic">{card.title}</span>
     </p>
   );
@@ -72,14 +72,14 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
 
   if (!relations) {
     return (
-      <div className="p-4 text-xs text-slate-500 flex items-center gap-2">
+      <div className="p-4 text-xs text-fg-3 flex items-center gap-2">
         {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
         {loading ? "Cargando conexiones…" : "Abre una nota para ver sus conexiones."}
       </div>
     );
   }
 
-  const empty = (text: string) => <p className="px-2 text-[11px] text-slate-500">{text}</p>;
+  const empty = (text: string) => <p className="px-2 text-[11px] text-fg-3">{text}</p>;
   const humanBacklinks = relations.backlinks.filter((c) => originOf(c.origin, c.path || "") !== "agente");
   const indexBacklinks = relations.backlinks.filter((c) => originOf(c.origin, c.path || "") === "agente");
   const total = relations.outgoing.length + humanBacklinks.length + relations.agent_links.length;
@@ -87,13 +87,13 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
   return (
     <div className="p-4 space-y-5">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-slate-300">
-          <span className="font-semibold text-white">{total}</span> conexiones
+        <p className="text-xs text-fg-2">
+          <span className="font-semibold text-fg">{total}</span> conexiones
         </p>
         <button
           type="button"
           onClick={onShowGraph}
-          className="pressable min-h-[30px] px-2.5 rounded-full text-[11px] border border-white/10 text-slate-300 hover:text-white hover:bg-white/[0.05] inline-flex items-center gap-1.5"
+          className="pressable min-h-[30px] px-2.5 rounded-full text-[11px] border border-fg/10 text-fg-2 hover:text-fg hover:bg-fg/[0.05] inline-flex items-center gap-1.5"
         >
           <GitFork className="w-3 h-3" aria-hidden="true" /> Ver en el grafo
         </button>
@@ -106,12 +106,12 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
       <Section title="Enlazan aquí" count={humanBacklinks.length} icon={<ArrowDownLeft className="w-3 h-3" aria-hidden="true" />}>
         {humanBacklinks.length ? humanBacklinks.map((c) => <LinkRow key={c.path} card={c} onOpen={onOpen} />) : empty("Ninguna nota enlaza aquí todavía.")}
         {indexBacklinks.length > 0 && (
-          <p className="px-2 pt-1 text-[10.5px] text-slate-500 leading-snug">
+          <p className="px-2 pt-1 text-[10.5px] text-fg-3 leading-snug">
             También aparece en{" "}
             {indexBacklinks.map((c, i) => (
               <React.Fragment key={c.path}>
                 {i > 0 && ", "}
-                <button type="button" onClick={() => c.path && onOpen(c.path)} className="text-violet-300/90 hover:text-violet-200 underline-offset-2 hover:underline">
+                <button type="button" onClick={() => c.path && onOpen(c.path)} className="text-ink-indigo/90 hover:text-ink-indigo underline-offset-2 hover:underline">
                   {c.title.replace(/^Mapa de Contenidos · /, "índice ")}
                 </button>
               </React.Fragment>
@@ -124,7 +124,7 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
       <Section
         title="Sugeridas por Ian"
         count={relations.agent_links.length}
-        icon={<Sparkles className="w-3 h-3 text-violet-300" aria-hidden="true" />}
+        icon={<Sparkles className="w-3 h-3 text-ink-indigo" aria-hidden="true" />}
         hint={
           relations.agent_links.length
             ? "Ian las añadió solo. Mantén las que tengan sentido; las que quites no volverán a aparecer."
@@ -137,18 +137,18 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
                 <button
                   type="button"
                   onClick={() => c.path && onOpen(c.path)}
-                  className="text-left text-xs font-medium text-slate-100 hover:text-white flex items-center gap-2 w-full"
+                  className="text-left text-xs font-medium text-fg hover:text-fg flex items-center gap-2 w-full"
                 >
                   <OriginDot origin={c.origin} path={c.path} />
                   <span className="truncate">{c.title}</span>
                 </button>
-                {c.reason && <p className="text-[11px] text-slate-400 leading-snug">{c.reason}</p>}
+                {c.reason && <p className="text-[11px] text-fg-2 leading-snug">{c.reason}</p>}
                 {typeof c.score === "number" && (
                   <div className="flex items-center gap-2" title={`Similitud ${Math.round(c.score * 100)}%`}>
-                    <div className="h-1 flex-1 rounded-full bg-white/[0.06] overflow-hidden">
+                    <div className="h-1 flex-1 rounded-full bg-fg/[0.06] overflow-hidden">
                       <div className="h-full rounded-full bg-violet-300/70" style={{ width: `${Math.round(c.score * 100)}%` }} />
                     </div>
-                    <span className="font-mono-tabular text-[10px] text-slate-500">{Math.round(c.score * 100)}%</span>
+                    <span className="font-mono-tabular text-[10px] text-fg-3">{Math.round(c.score * 100)}%</span>
                   </div>
                 )}
                 <div className="flex gap-1.5 pt-0.5">
@@ -156,7 +156,7 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
                     type="button"
                     disabled={!!busy}
                     onClick={() => c.path && review(c.path, "accept")}
-                    className="pressable flex-1 min-h-[30px] rounded-lg text-[11px] bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 hover:bg-emerald-500/25 inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                    className="pressable flex-1 min-h-[30px] rounded-lg text-[11px] bg-emerald-500/15 border border-emerald-400/30 text-ink-emerald hover:bg-emerald-500/25 inline-flex items-center justify-center gap-1 disabled:opacity-50"
                     title="Convertirla en un enlace normal en ambas notas"
                   >
                     {busy === `${c.path}:accept` ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Check className="w-3 h-3" aria-hidden="true" />}
@@ -166,7 +166,7 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
                     type="button"
                     disabled={!!busy}
                     onClick={() => c.path && review(c.path, "reject")}
-                    className="pressable flex-1 min-h-[30px] rounded-lg text-[11px] bg-rose-500/10 border border-rose-400/25 text-rose-200 hover:bg-rose-500/20 inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                    className="pressable flex-1 min-h-[30px] rounded-lg text-[11px] bg-rose-500/10 border border-rose-400/25 text-ink-rose hover:bg-rose-500/20 inline-flex items-center justify-center gap-1 disabled:opacity-50"
                     title="Quitarla y que Ian no la vuelva a sugerir"
                   >
                     {busy === `${c.path}:reject` ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <X className="w-3 h-3" aria-hidden="true" />}
@@ -186,18 +186,18 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
           hint="Notas con contenido parecido. Enlázalas tú si tiene sentido."
         >
           {relations.suggestions.map((c) => (
-            <div key={c.path} className="flex items-center gap-1 rounded-lg hover:bg-white/[0.03]">
+            <div key={c.path} className="flex items-center gap-1 rounded-lg hover:bg-fg/[0.03]">
               <div className="flex-1 min-w-0">
                 <LinkRow card={c} onOpen={onOpen} />
               </div>
-              {typeof c.score === "number" && <span className="font-mono-tabular text-[10px] text-slate-500">{Math.round(c.score * 100)}%</span>}
+              {typeof c.score === "number" && <span className="font-mono-tabular text-[10px] text-fg-3">{Math.round(c.score * 100)}%</span>}
               <button
                 type="button"
                 disabled={!!busy}
                 onClick={() => c.path && review(c.path, "link")}
                 aria-label={`Enlazar con ${c.title}`}
                 title="Enlazar"
-                className="pressable w-7 h-7 rounded-lg text-slate-400 hover:text-amber-200 hover:bg-amber-500/10 flex items-center justify-center disabled:opacity-50"
+                className="pressable w-7 h-7 rounded-lg text-fg-2 hover:text-ink-amber hover:bg-amber-500/10 flex items-center justify-center disabled:opacity-50"
               >
                 {busy === `${c.path}:link` ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <Plus className="w-3.5 h-3.5" aria-hidden="true" />}
               </button>
@@ -220,17 +220,17 @@ export const NoteContextPanel: React.FC<NoteContextPanelProps> = ({ relations, h
 
       {history && history.length > 0 && (
         <Section title="Historial" icon={<GitCommitHorizontal className="w-3 h-3" aria-hidden="true" />}>
-          <ol className="relative ml-1.5 border-l border-white/10 space-y-2.5 pl-3">
+          <ol className="relative ml-1.5 border-l border-fg/10 space-y-2.5 pl-3">
             {history.slice(0, 8).map((h) => {
               const meta = ORIGIN_META[h.origin] || ORIGIN_META.personal;
               const who = h.origin === "personal" ? "Tú" : agentName(h.agent) || (h.origin === "agente" ? "Ian" : "Agente");
               return (
                 <li key={h.sha} className="relative">
                   <span className={`absolute -left-[17px] top-1 w-2 h-2 rounded-full ${meta.dot}`} aria-hidden="true" />
-                  <p className="text-[11px] text-slate-200 leading-snug">
-                    <span className="font-medium">{who}</span> <span className="text-slate-500">· {relativeDay(h.date)}</span>
+                  <p className="text-[11px] text-fg leading-snug">
+                    <span className="font-medium">{who}</span> <span className="text-fg-3">· {relativeDay(h.date)}</span>
                   </p>
-                  <p className="text-[10.5px] text-slate-500 truncate" title={h.subject}>
+                  <p className="text-[10.5px] text-fg-3 truncate" title={h.subject}>
                     {h.subject.replace(/^[a-záéíóú ()]+:\s*/i, "")}
                   </p>
                 </li>

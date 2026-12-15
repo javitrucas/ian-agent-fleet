@@ -143,17 +143,17 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
   }, [nodes, links]);
 
   if (!layout) {
-    return <p className="text-xs text-slate-400 py-8 text-center">Sin datos suficientes para el diagrama Sankey.</p>;
+    return <p className="text-xs text-fg-2 py-8 text-center">Sin datos suficientes para el diagrama Sankey.</p>;
   }
 
   const activeLinkItem = activeIdx !== null ? layout.computedLinks.find((l) => l.idx === activeIdx) || null : null;
 
   return (
     <div className="space-y-2">
-      <div className="min-h-[20px] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="min-h-[20px] flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-2">
         <span>Flujo patrimonial (Ingresos → Macro → Categorías)</span>
         {activeLinkItem && (
-          <span className="font-mono-tabular text-amber-200">
+          <span className="font-mono-tabular text-ink-amber">
             {activeLinkItem.lk.source} → {activeLinkItem.targetLabel}: {eur(activeLinkItem.lk.value)} ({activeLinkItem.pctOfIncome}%)
           </span>
         )}
@@ -257,7 +257,7 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
   }, [pts]);
 
   if (!chart) {
-    return <p className="text-xs text-slate-400 py-8 text-center">Sin datos diarios.</p>;
+    return <p className="text-xs text-fg-2 py-8 text-center">Sin datos diarios.</p>;
   }
 
   const hoveredPt = activeDay !== null ? pts.find((p) => p.day === activeDay) || null : null;
@@ -266,16 +266,16 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-3 text-slate-400">
+        <div className="flex items-center gap-3 text-fg-2">
           <span className="flex items-center gap-1.5">
             <span className="w-3 h-0.5 bg-amber-400 inline-block" aria-hidden="true" /> Acumulado mes
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 border-t border-dashed border-slate-400 inline-block" aria-hidden="true" /> Media histórica
+            <span className="w-3 h-0.5 border-t border-dashed border-fg-3 inline-block" aria-hidden="true" /> Media histórica
           </span>
         </div>
         {headerPt && (
-          <span className="font-mono-tabular text-amber-200">
+          <span className="font-mono-tabular text-ink-amber">
             Día {headerPt.day}: +{eur(headerPt.daily_spend)} · Acum:{" "}
             {headerPt.cumulative_spend !== null ? eur(headerPt.cumulative_spend) : "—"} (Hist:{" "}
             {eur(headerPt.hist_avg_cumulative)})
@@ -475,16 +475,16 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="finances-drawer-title" maxWidthClass="max-w-5xl">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5 border-b border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5 border-b border-fg/10">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-300">
+          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-ink-emerald">
             <Wallet className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 id="finances-drawer-title" className="font-display text-lg font-semibold tracking-tight text-white">
+            <h2 id="finances-drawer-title" className="font-display text-lg font-semibold tracking-tight text-fg">
               Finanzas
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-fg-2">
               {data?.mode === "mock" ? "Simulador" : "Google Sheets (solo lectura)"} · Periodo {data?.selected_month || "—"}
             </p>
           </div>
@@ -496,7 +496,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             value={selectedMonth || data?.selected_month || ""}
             onChange={(e) => onChangeMonth(e.target.value)}
             style={{ backgroundColor: "var(--surface-select)" }}
-            className="border border-white/15 rounded-xl px-3 py-1.5 text-xs font-mono-tabular text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+            className="border border-fg/15 rounded-xl px-3 py-1.5 text-xs font-mono-tabular text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           >
             {(data?.available_months || []).map((m) => (
               <option key={m} value={m} style={{ backgroundColor: "var(--surface-select)" }}>
@@ -508,7 +508,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             type="button"
             onClick={onRefresh}
             aria-label="Actualizar métricas financieras"
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             title="Actualizar"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
@@ -517,7 +517,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar panel de finanzas"
-            className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             title="Cerrar (Esc)"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -530,60 +530,60 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
           <div className="space-y-4 animate-pulse" aria-live="polite" aria-label="Cargando métricas financieras…">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-24 rounded-2xl border border-white/10 bg-white/[0.03]" />
+                <div key={i} className="h-24 rounded-2xl border border-fg/10 bg-fg/[0.03]" />
               ))}
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="h-72 rounded-2xl border border-white/10 bg-white/[0.03]" />
-              <div className="h-72 rounded-2xl border border-white/10 bg-white/[0.03]" />
+              <div className="h-72 rounded-2xl border border-fg/10 bg-fg/[0.03]" />
+              <div className="h-72 rounded-2xl border border-fg/10 bg-fg/[0.03]" />
             </div>
           </div>
         ) : !data || !k ? (
-          <p className="text-sm text-slate-400">No hay datos financieros disponibles.</p>
+          <p className="text-sm text-fg-2">No hay datos financieros disponibles.</p>
         ) : (
           <div className={`space-y-6 transition-opacity duration-150 ${loading ? "opacity-65" : "opacity-100"}`}>
             {/* KPI Summary Strip with hairline dividers and vs-history deltas */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400/70 to-transparent" />
                 <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Ingresos</p>
+                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-fg-2">Ingresos</p>
                   {incomeDelta && (
                     <span
                       className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
-                        incomeDelta.diff >= 0 ? "bg-emerald-500/12 text-emerald-300" : "bg-rose-500/12 text-rose-300"
+                        incomeDelta.diff >= 0 ? "bg-emerald-500/12 text-ink-emerald" : "bg-rose-500/12 text-ink-rose"
                       }`}
                     >
                       {incomeDelta.text}
                     </span>
                   )}
                 </div>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-amber-200 mt-1.5">{eur(k.total_income)}</p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-ink-amber mt-1.5">{eur(k.total_income)}</p>
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-fg-2 mt-1 truncate">
                   Hist: {eur(k.hist_avg_income)}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-rose-400/65 to-transparent" />
                 <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Consumo</p>
+                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-fg-2">Consumo</p>
                   {consumptionDelta && (
                     <span
                       className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
                         consumptionDelta.diff <= 0
-                          ? "bg-emerald-500/12 text-emerald-300"
-                          : "bg-rose-500/12 text-rose-300"
+                          ? "bg-emerald-500/12 text-ink-emerald"
+                          : "bg-rose-500/12 text-ink-rose"
                       }`}
                     >
                       {consumptionDelta.text}
                     </span>
                   )}
                 </div>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-slate-100 mt-1.5">
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-fg mt-1.5">
                   {eur(k.total_consumption)}
                 </p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-fg-2 mt-1 truncate">
                   {monthInProgress && k.hist_consumption_to_date
                     ? `Hist. a día ${k.elapsed_days}: ${eur(k.hist_consumption_to_date)}`
                     : `Hist: ${eur(k.hist_avg_consumption)}`}
@@ -592,37 +592,37 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
 
               <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400/80 to-transparent" />
-                <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-ink-emerald flex items-center gap-1">
                   <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Ahorro
                 </p>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-emerald-300 mt-1.5">
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-ink-emerald mt-1.5">
                   {k.total_income > 0 ? `${k.savings_rate_pct.toFixed(1)}%` : "—"}
                 </p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-emerald-200 mt-1 truncate">
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-ink-emerald mt-1 truncate">
                   {k.total_income > 0
                     ? `${eur(k.net_savings)} · Inv ${eur(k.total_investment)}`
                     : "Sin ingresos este mes todavía"}
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
                 <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/70 to-transparent" />
                 <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-slate-400">Gasto/día</p>
+                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-fg-2">Gasto/día</p>
                   {dailyDelta && (
                     <span
                       className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
                         dailyDelta.diff <= 0
-                          ? "bg-emerald-500/12 text-emerald-300"
-                          : "bg-rose-500/12 text-rose-300"
+                          ? "bg-emerald-500/12 text-ink-emerald"
+                          : "bg-rose-500/12 text-ink-rose"
                       }`}
                     >
                       {dailyDelta.text}
                     </span>
                   )}
                 </div>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-slate-100 mt-1.5">{eur(k.daily_avg)}</p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-slate-400 mt-1 truncate">
+                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-fg mt-1.5">{eur(k.daily_avg)}</p>
+                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-fg-2 mt-1 truncate">
                   Media hist. del mes: {eur(k.hist_avg_daily)}/día
                 </p>
               </div>
@@ -630,26 +630,26 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
 
             {/* 4-Chart Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200 mb-3">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg mb-3">
                   Diagrama Sankey (Entradas vs Salidas)
                 </h3>
                 <SankeyChart data={data} />
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200 mb-3">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg mb-3">
                   Timeline Acumulativo Diario (Días 1–31)
                 </h3>
                 <CumulativeTimelineChart data={data} />
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
                     Categorías (Mes vs Media Histórica)
                   </h3>
-                  <span className="text-[10px] text-slate-400">Sup: Mes · Inf: Hist</span>
+                  <span className="text-[10px] text-fg-2">Sup: Mes · Inf: Hist</span>
                 </div>
                 <div className="space-y-2.5">
                   {topCats.map((cat) => {
@@ -658,10 +658,10 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                     return (
                       <div key={cat.category} className="space-y-1">
                         <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="text-slate-200 font-medium truncate">{cat.category}</span>
-                          <span className="font-mono-tabular text-slate-300 shrink-0">
+                          <span className="text-fg font-medium truncate">{cat.category}</span>
+                          <span className="font-mono-tabular text-fg-2 shrink-0">
                             {eur(cat.month_total)}{" "}
-                            <span className="text-slate-400 text-[10px]">({cat.pct_of_total}%)</span>
+                            <span className="text-fg-2 text-[10px]">({cat.pct_of_total}%)</span>
                           </span>
                         </div>
                         <div className="space-y-1">
@@ -684,7 +684,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                             style={{ backgroundColor: "var(--chart-bar-track)" }}
                           >
                             <div
-                              className="h-full w-full rounded-full bg-slate-500/60 transition-transform duration-200"
+                              className="h-full w-full rounded-full bg-fg-3/60 transition-transform duration-200"
                               style={{
                                 transform: `scaleX(${histRatio})`,
                                 transformOrigin: "left center",
@@ -699,8 +699,8 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 flex flex-col justify-between space-y-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5 flex flex-col justify-between space-y-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
                   Ritmo Semanal y Días Sin Gasto
                 </h3>
                 <div className="space-y-4">
@@ -712,8 +712,8 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                     return (
                       <div key={bucket.label} className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="text-slate-200">{bucket.label}</span>
-                          <span className="font-mono-tabular text-slate-300 shrink-0">
+                          <span className="text-fg">{bucket.label}</span>
+                          <span className="font-mono-tabular text-fg-2 shrink-0">
                             {eur(bucket.total)} · {bucket.pct}% ({bucket.count} movs)
                           </span>
                         </div>
@@ -731,7 +731,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                             }}
                           />
                         </div>
-                        <p className="font-mono-tabular text-[11px] text-slate-400">
+                        <p className="font-mono-tabular text-[11px] text-fg-2">
                           Ticket medio: {eur(bucket.avg_ticket)}
                         </p>
                       </div>
@@ -739,21 +739,21 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                   })}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/10">
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-fg/10">
                   <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/25 p-3">
-                    <p className="text-[11px] text-emerald-300">Días sin gasto (No-Spend)</p>
-                    <p className="font-mono-tabular text-xl font-semibold text-emerald-200 mt-0.5">
+                    <p className="text-[11px] text-ink-emerald">Días sin gasto (No-Spend)</p>
+                    <p className="font-mono-tabular text-xl font-semibold text-ink-emerald mt-0.5">
                       {data.weekly_rhythm.no_spend_days}{" "}
-                      <span className="text-xs font-normal text-emerald-300">
+                      <span className="text-xs font-normal text-ink-emerald">
                         / {data.weekly_rhythm.total_days} d
                       </span>
                     </p>
                   </div>
-                  <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3">
-                    <p className="text-[11px] text-slate-400">Días con gasto</p>
-                    <p className="font-mono-tabular text-xl font-semibold text-slate-200 mt-0.5">
+                  <div className="rounded-xl bg-fg/[0.03] border border-fg/10 p-3">
+                    <p className="text-[11px] text-fg-2">Días con gasto</p>
+                    <p className="font-mono-tabular text-xl font-semibold text-fg mt-0.5">
                       {data.weekly_rhythm.spend_days}{" "}
-                      <span className="text-xs font-normal text-slate-400">/ {data.weekly_rhythm.total_days} d</span>
+                      <span className="text-xs font-normal text-fg-2">/ {data.weekly_rhythm.total_days} d</span>
                     </p>
                   </div>
                 </div>
@@ -762,17 +762,17 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
 
             {/* Recent transactions hairline ledger */}
             {recentTx.length > 0 && (
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-3">
+              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
                       Movimientos ({filteredTx.length}{filteredTx.length !== recentTx.length ? ` / ${recentTx.length}` : ""})
                     </h3>
                     <span
                       className={`text-[11px] font-mono-tabular px-2 py-0.5 rounded-full border ${
                         filteredTxTotal >= 0
-                          ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
-                          : "border-white/10 bg-white/[0.03] text-slate-300"
+                          ? "border-emerald-400/30 bg-emerald-500/10 text-ink-emerald"
+                          : "border-fg/10 bg-fg/[0.03] text-fg-2"
                       }`}
                     >
                       Neto: {filteredTxTotal >= 0 ? "+" : ""}
@@ -786,14 +786,14 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                       value={txQuery}
                       onChange={(e) => setTxQuery(e.target.value)}
                       placeholder="Buscar concepto…"
-                      className="w-full sm:w-44 bg-white/[0.03] border border-white/10 rounded-full px-3 py-1.5 sm:py-1 text-xs text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      className="w-full sm:w-44 bg-fg/[0.03] border border-fg/10 rounded-full px-3 py-1.5 sm:py-1 text-xs text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                     />
                     <select
                       aria-label="Filtrar movimientos por categoría"
                       value={txCategory}
                       onChange={(e) => setTxCategory(e.target.value)}
                       style={{ backgroundColor: "var(--surface-select)" }}
-                      className="w-full sm:w-auto border border-white/15 rounded-full px-3 py-1.5 sm:py-1 text-xs text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      className="w-full sm:w-auto border border-fg/15 rounded-full px-3 py-1.5 sm:py-1 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
                     >
                       <option value="">Todas las categorías</option>
                       {txCategories.map((c) => (
@@ -807,7 +807,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                 <div className="overflow-x-auto max-h-64 overflow-y-auto">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="text-left text-slate-400 border-b border-white/10">
+                      <tr className="text-left text-fg-2 border-b border-fg/10">
                         <th className="py-2 pr-3 font-medium">Fecha</th>
                         <th className="py-2 pr-3 font-medium">Concepto</th>
                         <th className="py-2 pr-3 font-medium">Categoría</th>
@@ -818,7 +818,7 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                     <tbody>
                       {filteredTx.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="py-6 text-center text-slate-400">
+                          <td colSpan={5} className="py-6 text-center text-fg-2">
                             No hay movimientos que coincidan con el filtro.
                           </td>
                         </tr>
@@ -826,18 +826,18 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
                         filteredTx.map((tx, idx) => {
                           const isIncome = tx.tipo?.toLowerCase().includes("ingreso");
                           return (
-                            <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-white/5 last:border-0 hover:bg-white/[0.02]">
-                              <td className="py-2 pr-3 font-mono-tabular text-slate-400 whitespace-nowrap">{tx.fecha}</td>
-                              <td className="py-2 pr-3 text-slate-100 max-w-[220px] truncate">{tx.concepto}</td>
+                            <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-fg/5 last:border-0 hover:bg-fg/[0.02]">
+                              <td className="py-2 pr-3 font-mono-tabular text-fg-2 whitespace-nowrap">{tx.fecha}</td>
+                              <td className="py-2 pr-3 text-fg max-w-[220px] truncate">{tx.concepto}</td>
                               <td className="py-2 pr-3 whitespace-nowrap">
-                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/8 text-slate-300">
+                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-fg/[0.04] border border-fg/8 text-fg-2">
                                   {tx.categoria}
                                 </span>
                               </td>
-                              <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{tx.metodo}</td>
+                              <td className="py-2 pr-3 text-fg-2 whitespace-nowrap">{tx.metodo}</td>
                               <td
                                 className={`py-2 text-right font-mono-tabular whitespace-nowrap font-medium ${
-                                  isIncome ? "text-emerald-300" : "text-slate-100"
+                                  isIncome ? "text-ink-emerald" : "text-fg"
                                 }`}
                               >
                                 {isIncome ? "+" : ""}

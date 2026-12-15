@@ -94,23 +94,23 @@ export const DataChart: React.FC<DataChartProps> = ({ title, subtitle, option, t
     <figure className={`min-w-0 ${className}`}>
       <figcaption className="flex items-start justify-between gap-2">
         <span className="min-w-0">
-          <span className="block text-[12px] font-medium text-slate-200">{title}</span>
-          {subtitle && <span className="block text-[11px] text-slate-400">{subtitle}</span>}
+          <span className="block text-[12px] font-medium text-fg">{title}</span>
+          {subtitle && <span className="block text-[11px] text-fg-2">{subtitle}</span>}
         </span>
         <button
           type="button"
           onClick={() => setShowTable((v) => !v)}
           aria-pressed={showTable}
-          className="pressable shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+          className="pressable shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-2 hover:text-fg hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
         >
           <Table2 className="w-3 h-3" aria-hidden="true" />
           {showTable ? "Gráfica" : "Tabla"}
         </button>
       </figcaption>
       {showTable ? (
-        <div className="mt-2 max-h-[240px] overflow-auto rounded-xl border border-white/[0.06]">
+        <div className="mt-2 max-h-[240px] overflow-auto rounded-xl border border-fg/[0.06]">
           <table className="w-full text-[11px] font-mono-tabular">
-            <thead className="sticky top-0 bg-slate-900/90 text-slate-400">
+            <thead className="sticky top-0 bg-popover text-fg-2">
               <tr>
                 {table.columns.map((c) => (
                   <th key={c} scope="col" className="text-left font-medium px-2 py-1">
@@ -119,9 +119,9 @@ export const DataChart: React.FC<DataChartProps> = ({ title, subtitle, option, t
                 ))}
               </tr>
             </thead>
-            <tbody className="text-slate-200">
+            <tbody className="text-fg">
               {table.rows.map((row, i) => (
-                <tr key={i} className="border-t border-white/[0.04]">
+                <tr key={i} className="border-t border-fg/[0.04]">
                   {row.map((cell, j) => (
                     <td key={j} className="px-2 py-1 whitespace-nowrap">
                       {cell === null || cell === undefined || cell === "" ? "—" : cell}

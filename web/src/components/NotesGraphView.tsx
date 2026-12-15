@@ -318,7 +318,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
 
   if (!graph || graph.nodes.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-slate-400">
+      <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-fg-2">
         Aún no hay notas para dibujar el grafo.
       </div>
     );
@@ -334,13 +334,13 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
 
   const chip = (on: boolean) =>
     `pressable min-h-[30px] px-2.5 rounded-full text-[11px] border inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
-      on ? "bg-white/[0.08] border-white/20 text-slate-100" : "bg-transparent border-white/10 text-slate-500 hover:text-slate-300"
+      on ? "bg-fg/[0.08] border-fg/20 text-fg" : "bg-transparent border-fg/10 text-fg-3 hover:text-fg-2"
     }`;
 
   return (
     <div className="relative flex-1 min-h-[420px] flex flex-col">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-white/8">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-fg/8">
         <div className="glass-pill rounded-xl p-0.5 flex text-[11px]" role="group" aria-label="Alcance del grafo">
           <button
             type="button"
@@ -348,7 +348,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
             disabled={!selectedNotePath}
             onClick={() => chooseScope("local")}
             className={`pressable min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-40 ${
-              effectiveScope === "local" ? "bg-amber-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+              effectiveScope === "local" ? "bg-amber-500/25 text-fg font-medium" : "text-fg-2 hover:text-fg"
             }`}
             title="Solo la nota abierta y sus conexiones"
           >
@@ -359,7 +359,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
             aria-pressed={effectiveScope === "global"}
             onClick={() => chooseScope("global")}
             className={`pressable min-h-[30px] px-2.5 rounded-lg inline-flex items-center gap-1.5 ${
-              effectiveScope === "global" ? "bg-amber-500/25 text-white font-medium" : "text-slate-400 hover:text-white"
+              effectiveScope === "global" ? "bg-amber-500/25 text-fg font-medium" : "text-fg-2 hover:text-fg"
             }`}
           >
             <Globe2 className="w-3.5 h-3.5" aria-hidden="true" /> Todo el vault
@@ -373,7 +373,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
                 type="button"
                 aria-pressed={depth === d}
                 onClick={() => setDepth(d)}
-                className={`pressable min-h-[30px] px-2.5 rounded-lg ${depth === d ? "bg-white/10 text-white" : "text-slate-400 hover:text-white"}`}
+                className={`pressable min-h-[30px] px-2.5 rounded-lg ${depth === d ? "bg-fg/10 text-fg" : "text-fg-2 hover:text-fg"}`}
                 title={d === 1 ? "Conexiones directas" : "Conexiones de las conexiones"}
               >
                 {d === 1 ? "Directas" : "+ 2º nivel"}
@@ -388,7 +388,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
           Sugeridas por Ian
         </button>
         <button type="button" aria-pressed={showAgentZone} onClick={() => setShowAgentZone((v) => !v)} className={chip(showAgentZone)}>
-          <Sparkles className="w-3 h-3 text-violet-300" aria-hidden="true" /> Notas de Ian
+          <Sparkles className="w-3 h-3 text-ink-indigo" aria-hidden="true" /> Notas de Ian
         </button>
         {(["personal", "pedido"] as const).map((o) => (
           <button
@@ -403,7 +403,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
           </button>
         ))}
         <div className="relative ml-auto">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <Search className="w-3.5 h-3.5 text-fg-3 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="search"
             value={query}
@@ -417,10 +417,10 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
             }}
             placeholder="Ir a una nota…"
             aria-label="Buscar una nota en el grafo"
-            className="w-40 bg-white/[0.03] border border-white/10 rounded-full pl-7 pr-3 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+            className="w-40 bg-fg/[0.03] border border-fg/10 rounded-full pl-7 pr-3 py-1.5 text-[11px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
           />
           {matches.length > 0 && (
-            <ul className="absolute right-0 top-full mt-1 z-20 w-64 rounded-xl border border-white/10 bg-slate-950/95 backdrop-blur p-1 shadow-xl">
+            <ul className="absolute right-0 top-full mt-1 z-20 w-64 rounded-xl border border-fg/10 bg-popover backdrop-blur p-1 shadow-xl">
               {matches.map((m) => (
                 <li key={m.id}>
                   <button
@@ -430,11 +430,11 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
                       setScope("local");
                       setQuery("");
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-200 hover:bg-white/[0.06] flex items-center gap-2"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-fg hover:bg-fg/[0.06] flex items-center gap-2"
                   >
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ background: folderColor(m.folder) }} aria-hidden="true" />
                     <span className="truncate">{m.title}</span>
-                    <span className="ml-auto text-[10px] text-slate-500 shrink-0">{folderLabel(m.folder)}</span>
+                    <span className="ml-auto text-[10px] text-fg-3 shrink-0">{folderLabel(m.folder)}</span>
                   </button>
                 </li>
               ))}
@@ -563,36 +563,36 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
 
         {effectiveScope === "local" && nodes.length <= 1 && (
           <div className="absolute inset-x-0 top-1/2 translate-y-6 text-center px-6 pointer-events-none">
-            <p className="text-sm text-slate-300">Esta nota todavía no tiene conexiones.</p>
-            <p className="text-xs text-slate-500 mt-1">En el panel de la derecha verás notas parecidas que puedes enlazar.</p>
+            <p className="text-sm text-fg-2">Esta nota todavía no tiene conexiones.</p>
+            <p className="text-xs text-fg-3 mt-1">En el panel de la derecha verás notas parecidas que puedes enlazar.</p>
           </div>
         )}
 
         {/* Hover card */}
         {(hoveredNode || hoverEdge) && (
-          <div className="absolute top-3 right-3 w-64 rounded-xl border border-white/10 bg-slate-950/90 backdrop-blur px-3 py-2.5 shadow-xl pointer-events-none">
+          <div className="absolute top-3 right-3 w-64 rounded-xl border border-fg/10 bg-popover backdrop-blur px-3 py-2.5 shadow-xl pointer-events-none">
             {hoveredNode ? (
               <>
-                <p className="text-xs font-semibold text-white leading-snug">{hoveredNode.title}</p>
-                <p className="text-[10.5px] text-slate-400 mt-0.5 flex items-center gap-1.5">
+                <p className="text-xs font-semibold text-fg leading-snug">{hoveredNode.title}</p>
+                <p className="text-[10.5px] text-fg-2 mt-0.5 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full" style={{ background: folderColor(hoveredNode.folder) }} aria-hidden="true" />
                   {folderLabel(hoveredNode.folder)} · {ORIGIN_META[originOf(hoveredNode.origin, hoveredNode.id)].short} ·{" "}
                   {neighbors.get(hoveredNode.id)?.size || 0} conexiones
                 </p>
-                {hoveredNode.summary && <p className="text-[11px] text-slate-300 mt-1.5 line-clamp-3">{hoveredNode.summary}</p>}
-                <p className="text-[10px] text-amber-300/80 mt-1.5">Clic para abrirla</p>
+                {hoveredNode.summary && <p className="text-[11px] text-fg-2 mt-1.5 line-clamp-3">{hoveredNode.summary}</p>}
+                <p className="text-[10px] text-ink-amber/80 mt-1.5">Clic para abrirla</p>
               </>
             ) : hoverEdge ? (
               <>
-                <p className="text-[11px] font-semibold text-violet-200 flex items-center gap-1.5">
+                <p className="text-[11px] font-semibold text-ink-indigo flex items-center gap-1.5">
                   <Sparkles className="w-3 h-3" aria-hidden="true" /> Relación sugerida por Ian
                 </p>
-                <p className="text-[11px] text-slate-200 mt-1">
+                <p className="text-[11px] text-fg mt-1">
                   {nodeById.get(hoverEdge.source)?.title} ↔ {nodeById.get(hoverEdge.target)?.title}
                 </p>
-                {hoverEdge.reason && <p className="text-[11px] text-slate-400 mt-1">{hoverEdge.reason}</p>}
+                {hoverEdge.reason && <p className="text-[11px] text-fg-2 mt-1">{hoverEdge.reason}</p>}
                 {typeof hoverEdge.score === "number" && (
-                  <p className="text-[10px] text-slate-500 mt-1">Similitud {Math.round(hoverEdge.score * 100)}% · revísala desde la nota</p>
+                  <p className="text-[10px] text-fg-3 mt-1">Similitud {Math.round(hoverEdge.score * 100)}% · revísala desde la nota</p>
                 )}
               </>
             ) : null}
@@ -612,7 +612,7 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
               onClick={fn}
               aria-label={label}
               title={label}
-              className="pressable w-8 h-8 rounded-lg bg-slate-950/80 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center"
+              className="pressable w-8 h-8 rounded-lg bg-popover border border-fg/10 text-fg-2 hover:text-fg flex items-center justify-center"
             >
               <Icon className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -620,19 +620,19 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
         </div>
 
         {/* Legend */}
-        <div className="absolute bottom-3 left-3 max-w-[260px] rounded-xl border border-white/10 bg-slate-950/85 backdrop-blur text-[10.5px] text-slate-300 shadow-lg">
+        <div className="absolute bottom-3 left-3 max-w-[260px] rounded-xl border border-fg/10 bg-popover backdrop-blur text-[10.5px] text-fg-2 shadow-lg">
           <button
             type="button"
             onClick={() => setLegendOpen((v) => !v)}
             aria-expanded={legendOpen}
-            className="w-full px-2.5 py-1.5 flex items-center gap-1.5 text-slate-400 hover:text-white"
+            className="w-full px-2.5 py-1.5 flex items-center gap-1.5 text-fg-2 hover:text-fg"
           >
             <Info className="w-3 h-3" aria-hidden="true" />
             {nodes.length} notas · {edges.length} conexiones
-            {agentEdgeCount > 0 && <span className="text-violet-300">({agentEdgeCount} de Ian)</span>}
+            {agentEdgeCount > 0 && <span className="text-ink-indigo">({agentEdgeCount} de Ian)</span>}
           </button>
           {legendOpen && (
-            <div className="px-2.5 pb-2.5 space-y-2 border-t border-white/8 pt-2">
+            <div className="px-2.5 pb-2.5 space-y-2 border-t border-fg/8 pt-2">
               <div className="space-y-1">
                 <p className="flex items-center gap-2">
                   <svg width="22" height="6" aria-hidden="true">
@@ -669,11 +669,11 @@ export const NotesGraphView: React.FC<NotesGraphViewProps> = ({ graph, selectedN
                 {folderLegend.slice(0, 9).map(([f, c]) => (
                   <span key={f} className="flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full" style={{ background: folderColor(f) }} aria-hidden="true" />
-                    {folderLabel(f)} <span className="text-slate-500">{c}</span>
+                    {folderLabel(f)} <span className="text-fg-3">{c}</span>
                   </span>
                 ))}
               </div>
-              <p className="text-slate-500">Tamaño = nº de conexiones · rueda para zoom · arrastra para moverte</p>
+              <p className="text-fg-3">Tamaño = nº de conexiones · rueda para zoom · arrastra para moverte</p>
             </div>
           )}
         </div>

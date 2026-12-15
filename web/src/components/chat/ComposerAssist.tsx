@@ -114,9 +114,9 @@ export const ComposerAssistMenu: React.FC<{ assist: Assist }> = ({ assist }) => 
     <div
       role="listbox"
       aria-label={isAgents ? "Elegir especialista" : "Comandos"}
-      className="dropdown-panel absolute left-2 right-2 sm:right-auto sm:w-80 bottom-full mb-2 glass-dropdown rounded-2xl p-1.5 shadow-2xl z-30 border border-white/10 max-h-72 overflow-y-auto"
+      className="dropdown-panel absolute left-2 right-2 sm:right-auto sm:w-80 bottom-full mb-2 glass-dropdown rounded-2xl p-1.5 shadow-2xl z-30 border border-fg/10 max-h-72 overflow-y-auto"
     >
-      <p className="px-2 pt-1 pb-1.5 text-[10px] uppercase tracking-wider text-slate-500">
+      <p className="px-2 pt-1 pb-1.5 text-[10px] uppercase tracking-wider text-fg-3">
         {isAgents ? "Hablar directamente con…" : "Comandos rápidos"}
       </p>
       {assist.items.map((item, idx) => {
@@ -133,20 +133,20 @@ export const ComposerAssistMenu: React.FC<{ assist: Assist }> = ({ assist }) => 
               assist.pick(item);
             }}
             className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-left ${
-              selected ? "bg-amber-500/15 border border-amber-400/30" : "border border-transparent hover:bg-white/[0.05]"
+              selected ? "bg-amber-500/15 border border-amber-400/30" : "border border-transparent hover:bg-fg/[0.05]"
             }`}
           >
             {item.type === "agent" ? (
               <>
                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.agent.color }} />
-                <span className="text-xs text-slate-100 font-medium">{item.agent.name}</span>
-                <span className="text-[11px] text-slate-400 truncate">{item.agent.profession}</span>
+                <span className="text-xs text-fg font-medium">{item.agent.name}</span>
+                <span className="text-[11px] text-fg-2 truncate">{item.agent.profession}</span>
               </>
             ) : (
               <>
-                <item.command.icon className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                <span className="text-xs text-slate-100 font-mono">{item.command.label}</span>
-                <span className="text-[11px] text-slate-400 truncate">{item.command.hint}</span>
+                <item.command.icon className="w-3.5 h-3.5 text-ink-amber shrink-0" aria-hidden="true" />
+                <span className="text-xs text-fg font-mono">{item.command.label}</span>
+                <span className="text-[11px] text-fg-2 truncate">{item.command.hint}</span>
               </>
             )}
           </button>

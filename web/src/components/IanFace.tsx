@@ -904,21 +904,21 @@ export const IanFace: React.FC<IanFaceProps> = ({
   const statusFeedbackBlock = (
     <div aria-live="polite" className="min-h-[28px] mt-1.5 flex flex-col items-center justify-center gap-1.5 px-2 w-full">
       {state === "listening" && (
-        <div className="glass-pill px-3 py-1 rounded-full text-[11px] text-amber-200 flex items-center gap-2 border-amber-400/40">
+        <div className="glass-pill px-3 py-1 rounded-full text-[11px] text-ink-amber flex items-center gap-2 border-amber-400/40">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
           <span>{callActive ? "Llamada activa" : "Escuchando…"}</span>
         </div>
       )}
 
       {state === "speaking" && (
-        <div className="glass-pill px-3 py-1 rounded-full text-[11px] text-emerald-200 flex items-center gap-2 border-emerald-400/35">
+        <div className="glass-pill px-3 py-1 rounded-full text-[11px] text-ink-emerald flex items-center gap-2 border-emerald-400/35">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
           <span>{primaryProfile.name}</span>
           {onInterruptVoice && (
             <button
               type="button"
               onClick={onInterruptVoice}
-              className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10.5px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+              className="pressable px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-ink-rose text-[10.5px] hover:bg-rose-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
             >
               Cortar voz
             </button>
@@ -927,14 +927,14 @@ export const IanFace: React.FC<IanFaceProps> = ({
       )}
 
       {state === "error" && (
-        <div className="glass-pill px-3 py-1 rounded-2xl text-[11px] text-rose-200 flex items-center gap-2 border-rose-500/50 bg-rose-500/10 max-w-full">
+        <div className="glass-pill px-3 py-1 rounded-2xl text-[11px] text-ink-rose flex items-center gap-2 border-rose-500/50 bg-rose-500/10 max-w-full">
           <span aria-hidden="true" className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
           <span className="truncate">{errorMessage || "Error procesando la petición."}</span>
           {onRetry && (
             <button
               type="button"
               onClick={onRetry}
-              className="pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-rose-100 text-[10.5px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+              className="pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-ink-rose text-[10.5px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               Reintentar
@@ -968,7 +968,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
                 : primaryProfile.profession;
 
       return (
-        <div className="relative flex flex-col select-none w-full gap-1.5 px-3 py-2 border-b border-white/8 bg-white/[0.015]">
+        <div className="relative flex flex-col select-none w-full gap-1.5 px-3 py-2 border-b border-fg/8 bg-fg/[0.015]">
           <div className="flex items-center justify-between gap-2.5 w-full min-h-[48px]">
             {/* Focal agent compact button (~48px height, saves ~220px for chat on mobile) */}
             <button
@@ -1014,7 +1014,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
 
               <div className="min-w-0 leading-tight">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[13px] font-semibold text-white truncate" translate="no">
+                  <span className="text-[13px] font-semibold text-fg truncate" translate="no">
                     {primaryProfile.name}
                   </span>
                   {state !== "idle" && (
@@ -1024,7 +1024,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     />
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400 truncate max-w-[150px] flex items-center gap-1">
+                <p className="text-[11px] text-fg-2 truncate max-w-[150px] flex items-center gap-1">
                   {isBusy && mobileActivity?.tool && (
                     <ToolPropBadge activity={mobileActivity} color={primaryProfile.color} compact animate={!reducedMotion} />
                   )}
@@ -1385,7 +1385,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
                 <div className="flex flex-col items-center leading-tight pointer-events-none">
                   <span
                     translate="no"
-                    className="text-[11px] font-medium text-slate-300 group-hover:text-white transition-colors"
+                    className="text-[11px] font-medium text-fg-2 group-hover:text-fg transition-colors"
                   >
                     {prof.name}
                   </span>
