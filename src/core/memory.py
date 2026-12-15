@@ -771,6 +771,18 @@ class PreferenceMemoryStore:
         )
 
         sections: list[str] = []
+        # Javi's own profile (Yo.md › Sobre mí): few facts, confirmed by him, always on.
+        if self.directory is not None:
+            try:
+                profile = self.directory.profile_facts()
+            except Exception:  # noqa: BLE001
+                logger.debug("No se pudo leer Yo.md para el prompt", exc_info=True)
+                profile = []
+            if profile:
+                sections.append(
+                    "\nSOBRE JAVI (de su nota Yo.md; lo ha confirmado él, úsalo como hecho):\n"
+                    + "\n".join(f"- {item}" for item in profile)
+                )
         if prefs:
             lines = ["\nREGLAS APRENDIDAS (aplícalas siempre; las más recientes prevalecen):"]
             for p in prefs[-12:]:
