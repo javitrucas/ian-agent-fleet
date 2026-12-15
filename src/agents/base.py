@@ -401,6 +401,11 @@ class SpecialistAgent:
                     or "429" in err_low
                     or "resource_exhausted" in err_low
                     or "quota" in err_low
+                    or "503" in err_low
+                    or "unavailable" in err_low
+                    or "high demand" in err_low
+                    or "timeout" in err_low
+                    or isinstance(exc, TimeoutError)
                 ):
                     active_model = (
                         self.settings.gemini_model

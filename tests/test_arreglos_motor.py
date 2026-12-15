@@ -288,3 +288,19 @@ def test_schedule_service_and_snapshot_follow_location(in_cork: None, tmp_path: 
         assert snap.timezone_name == "Europe/Dublin"
     finally:
         db.close()
+
+
+def test_antigravity_session_has_timeout() -> None:
+    """Antigravity reintenta 503 sin límite: la sesión debe cortarse y dejar paso al modelo de la API."""
+    import asyncio
+
+    import pytest
+
+    from src.core.antigravity_adapter import AntigravityTimeoutError, _run_coro_sync
+
+    async def _hangs() -> None:
+        await asyncio.sleep(30)
+
+    with pytest.raises(AntigravityTimeoutError) as exc:
+        _run_coro_sync(_hangs, timeout=0.2)
+    assert "timeout" in str(exc.value).lower()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import importlib.util
 import inspect
 import json
@@ -33,14 +34,32 @@ def normalize_antigravity_model_name(model_name: str) -> str:
     return clean or "gemini-4-hydrogen"
 
 
+# Antigravity reintenta los 503 por su cuenta con esperas crecientes (minutos) y sin límite: en un turno
+# de chat eso dejaba la web colgada. Tope de tiempo por sesión; las tareas largas del Taller pasan el suyo.
+CHAT_TIMEOUT_SEC = float(os.getenv("ANTIGRAVITY_CHAT_TIMEOUT_SEC", "75") or 75)
+
+
+class AntigravityTimeoutError(TimeoutError):
+    """La sesión de Antigravity no terminó a tiempo (modelo saturado o colgado)."""
+
+
 def _run_coro_sync(coro_fn: Callable[[], Any], *, timeout: float = 180.0) -> Any:
-    """Run an async coroutine safely whether or not an event loop is already active."""
+    """Run an async coroutine safely whether or not an event loop is already active, always with a timeout."""
+
+    async def _bounded() -> Any:
+        try:
+            return await asyncio.wait_for(coro_fn(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            raise AntigravityTimeoutError(
+                f"timeout: Antigravity no respondió en {int(timeout)} s (modelo no disponible o saturado)"
+            ) from exc
+
     try:
         asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(coro_fn())).result(timeout=timeout)
     except RuntimeError:
-        return asyncio.run(coro_fn())
+        return asyncio.run(_bounded())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(lambda: asyncio.run(_bounded())).result(timeout=timeout + 15)
 
 
 def _build_callable_from_toolspec(
@@ -181,6 +200,7 @@ def run_agent_via_antigravity_sdk(
     turn_id: str,
     db: Database,
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    timeout_sec: float | None = None,
 ) -> dict[str, Any]:
     """Run one agent/orchestrator turn using `google.antigravity.Agent` with the agent's exact fleet tools."""
     if importlib.util.find_spec("google.antigravity") is None:
@@ -244,4 +264,4 @@ def run_agent_via_antigravity_sdk(
             "pending_confirmations": pending_confirmations,
         }
 
-    return _run_coro_sync(_run)
+    return _run_coro_sync(_run, timeout=float(timeout_sec or CHAT_TIMEOUT_SEC))

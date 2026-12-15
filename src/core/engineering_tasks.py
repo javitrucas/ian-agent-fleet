@@ -621,6 +621,7 @@ class BridgeCoderEngine:
                 session_id=f"engineering:{ctx.task_id}",
                 turn_id=f"eng-{ctx.task_id}-{uuid.uuid4().hex[:6]}",
                 db=self.db,
+                timeout_sec=float(os.getenv("ANTIGRAVITY_TASK_TIMEOUT_SEC", "3600") or 3600),  # tareas largas del Taller
             )
         summary = str(ctx.finish_state.get("summary") or res.get("reply") or "")
         return CoderOutcome(
