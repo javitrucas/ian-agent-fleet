@@ -180,7 +180,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
       <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg">La flota</h1>
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg max-md:sr-only">La flota</h1>
             <p className="text-sm text-fg-2 mt-1">
               {agents === null
                 ? "Reuniendo a la flota…"

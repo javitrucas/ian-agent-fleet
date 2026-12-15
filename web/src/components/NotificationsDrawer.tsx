@@ -114,7 +114,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
     }
   };
 
-  const tz = (data as (NotificationsResponse & { timezone?: string }) | null)?.timezone || undefined;
+  const tz = data?.timezone || undefined;
   const notifications = data?.notifications || [];
   const reminders = data?.reminders || [];
   const unreadCount = data?.unread_count || 0;
@@ -246,7 +246,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                     className="rounded-xl px-4 py-2.5 border border-line flex items-center justify-between gap-2 opacity-60"
                   >
                     <span className="text-xs text-fg-2 line-through truncate">{r.title}</span>
-                    <span className="text-[10.5px] text-fg-3 shrink-0">{when((r as ReminderItem & { completed_at?: string | null }).completed_at || r.updated_at, tz)}</span>
+                    <span className="text-[10.5px] text-fg-3 shrink-0">{when(r.completed_at || r.updated_at, tz)}</span>
                   </div>
                 ))}
               </div>

@@ -1242,7 +1242,7 @@ export const IanFace: React.FC<IanFaceProps> = ({
               onClick={() => onInspectAgent(role)}
               onPointerEnter={() => setHoveredOrbitRole(role)}
               onPointerLeave={() => setHoveredOrbitRole((cur) => (cur === role ? null : cur))}
-              aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}${isDetached ? " (trabajando en el chat)" : ""}`}
+              aria-label={`Ver a ${prof.name} — ${prof.profession}${isDetached ? " (trabajando en el chat)" : ""}`}
               title={
                 isDetached
                   ? `${prof.name} ha salido a trabajar en el chat (pulsa para ver su ficha)`
@@ -1478,8 +1478,8 @@ export const IanFace: React.FC<IanFaceProps> = ({
                     top: `calc(50% + ${pos.y}px)`,
                     transform: "translate(-50%, -50%)",
                   }}
-                  aria-label={`Inspeccionar a ${prof.name} — ${prof.profession}`}
-                  title={`Inspeccionar a ${prof.name} — ${prof.profession}`}
+                  aria-label={`Ver a ${prof.name} — ${prof.profession}`}
+                  title={`Ver a ${prof.name} — ${prof.profession}`}
                   className="pointer-events-auto group absolute flex flex-col items-center gap-1 rounded-2xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   <div

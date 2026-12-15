@@ -411,7 +411,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               type="button"
               onClick={() => onInspectAgent(sp.role)}
               aria-label={`${prof.name} (${prof.profession})${act ? ` · ${act.label}` : ""}. Abrir su ficha y traza`}
-              title={`${prof.name} · ${act ? act.label : prof.profession} — pulsa para ver su traza`}
+              title={`${prof.name} · ${act ? act.label : prof.profession} — pulsa para verlo`}
               className="relative w-full h-full rounded-full agent-orb-surface flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               style={
                 {

@@ -230,9 +230,9 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
         <header className="space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg leading-tight">Tu vida</h1>
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg leading-tight max-md:sr-only">Tu vida</h1>
               {data && (
-                <p className="text-sm text-fg-2 mt-1 first-letter:uppercase">
+                <p className="text-sm text-fg-2 md:mt-1 first-letter:uppercase">
                   {data.now.weekday}, {Number(data.now.date.slice(8, 10))} {MONTHS[Number(data.now.date.slice(5, 7)) - 1]}
                 </p>
               )}

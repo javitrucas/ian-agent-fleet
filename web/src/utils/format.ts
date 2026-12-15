@@ -11,7 +11,7 @@ export function fmtNumber(n: number, digits = 0): string {
 /** 29,50 € / 0,31 $ — currency after the number, Spanish separators. */
 export function fmtMoney(n: number, currency = "EUR", digits?: number): string {
   const d = digits ?? (Math.abs(n) < 1 && n !== 0 ? 3 : 2);
-  return new Intl.NumberFormat(LOCALE, { style: "currency", currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
+  return new Intl.NumberFormat(LOCALE, { style: "currency", currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
 }
 
 function toDate(v: string | number | Date): Date {
