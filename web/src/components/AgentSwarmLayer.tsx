@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { AvatarState, LiveStepItem } from "../types";
 import { OrganicFaceSvg, ROLE_PROFILES, type AvatarRole } from "./IanFace";
+import { agentColor } from "../utils/agents";
 import { activityByAgent, ToolPropBadge } from "./AgentToolProp";
 
 /**
@@ -268,7 +269,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
             sim.tx = r.left - SIZE * 0.5 - 12;
             sim.ty = clamp(r.top + SIZE * 0.5 + di * (SIZE + 26), 60, window.innerHeight - 90);
             if (!lastAnchor.classList.contains("agent-delivered")) {
-              lastAnchor.style.setProperty("--delivered-color", ROLE_PROFILES[sp.role].color);
+              lastAnchor.style.setProperty("--delivered-color", agentColor(sp.role));
               lastAnchor.classList.add("agent-delivered");
               window.setTimeout(() => lastAnchor.classList.remove("agent-delivered"), 1800);
             }
@@ -385,7 +386,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               else threadsRef.current.delete(sp.role);
             }}
             className="agent-swarm-thread"
-            stroke={ROLE_PROFILES[sp.role].color}
+            stroke={agentColor(sp.role)}
             style={{ opacity: 0 }}
           />
         ))}
@@ -410,13 +411,13 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               type="button"
               onClick={() => onInspectAgent(sp.role)}
               aria-label={`${prof.name} (${prof.profession})${act ? ` · ${act.label}` : ""}. Abrir su ficha y traza`}
-              title={`${prof.name} · ${act ? act.label : prof.profession} — pulsa para ver su traza`}
+              title={`${prof.name} · ${act ? act.label : prof.profession} — pulsa para verlo`}
               className="relative w-full h-full rounded-full agent-orb-surface flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               style={
                 {
-                  border: `1.5px solid ${sp.failed ? "rgba(251,113,133,0.8)" : prof.color}`,
-                  boxShadow: `0 8px 24px ${prof.color}40, inset 0 0 14px ${prof.color}22`,
-                  "--agent-color": prof.color,
+                  border: `1.5px solid ${sp.failed ? "rgba(251,113,133,0.8)" : agentColor(sp.role)}`,
+                  boxShadow: `0 8px 24px ${agentColor(sp.role)}40, inset 0 0 14px ${agentColor(sp.role)}22`,
+                  "--agent-color": agentColor(sp.role),
                 } as React.CSSProperties
               }
             >
@@ -430,7 +431,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               />
               {sp.phase === "fly" && act && (
                 <span className="pointer-events-none absolute -top-3 -right-3">
-                  <ToolPropBadge activity={act} color={prof.color} compact />
+                  <ToolPropBadge activity={act} color={agentColor(sp.role)} compact />
                 </span>
               )}
               {sp.phase !== "fly" && !sp.failed && (
@@ -441,11 +442,11 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
             </button>
             <span
               translate="no"
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 px-1.5 py-0.5 rounded-full glass-pill text-[10px] whitespace-nowrap text-slate-200 opacity-80 group-hover:opacity-100"
+              className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 px-1.5 py-0.5 rounded-full glass-pill text-[10px] whitespace-nowrap text-fg opacity-80 group-hover:opacity-100"
             >
               {prof.name}
               {act && sp.phase === "fly" && (
-                <span className="hidden group-hover:inline text-slate-400"> · {act.label}</span>
+                <span className="hidden group-hover:inline text-fg-2"> · {act.label}</span>
               )}
             </span>
           </div>

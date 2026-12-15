@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Clock, Cpu, Gauge, Layers, Zap } from "lucide-react";
 import type { TraceSpan, TurnTrace } from "../types";
 import { ROLE_PROFILES } from "./IanFace";
+import { fmtMoney, fmtNumber, plural } from "../utils/format";
 
 interface TraceWaterfallProps {
   traces: TurnTrace[];
@@ -11,44 +12,73 @@ interface TraceWaterfallProps {
 
 const ROUTE_META: Record<string, { label: string; cls: string }> = {
   direct_chat: {
-    label: "Fast-Path · Direct",
-    cls: "bg-emerald-500/15 border-emerald-400/35 text-emerald-200",
+    label: "Ruta rápida · respuesta directa",
+    cls: "bg-emerald-500/15 border-emerald-400/35 text-ink-emerald",
   },
   single_agent: {
-    label: "Fast-Path · Single",
-    cls: "bg-amber-500/15 border-amber-400/35 text-amber-200",
+    label: "Ruta rápida · un especialista",
+    cls: "bg-accent/15 border-accent/35 text-ink-amber",
   },
   multi_agent: {
-    label: "Orquestador · Multi",
-    cls: "bg-violet-500/15 border-violet-400/35 text-violet-200",
+    label: "Ian coordina · varios",
+    cls: "bg-ian/12 border-ian/35 text-ink-indigo",
   },
 };
 
+/** Colores por tipo de paso: variables del tema, así se ven bien en claro y en oscuro. */
 const SPAN_COLORS: Record<string, string> = {
-  routing: "#e89b48",
-  llm: "#60a5fa",
-  tool: "#34d399",
-  agent: "#a78bfa",
-  tts: "#f472b6",
+  routing: "var(--accent-amber)",
+  llm: "var(--ink-sky)",
+  tool: "var(--ink-emerald)",
+  agent: "var(--ink-indigo)",
+  tts: "var(--ink-rose)",
+};
+
+const LEGEND: Array<[string, string]> = [
+  ["routing", "Reparto"],
+  ["llm", "Modelo"],
+  ["tool", "Herramienta"],
+  ["agent", "Agente"],
+];
+
+/** Nombre humano del agente interno (orchestrator → Ian…). */
+const AGENT_LABELS: Record<string, string> = {
+  orchestrator: "Ian",
+  calendar: "Agenda",
+  librarian: "Notas",
+  finance: "Finanzas",
+  memory: "Memoria",
+  music: "Música",
+  trainer: "Entreno",
+  graphics: "Natalia",
+  browser: "Elias",
+  engineer: "Valencia",
 };
 
 function spanBarColor(span: TraceSpan): string {
-  if (span.status === "error") return "#df6c4f";
+  if (span.status === "error") return "var(--accent-terracotta)";
   if (span.agent && span.agent in ROLE_PROFILES && span.kind === "agent") {
     return ROLE_PROFILES[span.agent as keyof typeof ROLE_PROFILES].color;
   }
-  return SPAN_COLORS[span.kind] || "#e89b48";
+  return SPAN_COLORS[span.kind] || "var(--accent-amber)";
+}
+
+function costText(n: number): string {
+  if (!n || n <= 0) return "Gratis";
+  if (n < 0.001) return `< ${fmtMoney(0.001, "USD")}`;
+  return fmtMoney(n, "USD");
 }
 
 function fmtMs(ms: number): string {
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
-  return `${Math.round(ms)}ms`;
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms >= 1000) return `${fmtNumber(ms / 1000, 2)} s`;
+  return `${Math.round(ms)} ms`;
 }
 
 export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
   traces,
   highlightAgent,
-  emptyLabel = "Sin trazas de latencia registradas todavía.",
+  emptyLabel = "Todavía no hay turnos registrados.",
 }) => {
   const [selectedTurnId, setSelectedTurnId] = useState<string>("");
 
@@ -63,7 +93,7 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
 
   if (!traces || traces.length === 0) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] px-4 py-6 text-center text-xs text-slate-400">
+      <div className="rounded-2xl border border-line bg-fg/[0.02] px-4 py-6 text-center text-xs text-fg-2">
         {emptyLabel}
       </div>
     );
@@ -79,7 +109,7 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
           const isSelected = activeTrace?.turn_id === tr.turn_id;
           const rMeta = ROUTE_META[tr.route] || {
             label: tr.route,
-            cls: "bg-white/5 border-white/15 text-slate-300",
+            cls: "bg-fg/5 border-fg/15 text-fg-2",
           };
           return (
             <button
@@ -88,9 +118,10 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
               onClick={() => setSelectedTurnId(tr.turn_id)}
               className={`pressable w-full text-left px-3 py-2 rounded-xl border transition-colors flex items-center justify-between gap-2.5 ${
                 isSelected
-                  ? "bg-amber-500/10 border-amber-400/40"
-                  : "bg-white/[0.02] border-white/8 hover:bg-white/[0.05]"
-              }`}
+                  ? "bg-accent/10 border-accent/40"
+                  : "bg-fg/[0.02] border-line hover:bg-fg/[0.05]"
+              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70`}
+              aria-pressed={isSelected}
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -98,58 +129,58 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
                     {rMeta.label}
                   </span>
                   {tr.routed_agent && tr.routed_agent !== "orchestrator" && (
-                    <span className="font-mono-tabular text-[10px] text-slate-300">
-                      → {tr.routed_agent}
+                    <span className="text-[10px] text-fg-2">
+                      → {AGENT_LABELS[tr.routed_agent] || tr.routed_agent}
                     </span>
                   )}
-                  <span className="font-mono-tabular text-[10px] text-slate-400">
-                    {tr.llm_calls} LLM
+                  <span className="text-[10px] text-fg-2">
+                    {plural(tr.llm_calls, "llamada", "llamadas")}
                   </span>
                 </div>
-                <p className="text-xs text-slate-200 truncate">{tr.user_message || tr.turn_id}</p>
+                <p className="text-xs text-fg truncate">{tr.user_message || tr.turn_id}</p>
               </div>
 
               <div className="text-right shrink-0 space-y-0.5 font-mono-tabular">
-                <div className="text-xs font-semibold text-amber-200">{fmtMs(tr.total_ms)}</div>
-                <div className="text-[10px] text-emerald-300">TTFT {fmtMs(tr.ttft_ms)}</div>
+                <div className="text-xs font-semibold text-ink-amber">{fmtMs(tr.total_ms)}</div>
+                <div className="text-[10px] text-ink-emerald" title="Tiempo hasta la primera palabra">Primer token {fmtMs(tr.ttft_ms)}</div>
               </div>
             </button>
           );
         })}
       </div>
 
-      {/* DevTools Network-style Waterfall for selected turn */}
+      {/* Cronología del turno seleccionado */}
       {activeTrace && (
-        <div className="rounded-2xl border border-white/10 bg-[#14121a]/80 p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/8 text-[11px]">
+        <div className="rounded-2xl border border-line bg-well p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line text-[11px]">
             <div className="flex items-center gap-3 flex-wrap font-mono-tabular">
-              <span className="inline-flex items-center gap-1 text-amber-200">
+              <span className="inline-flex items-center gap-1 text-ink-amber">
                 <Clock className="w-3 h-3" aria-hidden="true" />
                 Total {fmtMs(activeTrace.total_ms)}
               </span>
-              <span className="inline-flex items-center gap-1 text-emerald-300">
+              <span className="inline-flex items-center gap-1 text-ink-emerald">
                 <Zap className="w-3 h-3" aria-hidden="true" />
-                TTFT {fmtMs(activeTrace.ttft_ms)}
+                Primer token {fmtMs(activeTrace.ttft_ms)}
               </span>
-              <span className="inline-flex items-center gap-1 text-sky-300">
+              <span className="inline-flex items-center gap-1 text-ink-sky">
                 <Cpu className="w-3 h-3" aria-hidden="true" />
-                {activeTrace.tokens_in.toLocaleString()} / {activeTrace.tokens_out.toLocaleString()} tok
+                {fmtNumber(activeTrace.tokens_in)} / {fmtNumber(activeTrace.tokens_out)} tokens
               </span>
-              <span className="inline-flex items-center gap-1 text-slate-300">
+              <span className="inline-flex items-center gap-1 text-fg-2">
                 <Gauge className="w-3 h-3" aria-hidden="true" />
-                ${Number(activeTrace.estimated_cost_usd || 0).toFixed(5)}
+                {costText(Number(activeTrace.estimated_cost_usd || 0))}
               </span>
             </div>
-            <span className="text-[10px] font-mono-tabular text-slate-400">
-              {activeTrace.spans.length} spans
+            <span className="text-[10px] font-mono-tabular text-fg-2">
+              {plural(activeTrace.spans.length, "paso", "pasos")}
             </span>
           </div>
 
           {/* Timeline Header Ruler */}
-          <div className="grid grid-cols-[minmax(120px,36%)_1fr_62px] items-center gap-2 text-[10px] font-mono-tabular text-slate-400 px-1">
-            <span>Span / Agente</span>
-            <div className="flex items-center justify-between border-b border-white/10 pb-0.5">
-              <span>0ms</span>
+          <div className="grid grid-cols-[minmax(120px,36%)_1fr_62px] items-center gap-2 text-[10px] font-mono-tabular text-fg-2 px-1">
+            <span>Paso / agente</span>
+            <div className="flex items-center justify-between border-b border-line pb-0.5">
+              <span>0 ms</span>
               <span>{fmtMs(totalScaleMs / 2)}</span>
               <span>{fmtMs(totalScaleMs)}</span>
             </div>
@@ -159,7 +190,7 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
           {/* Waterfall Rows */}
           <div className="space-y-1.5 max-h-64 overflow-y-auto">
             {activeTrace.spans.length === 0 ? (
-              <p className="text-xs text-slate-400 py-2 text-center">Sin spans detallados en este turno.</p>
+              <p className="text-xs text-fg-2 py-2 text-center">Este turno no tiene pasos detallados.</p>
             ) : (
               activeTrace.spans.map((sp) => {
                 const leftPct = Math.min(97, Math.max(0, (sp.start_ms / totalScaleMs) * 100));
@@ -172,12 +203,12 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
                   <div
                     key={sp.span_id}
                     className={`grid grid-cols-[minmax(120px,36%)_1fr_62px] items-center gap-2 text-[11px] px-1 py-1 rounded-lg ${
-                      isDimmed ? "opacity-45" : "bg-white/[0.02]"
+                      isDimmed ? "opacity-45" : "bg-fg/[0.03]"
                     }`}
                     title={[
-                      `${sp.name} (${sp.kind})`,
+                      sp.name,
                       sp.model ? `Modelo: ${sp.model}` : "",
-                      sp.tokens_in || sp.tokens_out ? `Tokens: ${sp.tokens_in} in / ${sp.tokens_out} out` : "",
+                      sp.tokens_in || sp.tokens_out ? `Tokens: ${fmtNumber(sp.tokens_in)} de entrada / ${fmtNumber(sp.tokens_out)} de salida` : "",
                       sp.detail ? `Detalle: ${sp.detail}` : "",
                     ]
                       .filter(Boolean)
@@ -190,16 +221,16 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
                           style={{ backgroundColor: barColor }}
                           aria-hidden="true"
                         />
-                        <span className="font-mono-tabular text-slate-200 truncate">{sp.name}</span>
+                        <span className="font-mono-tabular text-fg truncate">{sp.name}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 text-[9.5px] text-slate-400 truncate pl-3">
-                        <span>{sp.agent}</span>
+                      <div className="flex items-center gap-1.5 text-[9.5px] text-fg-2 truncate pl-3">
+                        <span>{AGENT_LABELS[sp.agent] || sp.agent}</span>
                         {sp.model && <span className="font-mono-tabular truncate">· {sp.model}</span>}
                       </div>
                     </div>
 
                     {/* Horizontal proportional bar track */}
-                    <div className="relative h-4 rounded bg-white/[0.035] overflow-hidden">
+                    <div className="relative h-4 rounded bg-fg/[0.035] overflow-hidden">
                       <div
                         className="absolute top-1 bottom-1 rounded-sm"
                         style={{
@@ -212,7 +243,7 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
                     </div>
 
                     <div className="text-right font-mono-tabular shrink-0">
-                      <span className={sp.status === "error" ? "text-rose-300" : "text-slate-200"}>
+                      <span className={sp.status === "error" ? "text-ink-rose" : "text-fg"}>
                         {fmtMs(sp.duration_ms)}
                       </span>
                     </div>
@@ -222,23 +253,16 @@ export const TraceWaterfall: React.FC<TraceWaterfallProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap pt-1 border-t border-white/8 text-[10px] text-slate-400">
+          <div className="flex items-center gap-3 flex-wrap pt-1 border-t border-line text-[10px] text-fg-2">
             <span className="inline-flex items-center gap-1">
-              <Layers className="w-3 h-3 text-slate-400" aria-hidden="true" />
+              <Layers className="w-3 h-3 text-fg-2" aria-hidden="true" />
               Leyenda:
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#e89b48]" /> Routing
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#60a5fa]" /> LLM
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#34d399]" /> Tool
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#a78bfa]" /> Agente
-            </span>
+            {LEGEND.map(([kind, label]) => (
+              <span key={kind} className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: SPAN_COLORS[kind] }} aria-hidden="true" /> {label}
+              </span>
+            ))}
           </div>
         </div>
       )}

@@ -115,50 +115,50 @@ const CALLOUT_STYLES: Record<
   summary: {
     border: "border-amber-400/35",
     bg: "bg-amber-500/[0.07]",
-    titleColor: "text-amber-200",
+    titleColor: "text-ink-amber",
     label: "Resumen",
     Icon: BookOpen,
   },
   note: {
     border: "border-sky-400/30",
     bg: "bg-sky-500/[0.06]",
-    titleColor: "text-sky-200",
+    titleColor: "text-ink-sky",
     label: "Nota",
     Icon: Info,
   },
   todo: {
     border: "border-emerald-400/30",
     bg: "bg-emerald-500/[0.06]",
-    titleColor: "text-emerald-200",
+    titleColor: "text-ink-emerald",
     label: "Tareas",
     Icon: CheckSquare,
   },
   warning: {
     border: "border-rose-400/35",
     bg: "bg-rose-500/[0.08]",
-    titleColor: "text-rose-200",
+    titleColor: "text-ink-rose",
     label: "Aviso",
     Icon: AlertTriangle,
   },
   tip: {
     border: "border-emerald-400/30",
     bg: "bg-emerald-500/[0.06]",
-    titleColor: "text-emerald-200",
+    titleColor: "text-ink-emerald",
     label: "Consejo",
     Icon: Lightbulb,
   },
   important: {
     border: "border-amber-400/35",
     bg: "bg-amber-500/[0.08]",
-    titleColor: "text-amber-200",
+    titleColor: "text-ink-amber",
     label: "Importante",
     Icon: Sparkles,
   },
   // Agent-managed block: visually "not your text" (dashed, violet = Ian).
   ian: {
-    border: "border-violet-400/35 border-dashed",
-    bg: "bg-violet-500/[0.06]",
-    titleColor: "text-violet-200",
+    border: "border-ian/35 border-dashed",
+    bg: "bg-ian/[0.06]",
+    titleColor: "text-ink-indigo",
     label: "Ian",
     Icon: Sparkles,
   },
@@ -233,20 +233,20 @@ const CodeBlockWithCopy: React.FC<{ code: string; language: string }> = ({ code,
   };
 
   return (
-    <div className="my-2.5 rounded-xl overflow-hidden border border-white/10 bg-black/30">
-      <div className="px-3 py-1.5 border-b border-white/8 flex items-center justify-between text-[10.5px] text-slate-400 bg-white/[0.02]">
+    <div className="my-2.5 rounded-xl overflow-hidden border border-fg/10 bg-well">
+      <div className="px-3 py-1.5 border-b border-fg/8 flex items-center justify-between text-[10.5px] text-fg-2 bg-fg/[0.02]">
         <span className="font-mono uppercase tracking-wider">{language || "código"}</span>
         <button
           type="button"
           onClick={handleCopy}
           aria-label="Copiar bloque de código"
-          className="pressable inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+          className="pressable inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-fg/10 text-fg-2 hover:text-fg"
         >
-          {copied ? <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
+          {copied ? <Check className="w-3 h-3 text-ink-emerald" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
           {copied ? "Copiado" : "Copiar"}
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto text-xs leading-relaxed font-mono text-slate-200 m-0">
+      <pre className="p-3 overflow-x-auto text-xs leading-relaxed font-mono text-fg m-0">
         <code>{code}</code>
       </pre>
     </div>
@@ -274,7 +274,7 @@ const MarkdownSegmentView: React.FC<{
             <button
               type="button"
               onClick={() => onExpandImage(resolvedSrc, cleanAlt)}
-              className="block my-2.5 rounded-xl overflow-hidden border border-white/12 bg-black/25 hover:border-amber-400/45 transition-colors cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              className="block my-2.5 rounded-xl overflow-hidden border border-fg/12 bg-well hover:border-amber-400/45 transition-colors cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               title="Ampliar imagen"
             >
               <img
@@ -291,8 +291,8 @@ const MarkdownSegmentView: React.FC<{
           if (rawHref.startsWith("ian-audio://")) {
             const audioSrc = resolveAssetApiUrl(rawHref);
             return (
-              <span className="my-2.5 flex flex-col gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-200">
+              <span className="my-2.5 flex flex-col gap-1.5 rounded-xl border border-fg/10 bg-fg/[0.03] px-3 py-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-amber">
                   <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
                   {children}
                 </span>
@@ -302,12 +302,12 @@ const MarkdownSegmentView: React.FC<{
           }
           if (rawHref.startsWith("#wiki:")) {
             const target = decodeURIComponent(rawHref.slice(6));
-            if (!openWikiLink) return <span className="text-violet-200">{children}</span>;
+            if (!openWikiLink) return <span className="text-ink-indigo">{children}</span>;
             return (
               <button
                 type="button"
                 onClick={() => openWikiLink(target)}
-                className="wikilink inline items-baseline gap-0.5 text-amber-200 underline decoration-amber-300/40 underline-offset-2 hover:decoration-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-sm"
+                className="wikilink inline items-baseline gap-0.5 text-ink-amber underline decoration-amber-300/40 underline-offset-2 hover:decoration-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-sm"
                 title={`Abrir «${target}»`}
               >
                 <Link2 className="inline w-3 h-3 mr-0.5 -mt-0.5 opacity-70" aria-hidden="true" />
@@ -322,14 +322,14 @@ const MarkdownSegmentView: React.FC<{
           );
         },
       table: ({ children }) => (
-        <div className="my-3 overflow-x-auto rounded-xl border border-white/10 bg-white/[0.015]">
+        <div className="my-3 overflow-x-auto rounded-xl border border-fg/10 bg-fg/[0.015]">
           <table className="w-full border-collapse text-xs">{children}</table>
         </div>
       ),
       th: ({ children, style }) => (
         <th
           style={style}
-          className="px-3 py-2 text-left font-semibold text-amber-200 bg-white/[0.04] border-b border-white/10"
+          className="px-3 py-2 text-left font-semibold text-ink-amber bg-fg/[0.04] border-b border-fg/10"
         >
           {children}
         </th>
@@ -344,7 +344,7 @@ const MarkdownSegmentView: React.FC<{
         return (
           <td
             style={style}
-            className={`px-3 py-2 border-b border-white/[0.06] align-top tabular-nums ${numeric ? "whitespace-nowrap" : ""}`}
+            className={`px-3 py-2 border-b border-fg/[0.06] align-top tabular-nums ${numeric ? "whitespace-nowrap" : ""}`}
           >
             {children}
           </td>
@@ -359,10 +359,10 @@ const MarkdownSegmentView: React.FC<{
 
         if (isBlock && lang === "mermaid") {
           return (
-            <div className="my-3 rounded-xl border border-white/10 bg-[var(--artifact-canvas)] overflow-hidden">
+            <div className="my-3 rounded-xl border border-fg/10 bg-[var(--artifact-canvas)] overflow-hidden">
               <Suspense
                 fallback={
-                  <div className="p-4 text-xs text-slate-400">Renderizando diagrama Mermaid...</div>
+                  <div className="p-4 text-xs text-fg-2">Renderizando diagrama Mermaid...</div>
                 }
               >
                 <MermaidArtifact code={raw} />
@@ -434,7 +434,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
                 <span className={cfg.titleColor}>{seg.title}</span>
               </summary>
               {seg.body && (
-                <div className="px-3.5 pb-3 pt-1 text-xs border-t border-white/[0.06]">
+                <div className="px-3.5 pb-3 pt-1 text-xs border-t border-fg/[0.06]">
                   <MarkdownSegmentView content={seg.body} onExpandImage={handleExpandImage} />
                 </div>
               )}
@@ -469,7 +469,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
             type="button"
             onClick={() => setLightboxImage(null)}
             aria-label="Cerrar imagen"
-            className="pressable absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="pressable absolute top-4 right-4 p-2 rounded-full bg-fg/10 hover:bg-fg/20 text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -477,7 +477,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
             src={lightboxImage.src}
             alt={lightboxImage.alt}
             onClick={(e) => e.stopPropagation()}
-            className="max-w-[92vw] max-h-[88vh] rounded-2xl border border-white/15 object-contain shadow-2xl"
+            className="max-w-[92vw] max-h-[88vh] rounded-2xl border border-fg/15 object-contain shadow-2xl"
           />
         </div>
       )}

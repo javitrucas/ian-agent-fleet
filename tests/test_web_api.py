@@ -340,6 +340,8 @@ def test_web_api_audio_wav_and_no_speech(tmp_path: Path, monkeypatch) -> None:
         assert n_json["unread_count"] >= 1
         assert any(n["id"] == notif["id"] for n in n_json["notifications"])
         assert any(r["id"] == rem_id for r in n_json["reminders"])
+        # Dates are shown in the user's timezone, so the inbox says which one it is.
+        assert n_json["timezone"] == str(container.settings.timezone)
 
         r_read_one = client.post(f"/api/notifications/{notif['id']}/read")
         assert r_read_one.status_code == 200

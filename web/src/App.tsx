@@ -1,8 +1,14 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { MarkdownContent } from "./components/MarkdownContent";
 import {
+  Activity,
   Bell,
   Bot,
+  CalendarDays,
+  Clock,
+  NotebookPen,
+  Settings as SettingsIcon,
+  Wrench,
   HeartPulse,
   BookOpen,
   Calendar,
@@ -35,7 +41,8 @@ import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
 import { BrowserStatusPill } from "./components/BrowserStatusPill";
 import { syncLocationIfGranted } from "./utils/clientLocation";
-import { usePage, useShowSubagents, type AppPage } from "./utils/route";
+import { plural } from "./utils/format";
+import { noteHref, usePage, useShowSubagents, type AppPage } from "./utils/route";
 import { ConfirmationCard } from "./components/chat/ConfirmationCard";
 import { ComposerAssistMenu, parseCommand, useComposerAssist, type ChatCommandId } from "./components/chat/ComposerAssist";
 import { ConversationSidebar } from "./components/chat/ConversationSidebar";
@@ -59,9 +66,6 @@ import type {
   LiveAgentJob,
   LiveAgentsSnapshot,
   LiveStepItem,
-  NoteDetailResponse,
-  NotesGraphResponse,
-  NotesListResponse,
   NotificationsResponse,
   PendingConfirmation,
   RuntimeSettingsResponse,
@@ -80,9 +84,7 @@ const CalendarDrawer = lazy(() =>
 const FinancesDrawer = lazy(() =>
   import("./components/FinancesDrawer").then((m) => ({ default: m.FinancesDrawer })),
 );
-const NotesDrawer = lazy(() =>
-  import("./components/NotesDrawer").then((m) => ({ default: m.NotesDrawer })),
-);
+const NotesPage = lazy(() => import("./pages/NotesPage").then((m) => ({ default: m.NotesPage })));
 const NotificationsDrawer = lazy(() =>
   import("./components/NotificationsDrawer").then((m) => ({ default: m.NotificationsDrawer })),
 );
@@ -103,34 +105,34 @@ const VisualArtifactModal = lazy(() =>
 
 const DEFAULT_WEB_SESSION_ID = "web:local";
 
-// The views menu is split by purpose: your life vs. the app/fleet itself.
+// The views menu is split by purpose: your life vs. the app/fleet itself. Notes are a page (top nav);
+// notifications live behind the bell.
 const DRAWER_MENU_GROUPS = [
   {
     id: "personal",
     label: "Personal",
     items: [
-      { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
-      { id: "notes", label: "Notas", dot: "bg-amber-400" },
-      { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
-      { id: "notifications", label: "Avisos y recordatorios", dot: "bg-rose-400" },
+      { id: "calendar", label: "Calendario", icon: CalendarDays },
+      { id: "finances", label: "Finanzas", icon: Wallet },
     ],
   },
   {
     id: "app",
-    label: "App · Sistema",
+    label: "Ian por dentro",
     items: [
-      { id: "schedules", label: "Tareas programadas", dot: "bg-cyan-400" },
-      { id: "workshop", label: "Taller (Valencia)", dot: "bg-purple-400" },
-      { id: "backend", label: "Backend, trazas y costes", dot: "bg-violet-400" },
-      { id: "settings", label: "Configuración", dot: "bg-orange-400" },
+      { id: "schedules", label: "Tareas programadas", icon: Clock },
+      { id: "workshop", label: "Taller de Valencia", icon: Wrench },
+      { id: "backend", label: "Sistema y costes", icon: Activity },
+      { id: "settings", label: "Configuración", icon: SettingsIcon },
     ],
   },
 ] as const;
 
 const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "agents", label: "Agentes", icon: Bot },
+  { id: "notes", label: "Notas", icon: NotebookPen },
   { id: "life", label: "Vida", icon: HeartPulse },
+  { id: "agents", label: "Agentes", icon: Bot },
 ];
 
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
@@ -190,10 +192,10 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
     return (
       <div className="chat-message-item space-y-2 rounded-2xl transition-shadow duration-500" data-message-id={String(m.id)}>
         {showContextBoundary && (
-          <div className="flex items-center gap-2 py-1 text-[10px] text-cyan-300 uppercase tracking-wider">
-            <span className="flex-1 h-px bg-cyan-400/20" />
+          <div className="flex items-center gap-2 py-1 text-[10px] text-ink-sky uppercase tracking-wider">
+            <span className="flex-1 h-px bg-accent/20" />
             <span>Contexto activo del agente (últimos {maxHistoryContext})</span>
-            <span className="flex-1 h-px bg-cyan-400/20" />
+            <span className="flex-1 h-px bg-accent/20" />
           </div>
         )}
 
@@ -207,14 +209,14 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
             data-agent-result-anchor={m.role === "assistant" ? "" : undefined}
             className={`${
               m.role === "user"
-                ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-slate-100"
-                : "flex-1 min-w-0 bg-white/[0.03] border border-white/8 border-l-2 rounded-2xl rounded-tl-md px-4 sm:px-5 py-3.5 text-sm text-slate-100"
+                ? "max-w-[82%] bg-accent/15 border border-accent/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-fg"
+                : "flex-1 min-w-0 bg-fg/[0.03] border border-fg/8 border-l-2 rounded-2xl rounded-tl-md px-4 sm:px-5 py-3.5 text-sm text-fg"
             } ${m.in_active_context ? "" : "opacity-60"}`}
             style={m.role === "assistant" ? { borderLeftColor: prof.color } : undefined}
           >
             <div className="flex items-center justify-between gap-3 mb-1.5">
               {m.role === "user" ? (
-                <span className="text-[10.5px] text-cyan-300 font-medium">
+                <span className="text-[10.5px] text-ink-sky font-medium">
                   Tú {m.is_voice ? "· Voz" : ""}
                 </span>
               ) : (
@@ -226,7 +228,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                     );
                     if (helpers.length === 0) return null;
                     return (
-                      <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-500">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] text-fg-3">
                         con
                         <span className="inline-flex -space-x-1.5">
                           {helpers.map((a) => (
@@ -246,7 +248,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                     onPlayVoice(m.content, m.audio_b64!, m.audio_mime!, m.agents_used || [prof.id])
                   }
                   aria-label="Reproducir respuesta de voz"
-                  className="pressable text-[10px] text-slate-400 hover:text-cyan-300 flex items-center gap-1 rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                  className="pressable text-[10px] text-fg-2 hover:text-ink-sky flex items-center gap-1 rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                   title="Reproducir voz"
                 >
                   <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -350,11 +352,6 @@ export function App() {
   const [calendarView, setCalendarView] = useState<CalendarViewMode>("month");
   const [calendarAnchor, setCalendarAnchor] = useState<Date>(() => new Date());
 
-  const [notesList, setNotesList] = useState<NotesListResponse | null>(null);
-  const [notesGraph, setNotesGraph] = useState<NotesGraphResponse | null>(null);
-  const [notesLoading, setNotesLoading] = useState(false);
-  const [activeFolder, setActiveFolder] = useState("");
-  const [selectedNote, setSelectedNote] = useState<NoteDetailResponse | null>(null);
 
   const [financesData, setFinancesData] = useState<FinancesDashboardResponse | null>(null);
   const [financesLoading, setFinancesLoading] = useState(false);
@@ -393,15 +390,10 @@ export function App() {
   calendarViewRef.current = calendarView;
   const calendarAnchorRef = useRef(calendarAnchor);
   calendarAnchorRef.current = calendarAnchor;
-  const activeFolderRef = useRef(activeFolder);
-  activeFolderRef.current = activeFolder;
   const selectedMonthRef = useRef(selectedMonth);
   selectedMonthRef.current = selectedMonth;
-  const selectedNoteRef = useRef(selectedNote);
-  selectedNoteRef.current = selectedNote;
 
   const calendarAbortRef = useRef<AbortController | null>(null);
-  const notesAbortRef = useRef<AbortController | null>(null);
   const financesAbortRef = useRef<AbortController | null>(null);
 
   const liveCallRef = useRef<LiveCallController | null>(null);
@@ -712,41 +704,11 @@ export function App() {
     }
   }, []);
 
-  const fetchNotes = useCallback(async (folder = activeFolderRef.current) => {
-    notesAbortRef.current?.abort();
-    const ctrl = new AbortController();
-    notesAbortRef.current = ctrl;
-    setNotesLoading(true);
-    try {
-      const [res, graphRes] = await Promise.all([
-        fetch(`/api/notes?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal }),
-        fetch(`/api/notes/graph?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal }),
-      ]);
-      if (graphRes.ok) {
-        setNotesGraph(await graphRes.json());
-      }
-      if (res.ok) {
-        const list: NotesListResponse = await res.json();
-        setNotesList(list);
-        if (list.notes.length > 0 && !selectedNoteRef.current) {
-          const detailRes = await fetch(`/api/notes/content?path=${encodeURIComponent(list.notes[0].path)}`, {
-            signal: ctrl.signal,
-          });
-          if (detailRes.ok) setSelectedNote(await detailRes.json());
-        }
-      }
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") {
-        // ignore
-      }
-    } finally {
-      if (notesAbortRef.current === ctrl) setNotesLoading(false);
-    }
-  }, []);
-
-  const selectNote = useCallback(async (path: string) => {
-    const res = await fetch(`/api/notes/content?path=${encodeURIComponent(path)}`);
-    if (res.ok) setSelectedNote(await res.json());
+  /** Notes are a page now (#/notas/<nota>); anything that "opens a note" navigates there. */
+  const selectNote = useCallback((path?: string) => {
+    setMenuOpen(false);
+    setOpenDrawer(null);
+    window.location.hash = path ? noteHref(path) : "#/notas";
   }, []);
 
   const fetchFinances = useCallback(async (month = selectedMonthRef.current) => {
@@ -833,13 +795,16 @@ export function App() {
 
   const toggleDrawer = (kind: Exclude<DrawerKind, null>) => {
     setMenuOpen(false);
+    if (kind === "notes") {
+      selectNote();
+      return;
+    }
     if (openDrawer === kind) {
       setOpenDrawer(null);
       return;
     }
     setOpenDrawer(kind);
     if (kind === "calendar") fetchCalendar(calendarView, calendarAnchor);
-    if (kind === "notes") fetchNotes(activeFolder);
     if (kind === "finances") fetchFinances(selectedMonth);
     if (kind === "backend") fetchBackend();
     if (kind === "settings") fetchSettings();
@@ -1012,10 +977,9 @@ export function App() {
     fetchNotifications();
     const d = openDrawerRef.current;
     if (d === "calendar") fetchCalendar();
-    if (d === "notes") fetchNotes();
     if (d === "finances") fetchFinances();
     if (d === "backend") fetchBackend();
-  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotes, fetchNotifications]);
+  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotifications]);
 
   const { streamingContent, streamingAgent, streamingArtifacts, sendStreamingMessage } = useChatStream({
     activeSessionRef,
@@ -1183,12 +1147,9 @@ export function App() {
 
   const handleOpenNote = useCallback(
     (path: string) => {
-      setMenuOpen(false);
-      setOpenDrawer("notes");
-      fetchNotes(activeFolderRef.current);
       selectNote(path);
     },
-    [fetchNotes, selectNote],
+    [selectNote],
   );
 
   const handleOpenCalendar = useCallback(() => {
@@ -1390,7 +1351,6 @@ export function App() {
     return () => {
       hangUpCall();
       calendarAbortRef.current?.abort();
-      notesAbortRef.current?.abort();
       financesAbortRef.current?.abort();
     };
   }, [hangUpCall]);
@@ -1451,7 +1411,7 @@ export function App() {
       conversations.find((c) => c.session_id === activeSessionId)?.title ||
       (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")
     }
-    contextInfo={messages.length > 0 ? `ctx ${maxHistoryContext}` : undefined}
+    contextInfo={messages.length > 0 ? `Ian tiene en cuenta los últimos ${maxHistoryContext}` : undefined}
     canClear={messages.length > 0}
     onNew={handleCreateConversation}
     onRename={(t) => handleRenameConversation(activeSessionId, t)}
@@ -1467,8 +1427,8 @@ export function App() {
       aria-label="Abrir buzón de avisos y recordatorios"
       className={`relative pressable glass-pill min-w-[42px] min-h-[42px] rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
         openDrawer === "notifications"
-          ? "border-amber-400/50 text-amber-200 bg-white/10"
-          : "text-slate-300 hover:text-white hover:border-white/25"
+          ? "border-amber-400/50 text-ink-amber bg-fg/10"
+          : "text-fg-2 hover:text-fg hover:border-fg/25"
       }`}
     >
       <Bell className="w-4 h-4" aria-hidden="true" />
@@ -1512,40 +1472,40 @@ export function App() {
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
       {/* Phone header: one row under the notch (safe-area) */}
-      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,var(--sat))] border-b border-white/8">
+      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,var(--sat))] border-b border-fg/8">
         {page === "chat" ? (
           <>
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
               aria-label="Mostrar historial de conversaciones"
-              className="pressable glass-pill w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-slate-300"
+              className="pressable glass-pill w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-fg-2"
             >
               <PanelLeft className="w-4 h-4" aria-hidden="true" />
             </button>
             <div className="flex-1 min-w-0 text-[13px]">{conversationMenu}</div>
           </>
         ) : (
-          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-slate-100">{page === "agents" ? "Agentes" : "Vida"}</h1>
+          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-fg">{page === "agents" ? "Agentes" : page === "notes" ? "Notas" : "Vida"}</h1>
         )}
         {bellButton}
       </header>
 
-      <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,var(--sat))] border-b border-white/8">
-        <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-slate-400">
+      <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,var(--sat))] border-b border-fg/8">
+        <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-fg-2">
           <span
             aria-hidden="true"
             className="w-2 h-2 rounded-full transition-colors duration-300"
             style={{ backgroundColor: activeLead.color, boxShadow: `0 0 12px ${activeLead.color}` }}
           />
-          <span translate="no" className="text-slate-200 font-medium">
+          <span translate="no" className="text-fg font-medium">
             {activeLead.name}
           </span>
-          <span className="hidden sm:inline text-[11px] tracking-normal normal-case text-slate-400">
-            · {avatarState === "idle" ? "En escena" : avatarState === "listening" ? "Escuchando" : avatarState === "working" ? "Trabajando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Aviso"}
-            {" · "}
-            {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
-          </span>
+          {["working", "thinking", "speaking", "error"].includes(avatarState) && (
+            <span className="hidden sm:inline text-[11px] tracking-normal normal-case text-fg-3">
+              · {avatarState === "working" ? "Trabajando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Algo ha fallado"}
+            </span>
+          )}
         </div>
 
         <nav aria-label="Páginas" className="glass-pill rounded-full p-1 flex items-center gap-0.5">
@@ -1560,7 +1520,7 @@ export function App() {
                 aria-current={active ? "page" : undefined}
                 aria-label={tab.label}
                 className={`pressable rounded-full min-h-[34px] px-2.5 sm:px-3.5 text-xs font-medium inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-                  active ? "bg-amber-500/20 text-amber-100 border border-amber-400/40" : "text-slate-300 hover:text-white border border-transparent"
+                  active ? "bg-amber-500/20 text-ink-amber border border-amber-400/40" : "text-fg-2 hover:text-fg border border-transparent"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1584,8 +1544,8 @@ export function App() {
               aria-label="Abrir menú de vistas"
               className={`pressable glass-pill min-h-[42px] px-3 py-2 rounded-full flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
                 menuOpen || openDrawer
-                  ? "border-amber-400/50 text-amber-200 bg-white/10"
-                  : "text-slate-300 hover:text-white hover:border-white/25"
+                  ? "border-amber-400/50 text-ink-amber bg-fg/10"
+                  : "text-fg-2 hover:text-fg hover:border-fg/25"
               }`}
             >
               <LayoutGrid className="w-4 h-4" aria-hidden="true" />
@@ -1603,25 +1563,23 @@ export function App() {
                 className="dropdown-panel absolute right-0 mt-2 w-60 max-h-[75vh] overflow-y-auto glass-dropdown rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5 z-30"
               >
                 {DRAWER_MENU_GROUPS.map((group, gIdx) => (
-                  <div key={group.id} role="group" aria-label={group.label} className={gIdx > 0 ? "mt-1 pt-1 border-t border-white/8" : ""}>
-                    <p className="px-3.5 pt-1.5 pb-1 text-[10px] uppercase tracking-[0.16em] text-slate-500">{group.label}</p>
+                  <div key={group.id} role="group" aria-label={group.label} className={gIdx > 0 ? "mt-1 pt-1 border-t border-fg/8" : ""}>
+                    <p className="px-3.5 pt-1.5 pb-1 text-[10px] uppercase tracking-[0.16em] text-fg-3">{group.label}</p>
                 {group.items.map((item) => {
                   const isActive = openDrawer === item.id;
+                  const Icon = item.icon;
                   return (
                     <button
                       key={item.id}
                       role="menuitem"
                       type="button"
                       onClick={() => toggleDrawer(item.id)}
-                      className={`pressable w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
-                        isActive ? "bg-white/10 text-white" : "text-slate-300 hover:bg-white/5 hover:text-white"
+                      className={`pressable w-full text-left px-3 py-2.5 rounded-xl text-[13px] font-medium flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
+                        isActive ? "bg-accent/14 text-fg" : "text-fg-2 hover:bg-fg/[0.06] hover:text-fg"
                       }`}
                     >
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-accent" : "text-fg-3"}`} aria-hidden="true" />
                       <span>{item.label}</span>
-                      <span
-                        aria-hidden="true"
-                        className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-50"}`}
-                      />
                     </button>
                   );
                 })}
@@ -1651,6 +1609,11 @@ export function App() {
           />
         </Suspense>
       )}
+      {page === "notes" && (
+        <Suspense fallback={<div className="flex-1" />}>
+          <NotesPage />
+        </Suspense>
+      )}
       {page === "life" && (
         <Suspense fallback={<div className="flex-1" />}>
           <LifePage
@@ -1658,7 +1621,6 @@ export function App() {
               if (openDrawer !== kind) toggleDrawer(kind);
             }}
             onOpenNote={(path) => {
-              if (openDrawer !== "notes") toggleDrawer("notes");
               selectNote(path);
             }}
           />
@@ -1737,7 +1699,7 @@ export function App() {
           <span
             aria-hidden="true"
             className={`w-px h-full transition-colors duration-150 ${
-              isResizingStage ? "bg-amber-400/75" : "bg-white/10 group-hover:bg-amber-400/55"
+              isResizingStage ? "bg-amber-400/75" : "bg-fg/10 group-hover:bg-amber-400/55"
             }`}
           />
           <span
@@ -1745,7 +1707,7 @@ export function App() {
             className={`absolute w-1 h-10 rounded-full transition-colors duration-150 ${
               isResizingStage
                 ? "bg-amber-400 shadow-[0_0_10px_rgba(232,155,72,0.55)]"
-                : "bg-white/20 group-hover:bg-amber-400/80"
+                : "bg-fg/20 group-hover:bg-amber-400/80"
             }`}
           />
         </div>
@@ -1757,7 +1719,7 @@ export function App() {
           className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-slate-400 border-b border-white/5 shrink-0">
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-fg-2 border-b border-fg/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
@@ -1765,15 +1727,15 @@ export function App() {
                 aria-expanded={historyOpen}
                 aria-label={historyOpen ? "Ocultar historial" : "Mostrar historial de conversaciones"}
                 title="Historial y búsqueda"
-                className="pressable glass-pill p-1.5 rounded-full text-slate-300 hover:text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                className="pressable glass-pill p-1.5 rounded-full text-fg-2 hover:text-fg shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
               >
                 <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
               {conversationMenu}
             </div>
 
-            <span className="text-[10.5px] text-slate-500 shrink-0">
-              {messages.length > 0 ? `${messages.length} msgs` : "Hilo limpio"}
+            <span className="text-[10.5px] text-fg-3 shrink-0">
+              {messages.length > 0 ? plural(messages.length, "mensaje", "mensajes") : "Conversación nueva"}
             </span>
           </div>
 
@@ -1781,18 +1743,18 @@ export function App() {
             {messages.length === 0 ? (
               <div className="h-full max-w-2xl mx-auto flex flex-col items-center justify-center text-center gap-5 py-6 animate-specialist-enter">
                 <div className="space-y-1.5">
-                  <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-tight text-slate-100">
+                  <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-tight text-fg">
                     {getSpanishGreeting()}
                   </h1>
-                  <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs sm:text-sm text-fg-2 max-w-md mx-auto leading-relaxed">
                     Tu equipo está vivo <span className="hidden md:inline">a la izquierda</span><span className="md:hidden">aquí arriba</span>. Pídeme citas, gastos, notas, gráficas interactivas o mejoras en el proyecto.
                   </p>
                 </div>
 
                 <SuggestionChips onPick={handleSuggestion} />
-                <p className="text-[11px] text-slate-500">
-                  Escribe <kbd className="font-mono text-slate-300">@</kbd> para hablar con un especialista o{" "}
-                  <kbd className="font-mono text-slate-300">/</kbd> para comandos.
+                <p className="text-[11px] text-fg-3">
+                  Escribe <kbd className="font-mono text-fg-2">@</kbd> para hablar con un especialista o{" "}
+                  <kbd className="font-mono text-fg-2">/</kbd> para comandos.
                 </p>
               </div>
             ) : (
@@ -1826,22 +1788,22 @@ export function App() {
                   <div
                     aria-live="polite"
                     data-agent-live-card=""
-                    className="w-full bg-white/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-slate-100 animate-specialist-enter space-y-3"
+                    className="w-full bg-fg/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-fg animate-specialist-enter space-y-3"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 min-w-0">
-                        <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" aria-hidden="true" />
-                        <span className="text-xs font-medium text-amber-100 truncate">
+                        <Loader2 className="w-4 h-4 text-ink-amber animate-spin shrink-0" aria-hidden="true" />
+                        <span className="text-xs font-medium text-ink-amber truncate">
                           {activeToolLabel || "Ian coordinando al equipo…"}
                         </span>
                       </div>
-                      <span className="font-mono-tabular text-[11px] text-slate-400 shrink-0">
+                      <span className="font-mono-tabular text-[11px] text-fg-2 shrink-0">
                         {thinkingElapsedSec}s
                       </span>
                     </div>
 
                     {thinkingElapsedSec >= 20 && (
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-fg-2">
                         Está tardando más de lo normal: el modelo de IA puede estar saturado y estoy reintentando
                         con otro. Sigue trabajando.
                       </p>
@@ -1863,20 +1825,20 @@ export function App() {
                                     style={{ backgroundColor: prof.color }}
                                   />
                                 ) : st.status === "error" ? (
-                                  <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-label="Falló" />
+                                  <AlertCircle className="w-3.5 h-3.5 text-ink-rose shrink-0" aria-label="Falló" />
                                 ) : (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-ink-emerald shrink-0" aria-hidden="true" />
                                 )}
                                 <span
                                   className={`truncate ${
-                                    st.status === "active" ? "text-slate-100 font-medium" : "text-slate-400"
+                                    st.status === "active" ? "text-fg font-medium" : "text-fg-2"
                                   }`}
                                 >
                                   {st.label}
                                 </span>
                               </span>
                               {st.background && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 border border-amber-400/30 text-amber-200 shrink-0">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 border border-amber-400/30 text-ink-amber shrink-0">
                                   en paralelo
                                 </span>
                               )}
@@ -1887,7 +1849,7 @@ export function App() {
                     )}
 
                     {streamingContent && (
-                      <div className="pt-2 border-t border-white/8 chat-markdown leading-relaxed">
+                      <div className="pt-2 border-t border-fg/8 chat-markdown leading-relaxed">
                         <div className="mb-1.5">
                           <AgentTitle
                             name={(ROLE_PROFILES[streamingAgent as keyof typeof ROLE_PROFILES] || ROLE_PROFILES.orchestrator).name}
@@ -1932,11 +1894,11 @@ export function App() {
                         className="pressable glass-pill px-3 py-1 rounded-full text-[11px] flex items-center gap-2 border-amber-400/30 hover:border-amber-400/60"
                       >
                         <Loader2 className="w-3 h-3 animate-spin" style={{ color: prof.color }} />
-                        <span className="text-slate-200">
+                        <span className="text-fg">
                           {prof.name} en segundo plano
                           {job.current_tool ? ` · ${job.current_tool}` : ""}
                         </span>
-                        <span className="font-mono-tabular text-[10px] text-slate-400">
+                        <span className="font-mono-tabular text-[10px] text-fg-2">
                           {(job.elapsed_ms / 1000).toFixed(1)}s
                         </span>
                       </button>
@@ -1947,14 +1909,14 @@ export function App() {
             {chatNotice && (
               <div
                 role="status"
-                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-400/25 text-xs text-sky-100"
+                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-400/25 text-xs text-ink-sky"
               >
                 <span className="truncate">{chatNotice}</span>
                 <button
                   type="button"
                   onClick={() => setChatNotice(null)}
                   aria-label="Cerrar aviso"
-                  className="p-0.5 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                  className="p-0.5 rounded hover:bg-fg/10 text-fg-2 hover:text-fg"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1962,7 +1924,7 @@ export function App() {
             )}
 
             {pendingMediaFile && (
-              <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-amber-100">
+              <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs text-ink-amber">
                 <span className="truncate">
                   📎 {pendingMediaFile.name} ({Math.max(1, Math.round(pendingMediaFile.size / 1024))} KB)
                 </span>
@@ -1970,7 +1932,7 @@ export function App() {
                   type="button"
                   onClick={() => setPendingMediaFile(null)}
                   aria-label="Quitar archivo adjunto"
-                  className="p-0.5 rounded hover:bg-white/10 text-slate-300 hover:text-white"
+                  className="p-0.5 rounded hover:bg-fg/10 text-fg-2 hover:text-fg"
                 >
                   <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
@@ -1982,7 +1944,7 @@ export function App() {
                 e.preventDefault();
                 sendTextMessage();
               }}
-              className="relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-cyan-400/45"
+              className="relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-accent/45"
             >
               {!callActive && <ComposerAssistMenu assist={composerAssist} />}
               <input
@@ -2002,7 +1964,7 @@ export function App() {
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="Adjuntar imagen, audio o datos"
                   title="Adjuntar foto, audio o datos (CSV/Excel) para que Natalia los analice"
-                  className="pressable p-2 rounded-full text-slate-300 hover:text-amber-300 hover:bg-white/5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  className="pressable p-2 rounded-full text-fg-2 hover:text-ink-amber hover:bg-fg/5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                 >
                   <Paperclip className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -2012,10 +1974,10 @@ export function App() {
                 onClick={startLiveCall}
                 aria-label={callActive ? "Colgar llamada en vivo" : "Iniciar llamada de voz"}
                 aria-pressed={callActive}
-                className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
+                className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/75 ${
                   callActive
-                    ? "bg-rose-500/25 text-rose-200 border border-rose-400/50 animate-pulse"
-                    : "text-slate-300 hover:text-cyan-300 hover:bg-white/5"
+                    ? "bg-rose-500/25 text-ink-rose border border-rose-400/50 animate-pulse"
+                    : "text-fg-2 hover:text-ink-sky hover:bg-fg/5"
                 }`}
                 title={
                   callActive
@@ -2049,7 +2011,7 @@ export function App() {
                       />
                     ))}
                   </div>
-                  <span className="text-xs text-slate-300 shrink-0 max-w-[200px] truncate" aria-live="polite">
+                  <span className="text-xs text-fg-2 shrink-0 max-w-[200px] truncate" aria-live="polite">
                     {avatarState === "speaking"
                       ? "Respondiendo…"
                       : avatarState === "thinking"
@@ -2063,14 +2025,14 @@ export function App() {
                       <button
                         type="button"
                         onClick={flushCallSegmentNow}
-                        className="pressable px-2.5 py-1 rounded-full bg-amber-500/25 border border-amber-400/40 text-amber-100 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                        className="pressable px-2.5 py-1 rounded-full bg-amber-500/25 border border-amber-400/40 text-ink-amber text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                       >
                         Enviar
                       </button>
                       <button
                         type="button"
                         onClick={discardCallSegment}
-                        className="pressable px-2 py-1 rounded-full bg-white/5 border border-white/10 text-slate-300 text-[11px] hover:text-white"
+                        className="pressable px-2 py-1 rounded-full bg-fg/5 border border-fg/10 text-fg-2 text-[11px] hover:text-fg"
                         title="Descartar audio capturado"
                       >
                         Descartar
@@ -2103,8 +2065,8 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder={isPhone ? "Escríbele a Ian…" : "Escríbele a Ian…  (@ especialista · / comandos)"}
-                  className="flex-1 bg-transparent text-base md:text-sm text-slate-100 placeholder-slate-500 px-1.5 sm:px-2 focus:outline-none min-w-0"
+                  placeholder="Escríbele a Ian…"
+                  className="flex-1 bg-transparent text-base md:text-sm text-fg placeholder:text-fg-3 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
 
@@ -2113,7 +2075,7 @@ export function App() {
                   type="button"
                   onClick={() => stopAudioPlayback(true)}
                   aria-label="Cortar voz del agente"
-                  className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-rose-500/20 text-rose-200 border border-rose-400/40 hover:bg-rose-500/30 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+                  className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-rose-500/20 text-ink-rose border border-rose-400/40 hover:bg-rose-500/30 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
                   title="Cortar voz del agente"
                 >
                   <VolumeX className="w-4 h-4" aria-hidden="true" />
@@ -2125,7 +2087,7 @@ export function App() {
                   type="submit"
                   disabled={(!inputText.trim() && !pendingMediaFile) || avatarState === "thinking" || avatarState === "working"}
                   aria-label="Enviar mensaje"
-                  className="pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  className="pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-ink-amber disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   title="Enviar mensaje"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
@@ -2214,24 +2176,6 @@ export function App() {
             setOpenDrawer(null);
             sendTextMessage(`Elimina el evento "${ev.title}" del ${ev.start.slice(0, 10)}`);
           }}
-        />
-
-        <NotesDrawer
-          open={openDrawer === "notes"}
-          loading={notesLoading}
-          notesList={notesList}
-          notesGraph={notesGraph}
-          selectedNote={selectedNote}
-          activeFolder={activeFolder}
-          onSelectFolder={(f) => {
-            setActiveFolder(f);
-            setSelectedNote(null);
-            selectedNoteRef.current = null;
-            fetchNotes(f);
-          }}
-          onSelectNote={selectNote}
-          onRefresh={() => fetchNotes(activeFolder)}
-          onClose={() => setOpenDrawer(null)}
         />
 
         <FinancesDrawer
@@ -2329,8 +2273,6 @@ export function App() {
             fetchNotifications();
           }}
           onOpenNote={(path) => {
-            setOpenDrawer("notes");
-            fetchNotes("");
             selectNote(path);
           }}
           onClose={() => setOpenDrawer(null)}

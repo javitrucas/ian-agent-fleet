@@ -61,7 +61,7 @@ def build_notas_toolkit(
             "te lo pidió) o `agente` (automática). Las herramientas lo ponen solas; no lo edites a mano.\n"
             "- Las notas `personal` son del usuario: solo añade al final (sección con fecha o elemento de lista) y nunca "
             "reescribas su texto salvo que te lo pida de forma explícita.\n"
-            "- Las relaciones automáticas viven en el bloque `> [!ian]` y el usuario las revisa desde la web; no las copies al texto.\n\n"
+            "- Las relaciones automáticas viven en `_ian/Sistema/Relaciones sugeridas.md` (nunca dentro de sus notas) y el usuario las revisa desde la web; no las copies al texto.\n\n"
             "DECISIÓN NUEVA NOTA vs ACTUALIZAR vs LISTA (ADD / UPDATE / NOOP):\n"
             "- Si ya existe una nota con ese título (o alias) -> UPDATE: `upsert_note` la actualiza sola.\n"
             "- Si el usuario añade cosas a una lista (compra, lecturas, ideas, pendientes) -> `upsert_note(..., mode='append_to_list', "

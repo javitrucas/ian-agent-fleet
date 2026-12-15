@@ -61,17 +61,17 @@ def test_monthly_logs_never_fuzzy_merge_into_previous_month(vault: ObsidianVault
     assert "Diciembre" not in (vault.vault_path / nov["path"]).read_text(encoding="utf-8")
 
 
-def test_autonomous_append_to_personal_note_only_touches_ian_block(vault: ObsidianVaultService) -> None:
+def test_autonomous_append_never_touches_a_personal_note(vault: ObsidianVaultService) -> None:
     note = vault.vault_path / "03_Diario" / "2026-12-10.md"
     original = "# Mi día\n\nHoy escribí esto yo, con mi estilo.\n"
     note.write_text(original, encoding="utf-8")
     with autonomous_writer("librarian"):
         res = vault.append_or_edit_note("03_Diario/2026-12-10.md", "Dormiste 7 h.", section_title="Salud")
-    assert res["mode"] == "managed_block"
-    text = note.read_text(encoding="utf-8")
-    assert text.startswith(original.rstrip())
-    assert "%% ian:registro %%" in text and "> Dormiste 7 h." in text
-    assert "origen" not in _parse_frontmatter(text)[0]  # no frontmatter rewrite either
+    assert res["mode"] == "agent_annotation"
+    assert note.read_text(encoding="utf-8") == original  # byte for byte
+    ann = vault.vault_path / "_ian/Anotaciones/2026-12-10.md"
+    meta, body = _parse_frontmatter(ann.read_text(encoding="utf-8"))
+    assert meta["origen"] == "agente" and "[[2026-12-10]]" in body and "Dormiste 7 h." in body
 
 
 def test_upsert_updates_exact_title_anywhere_and_lists_grow_in_place(vault: ObsidianVaultService) -> None:
@@ -138,8 +138,8 @@ def test_accepting_and_rejecting_agent_relations(vault: ObsidianVaultService) ->
     edge = next(e for e in vault.get_notes_graph()["edges"] if {e["source"], e["target"]} == {a, b})
     assert edge["kind"] == "wikilink"
 
-    history = vault.note_history(a)["history"]
-    assert {h["origin"] for h in history} >= {"agente"}
+    relations = (vault.vault_path / "_ian/Sistema/Relaciones sugeridas.md").read_text(encoding="utf-8")
+    assert "[[Nutricion Hyrox]]" not in relations  # accepted: no longer a pending suggestion
 
 
 def test_agent_links_are_capped_per_note(vault: ObsidianVaultService) -> None:

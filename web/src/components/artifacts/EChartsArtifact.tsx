@@ -202,7 +202,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
         onClick={handleDownloadPng}
         aria-label="Exportar gráfica como PNG"
         title="Descargar PNG de alta resolución"
-        className="pressable absolute top-2.5 right-3 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+        className="pressable absolute top-2.5 right-3 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium bg-fg/[0.06] hover:bg-fg/[0.12] border border-fg/10 text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
       >
         <Download className="w-3 h-3" aria-hidden="true" />
         PNG

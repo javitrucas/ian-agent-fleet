@@ -17,6 +17,10 @@ import {
   Wrench,
 } from "lucide-react";
 import type { LifeSeries } from "./life/LifeCharts";
+import { Button, Card as KitCard, IconButton, SectionLabel } from "../components/ui/kit";
+import { fmtDay, fmtDayTime, fmtMoney, fmtNumber, fmtTime, plural } from "../utils/format";
+import { dayKeyInZone } from "../utils/calendarRange";
+import { statusLabel as workshopStatus } from "../utils/workshop";
 import { fetchServerLocation, getClientLocation, pushLocation, type ServerLocation } from "../utils/clientLocation";
 
 const LifeCharts = lazy(() => import("./life/LifeCharts"));
@@ -89,40 +93,32 @@ interface LifePageProps {
   onOpenNote?: (path: string) => void;
 }
 
-const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
-/** "lun 14 dic · 10:00" built from the ISO string itself, never from a shifted local Date. */
+/** "mar 15 dic, 17:00" in the user's timezone (the calendar's), never the browser's. */
 function formatWhen(iso: string, timeZone: string): string {
   if (!iso) return "";
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso);
-  if (dateOnly) {
-    const [y, m, d] = iso.split("-").map(Number);
-    const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-    return `${WEEKDAYS[wd].slice(0, 3)} ${d} ${MONTHS[m - 1]} · todo el día`;
-  }
-  const naive = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return `${fmtDay(iso)} · todo el día`;
+  const naive = iso.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/);
   if (naive) {
     // Wall-clock time without offset (e.g. Garmin "start_time_local"): show it as written.
-    const [, y, m, d, hh, mm] = naive;
-    const wd = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d))).getUTCDay();
-    return `${WEEKDAYS[wd].slice(0, 3)} ${Number(d)} ${MONTHS[Number(m) - 1]} ${hh}:${mm}`;
+    return `${fmtDay(naive[1])}, ${naive[2]}:${naive[3]}`;
   }
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   try {
-    const parts = new Intl.DateTimeFormat("es-ES", {
-      timeZone,
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-    return parts.replace(",", "").replace(/\./g, "");
+    return fmtDayTime(date, timeZone);
   } catch {
-    return date.toLocaleString("es-ES");
+    return fmtDayTime(date);
   }
+}
+
+/** Just the day of an instant (for "today"/"upcoming" splits), in the user's timezone. */
+function dayOf(iso: string, timeZone: string): string {
+  if (!iso) return "";
+  if (iso.length === 10) return iso;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : dayKeyInZone(d, timeZone);
 }
 
 const HEALTH_LABELS: Record<string, { label: string; unit?: string }> = {
@@ -137,30 +133,37 @@ const HEALTH_LABELS: Record<string, { label: string; unit?: string }> = {
 
 const Card: React.FC<{
   title: string;
-  icon: React.ReactNode;
+  icon: React.ComponentType<{ className?: string }>;
   action?: { label: string; onClick: () => void };
   className?: string;
   children: React.ReactNode;
 }> = ({ title, icon, action, className = "", children }) => (
-  <section className={`glass-pill rounded-3xl p-4 sm:p-5 flex flex-col gap-3 ${className}`}>
-    <header className="flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-slate-400">
-        {icon}
-        {title}
+  <KitCard className={`p-4 flex flex-col gap-3 min-w-0 ${className}`}>
+    <header className="flex items-center justify-between gap-2 min-h-[28px]">
+      <h2 className="min-w-0 flex-1">
+        <SectionLabel icon={icon}>{title}</SectionLabel>
       </h2>
       {action && (
         <button
           type="button"
           onClick={action.onClick}
-          className="pressable text-[11px] text-amber-300 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 rounded-full px-2 py-0.5"
+          className="pressable shrink-0 whitespace-nowrap text-xs font-medium text-accent hover:text-fg rounded-lg px-2 min-h-[32px] -mr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
         >
           {action.label}
         </button>
       )}
     </header>
     {children}
-  </section>
+  </KitCard>
 );
+
+/** Garmin reports "no data" as -1 / 0 for some fields: show "—" instead of a fake number. */
+function healthValue(key: string, v: unknown): string {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return "—";
+  if (v === 0 && key !== "steps") return "—";
+  if (key === "sleep_hours") return fmtNumber(v, 1);
+  return fmtNumber(Math.round(v));
+}
 
 export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) => {
   const [data, setData] = useState<LifeOverview | null>(null);
@@ -217,80 +220,78 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
   const tz = data?.now.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const todayKey = data?.now.date || "";
   const events = data?.agenda?.events || [];
-  const todayEvents = events.filter((e) => e.start.slice(0, 10) === todayKey);
-  const upcoming = events.filter((e) => e.start.slice(0, 10) !== todayKey).slice(0, 8);
-  const healthStats = Object.entries(data?.health?.stats || {}).filter(([k, v]) => k in HEALTH_LABELS && v !== null);
+  const todayEvents = events.filter((e) => dayOf(e.start, tz) === todayKey);
+  const upcoming = events.filter((e) => dayOf(e.start, tz) !== todayKey).slice(0, 8);
+  const healthStats = Object.entries(data?.health?.stats || {}).filter(([k, v]) => k in HEALTH_LABELS && v !== null && v !== undefined);
+  const placeLabel = location?.city ? [location.city, location.country].filter(Boolean).join(", ") : "";
 
   return (
     <div className="relative z-10 flex-1 min-h-0 overflow-y-auto">
       <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-5">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-100">Tu vida</h1>
-            {data && (
-              <p className="text-sm text-slate-400 mt-1 first-letter:uppercase">
-                {data.now.weekday}, {Number(data.now.date.slice(8, 10))} {MONTHS[Number(data.now.date.slice(5, 7)) - 1]}
-              </p>
-            )}
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              {location?.city && (
-                <span className="glass-pill rounded-full px-2.5 py-1 inline-flex items-center gap-1.5 text-slate-200">
-                  <MapPin className="w-3 h-3 text-amber-300" aria-hidden="true" />
-                  {[location.city, location.country].filter(Boolean).join(", ")}
-                </span>
+        <header className="space-y-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg leading-tight max-md:sr-only">Tu vida</h1>
+              {data && (
+                <p className="text-sm text-fg-2 md:mt-1 first-letter:uppercase">
+                  {data.now.weekday}, {Number(data.now.date.slice(8, 10))} {MONTHS[Number(data.now.date.slice(5, 7)) - 1]}
+                </p>
               )}
-              <button
-                type="button"
-                onClick={handleUseMyLocation}
-                disabled={locating}
-                className="pressable rounded-full px-2.5 py-1 border border-amber-400/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 inline-flex items-center gap-1.5 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-              >
-                {locating ? <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> : <MapPin className="w-3 h-3" aria-hidden="true" />}
-                Usar mi ubicación
-              </button>
-              {locateFailed && <span className="text-rose-300">No pude leer la ubicación (¿permiso denegado?).</span>}
             </div>
+            <IconButton label="Actualizar" onClick={load} disabled={loading} className="border border-line bg-surface">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
+            </IconButton>
           </div>
-          <button
-            type="button"
-            onClick={load}
-            disabled={loading}
-            aria-label="Actualizar"
-            className="pressable glass-pill rounded-full min-w-[42px] min-h-[42px] flex items-center justify-center text-slate-300 hover:text-white disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
-          </button>
-        </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {placeLabel && (
+              <span className="inline-flex items-center gap-1.5 min-h-[32px] rounded-xl border border-line bg-surface px-2.5 text-xs text-fg">
+                <MapPin className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                {placeLabel}
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={locating ? Loader2 : MapPin}
+              onClick={handleUseMyLocation}
+              disabled={locating}
+              className={locating ? "[&>svg]:animate-spin" : ""}
+            >
+              {placeLabel ? "Actualizar ubicación" : "Usar mi ubicación"}
+            </Button>
+            {locateFailed && <span className="text-xs text-ink-rose">No pude leer la ubicación (¿permiso denegado?).</span>}
+          </div>
+        </header>
 
         {!data && loading && (
-          <div className="flex items-center gap-2 text-slate-400 text-sm py-10 justify-center">
+          <div className="flex items-center gap-2 text-fg-2 text-sm py-10 justify-center">
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Preparando tu resumen…
           </div>
         )}
         {!data && failed && (
-          <p className="text-sm text-rose-300 py-6 text-center">No he podido cargar el resumen. Prueba a actualizar.</p>
+          <p className="text-sm text-ink-rose py-6 text-center">No he podido cargar el resumen. Prueba a actualizar.</p>
         )}
 
         {data && (
-          <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 sm:gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start">
             {(todayEvents.length > 0 || upcoming.length > 0) && (
               <Card
                 title="Agenda"
-                icon={<Calendar className="w-3.5 h-3.5" aria-hidden="true" />}
+                icon={Calendar}
                 action={{ label: "Abrir calendario", onClick: () => onOpenDrawer("calendar") }}
                 className="md:col-span-2 xl:col-span-1 xl:row-span-2"
               >
                 {todayEvents.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] text-amber-300 font-medium">Hoy</p>
+                  <div className="space-y-2">
+                    <p className="text-xs text-accent font-medium">Hoy</p>
                     {todayEvents.map((ev) => (
-                      <EventRow key={ev.id} ev={ev} tz={tz} />
+                      <EventRow key={ev.id} ev={ev} tz={tz} today />
                     ))}
                   </div>
                 )}
                 {upcoming.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] text-slate-400 font-medium">Próximos días</p>
+                  <div className="space-y-2">
+                    <p className="text-xs text-fg-2 font-medium">Próximos días</p>
                     {upcoming.map((ev) => (
                       <EventRow key={ev.id} ev={ev} tz={tz} />
                     ))}
@@ -300,27 +301,27 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
 
             {data.weather && (
-              <Card title="Tiempo" icon={<CloudSun className="w-3.5 h-3.5" aria-hidden="true" />}>
+              <Card title="Tiempo" icon={CloudSun}>
                 <div className="flex items-baseline gap-3">
                   {data.weather.current.temperature_c !== undefined && data.weather.current.temperature_c !== null && (
-                    <span className="font-display text-4xl text-slate-100">{Math.round(data.weather.current.temperature_c)}°</span>
+                    <span className="font-display text-4xl text-fg">{Math.round(data.weather.current.temperature_c)}°</span>
                   )}
-                  <span className="text-sm text-slate-300">
+                  <span className="text-sm text-fg-2">
                     {data.weather.current.condition}
-                    <span className="block text-xs text-slate-400">{data.weather.location}</span>
+                    <span className="block text-xs text-fg-3">{data.weather.location}</span>
                   </span>
                 </div>
                 {data.weather.daily.length > 0 && (
                   <div className="grid grid-cols-3 gap-2">
                     {data.weather.daily.map((d) => (
-                      <div key={d.date} className="rounded-2xl bg-white/[0.04] px-2.5 py-2 text-center">
-                        <p className="text-[11px] text-slate-400">{formatWhen(d.date, tz).split(" · ")[0]}</p>
-                        <p className="text-sm text-slate-200 font-mono-tabular">
-                          {d.temp_min_c !== undefined && d.temp_min_c !== null ? Math.round(d.temp_min_c) : "–"}°/
-                          {d.temp_max_c !== undefined && d.temp_max_c !== null ? Math.round(d.temp_max_c) : "–"}°
+                      <div key={d.date} className="rounded-xl bg-fg/[0.04] px-2.5 py-2 text-center">
+                        <p className="text-[11px] text-fg-2">{fmtDay(d.date)}</p>
+                        <p className="text-sm text-fg tabular-nums">
+                          {d.temp_min_c !== undefined && d.temp_min_c !== null ? Math.round(d.temp_min_c) : "—"}° / {" "}
+                          {d.temp_max_c !== undefined && d.temp_max_c !== null ? Math.round(d.temp_max_c) : "—"}°
                         </p>
                         {d.precipitation_prob_max_pct ? (
-                          <p className="text-[10px] text-sky-300">{d.precipitation_prob_max_pct}% lluvia</p>
+                          <p className="text-[10.5px] text-fg-3">{d.precipitation_prob_max_pct} % lluvia</p>
                         ) : null}
                       </div>
                     ))}
@@ -330,63 +331,65 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
 
             {data.reminders && (
-              <Card
-                title="Recordatorios"
-                icon={<Bell className="w-3.5 h-3.5" aria-hidden="true" />}
-                action={{ label: "Ver todos", onClick: () => onOpenDrawer("notifications") }}
-              >
-                <ul className="space-y-1.5">
-                  {data.reminders.items.slice(0, 6).map((r) => (
-                    <li key={r.id} className="flex items-start justify-between gap-2 text-sm">
-                      <span className="text-slate-200">🔔 {r.title}</span>
-                      {r.due_at && <span className="text-[11px] text-slate-400 shrink-0">{formatWhen(r.due_at, tz)}</span>}
-                    </li>
-                  ))}
-                </ul>
+              <Card title="Recordatorios" icon={Bell} action={{ label: "Ver todos", onClick: () => onOpenDrawer("notifications") }}>
+                {data.reminders.items.length === 0 ? (
+                  <p className="text-sm text-fg-3">Nada pendiente.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {data.reminders.items.slice(0, 6).map((r) => (
+                      <li key={r.id} className="flex items-start justify-between gap-3 text-sm">
+                        <span className="text-fg min-w-0">{r.title}</span>
+                        {r.due_at && <span className="text-[11px] text-fg-2 shrink-0 whitespace-nowrap">{formatWhen(r.due_at, tz)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </Card>
             )}
 
             {data.approvals && (
-              <Card title="Esperan tu confirmación" icon={<ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />}>
+              <Card title="Esperan tu confirmación" icon={ShieldCheck}>
                 <ul className="space-y-1.5">
                   {data.approvals.items.slice(0, 5).map((a) => (
-                    <li key={a.id} className="text-sm text-slate-200 line-clamp-2">
-                      ⏳ {a.summary}
+                    <li key={a.id} className="text-sm text-fg line-clamp-2">
+                      {a.summary}
                     </li>
                   ))}
                 </ul>
-                <p className="text-[11px] text-slate-400">Respóndele «confirmo» o «cancela» en el chat.</p>
+                <p className="text-[11px] text-fg-2">Respóndele «confirmo» o «cancela» en el chat.</p>
               </Card>
             )}
 
             {(healthStats.length > 0 || (data.health?.activities?.length || 0) > 0) && (
-              <Card title="Salud" icon={<Heart className="w-3.5 h-3.5" aria-hidden="true" />}>
+              <Card title="Salud" icon={Heart}>
                 {healthStats.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {healthStats.map(([k, v]) => (
-                      <div key={k} className="rounded-2xl bg-white/[0.04] px-2.5 py-2">
-                        <p className="text-[10px] text-slate-400 uppercase tracking-wide">{HEALTH_LABELS[k].label}</p>
-                        <p className="text-base text-slate-100 font-mono-tabular">
-                          {typeof v === "number" ? Math.round(v * 10) / 10 : v}
-                          {HEALTH_LABELS[k].unit ? <span className="text-xs text-slate-400"> {HEALTH_LABELS[k].unit}</span> : null}
-                        </p>
-                      </div>
-                    ))}
+                    {healthStats.map(([k, v]) => {
+                      const shown = healthValue(k, v);
+                      return (
+                        <Stat
+                          key={k}
+                          label={HEALTH_LABELS[k].label}
+                          value={shown}
+                          unit={shown !== "—" ? HEALTH_LABELS[k].unit : undefined}
+                        />
+                      );
+                    })}
                   </div>
                 )}
                 {(data.health?.activities?.length || 0) > 0 && (
                   <ul className="space-y-1.5">
                     {data.health!.activities!.map((a, i) => (
                       <li key={a.id ?? i} className="flex items-center justify-between gap-2 text-sm">
-                        <span className="text-slate-200 inline-flex items-center gap-1.5 min-w-0">
-                          <Activity className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                        <span className="text-fg inline-flex items-center gap-1.5 min-w-0">
+                          <Activity className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
                           <span className="truncate">{a.label || a.name || a.sport_type}</span>
                         </span>
-                        <span className="text-[11px] text-slate-400 shrink-0 font-mono-tabular">
+                        <span className="text-[11px] text-fg-2 shrink-0">
                           {[
-                            a.start_time_local ? formatWhen(a.start_time_local.replace(" ", "T"), tz).split(" ").slice(0, 3).join(" ") : "",
+                            a.start_time_local ? fmtDay(a.start_time_local.slice(0, 10)) : "",
                             a.label ? "" : a.duration_min ? `${Math.round(a.duration_min)} min` : "",
-                            a.label ? "" : a.distance_km ? `${a.distance_km} km` : "",
+                            a.label ? "" : a.distance_km ? `${fmtNumber(a.distance_km, 1)} km` : "",
                           ]
                             .filter(Boolean)
                             .join(" · ")}
@@ -399,30 +402,26 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
 
             {data.finance && (
-              <Card
-                title="Dinero este mes"
-                icon={<Wallet className="w-3.5 h-3.5" aria-hidden="true" />}
-                action={{ label: "Abrir finanzas", onClick: () => onOpenDrawer("finances") }}
-              >
+              <Card title="Dinero este mes" icon={Wallet} action={{ label: "Abrir finanzas", onClick: () => onOpenDrawer("finances") }}>
                 <div className="grid grid-cols-3 gap-2">
                   {data.finance.spent_eur !== undefined && data.finance.spent_eur !== null && (
-                    <Stat label="Gastado" value={`${Math.round(data.finance.spent_eur)} €`} />
+                    <Stat label="Gastado" value={fmtMoney(data.finance.spent_eur, "EUR", 0)} />
                   )}
-                  {data.finance.income_eur ? <Stat label="Ingresos" value={`${Math.round(data.finance.income_eur)} €`} /> : null}
+                  {data.finance.income_eur ? <Stat label="Ingresos" value={fmtMoney(data.finance.income_eur, "EUR", 0)} /> : null}
                   {data.finance.income_eur && data.finance.savings_rate_pct !== undefined && data.finance.savings_rate_pct !== null ? (
-                    <Stat label="Ahorro" value={`${Math.round(data.finance.savings_rate_pct)} %`} />
+                    <Stat label="Ahorro" value={`${fmtNumber(data.finance.savings_rate_pct)} %`} />
                   ) : null}
                 </div>
                 {(data.finance.top_categories?.length || 0) > 0 && (
-                  <ul className="space-y-1.5">
+                  <ul className="space-y-2">
                     {data.finance.top_categories!.slice(0, 4).map((c) => (
-                      <li key={c.group} className="text-xs text-slate-300">
-                        <div className="flex justify-between">
-                          <span>{c.group}</span>
-                          <span className="font-mono-tabular">{Math.round(c.total_eur)} €</span>
+                      <li key={c.group} className="text-xs text-fg-2">
+                        <div className="flex justify-between gap-2">
+                          <span className="truncate">{c.group}</span>
+                          <span className="tabular-nums shrink-0">{fmtMoney(c.total_eur, "EUR", 0)}</span>
                         </div>
-                        <div className="h-1 rounded-full bg-white/[0.06] mt-1 overflow-hidden">
-                          <div className="h-full rounded-full bg-emerald-400/70" style={{ width: `${Math.min(100, c.percentage)}%` }} />
+                        <div className="h-1 rounded-full bg-fg/[0.06] mt-1 overflow-hidden">
+                          <div className="h-full rounded-full bg-accent/80" style={{ width: `${Math.min(100, c.percentage)}%` }} />
                         </div>
                       </li>
                     ))}
@@ -432,24 +431,18 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
 
             {data.taller && (
-              <Card
-                title="Taller de código"
-                icon={<Wrench className="w-3.5 h-3.5" aria-hidden="true" />}
-                action={{ label: "Abrir taller", onClick: () => onOpenDrawer("workshop") }}
-              >
+              <Card title="Taller de código" icon={Wrench} action={{ label: "Abrir taller", onClick: () => onOpenDrawer("workshop") }}>
                 {data.taller.active > 0 && (
-                  <p className="text-[11px] text-emerald-300">
-                    ● {data.taller.active} {data.taller.active === 1 ? "tarea en marcha" : "tareas en marcha"}
-                  </p>
+                  <p className="text-xs text-ink-emerald">● {plural(data.taller.active, "tarea en marcha", "tareas en marcha")}</p>
                 )}
                 <ul className="space-y-2">
                   {data.taller.tasks.slice(0, 5).map((t) => (
                     <li key={t.id} className="text-sm min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-slate-200 line-clamp-1">{t.title}</span>
-                        <TaskBadge label={t.status_label || t.status} active={!!t.active} />
+                        <span className="text-fg line-clamp-1">{t.title}</span>
+                        <TaskBadge label={workshopStatus(t)} active={!!t.active} />
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-fg-2">
                         {t.branch && (
                           <span className="inline-flex items-center gap-1 font-mono truncate max-w-[180px]">
                             <GitBranch className="w-3 h-3" aria-hidden="true" />
@@ -459,12 +452,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                         {t.test_status && <CheckBadge label="Tests" status={t.test_status} />}
                         {t.ci_status && <CheckBadge label="CI" status={t.ci_status} />}
                         {t.pr_url && (
-                          <a
-                            href={t.pr_url}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="inline-flex items-center gap-0.5 text-amber-300 hover:text-amber-200"
-                          >
+                          <a href={t.pr_url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-0.5 text-accent hover:text-fg">
                             PR{t.pr_number ? ` #${t.pr_number}` : ""}
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
                           </a>
@@ -477,19 +465,19 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
 
             {data.schedules && (
-              <Card
-                title="Próximas tareas programadas"
-                icon={<CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />}
-                action={{ label: "Ver todas", onClick: () => onOpenDrawer("schedules") }}
-              >
-                <ul className="space-y-1.5">
+              <Card title="Tareas programadas" icon={CalendarClock} action={{ label: "Ver todas", onClick: () => onOpenDrawer("schedules") }}>
+                <ul className="space-y-2">
                   {data.schedules.items.map((s) => (
-                    <li key={s.id} className="flex items-start justify-between gap-2 text-sm">
+                    <li key={s.id} className="flex items-start justify-between gap-3 text-sm">
                       <span className="min-w-0">
-                        <span className="block text-slate-200 truncate">{s.name}</span>
-                        {s.agent_name && <span className="block text-[11px] text-slate-500 truncate">{s.agent_name}</span>}
+                        <span className="block text-fg truncate">{s.name}</span>
+                        {s.agent_name && <span className="block text-[11px] text-fg-3 truncate">{s.agent_name}</span>}
                       </span>
-                      {s.next_run_local && <span className="text-[11px] text-slate-400 shrink-0 text-right">{s.next_run_local}</span>}
+                      {(s.next_run_local_iso || s.next_run_local) && (
+                        <span className="text-[11px] text-fg-2 shrink-0 text-right whitespace-nowrap">
+                          {s.next_run_local_iso ? formatWhen(s.next_run_local_iso, tz) : s.next_run_local}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -497,24 +485,22 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
             )}
 
             {data.notes && (
-              <Card
-                title="Notas recientes"
-                icon={<BookOpen className="w-3.5 h-3.5" aria-hidden="true" />}
-                action={{ label: "Abrir notas", onClick: () => onOpenDrawer("notes") }}
-              >
-                <ul className="space-y-1.5">
+              <Card title="Notas recientes" icon={BookOpen} action={{ label: "Abrir notas", onClick: () => onOpenDrawer("notes") }}>
+                <ul className="space-y-0.5 -mx-2">
                   {data.notes.items.map((n) => (
                     <li key={n.path}>
                       <button
                         type="button"
                         onClick={() => (onOpenNote ? onOpenNote(n.path) : onOpenDrawer("notes"))}
-                        className="pressable w-full text-left rounded-xl px-2 py-1.5 hover:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                        className="pressable w-full text-left rounded-xl px-2 py-1.5 min-h-[40px] hover:bg-fg/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                       >
-                        <span className="block text-sm text-slate-200 truncate">{n.title}</span>
-                        <span className="block text-[11px] text-slate-400 truncate">
-                          {n.updated}
-                          {n.summary ? ` · ${n.summary}` : ""}
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm text-fg truncate">{n.title}</span>
+                          {n.updated && <span className="text-[11px] text-fg-3 shrink-0">{/^\d{4}-\d{2}-\d{2}/.test(n.updated) ? fmtDay(n.updated.slice(0, 10)) : n.updated}</span>}
                         </span>
+                        {n.summary && !/^Nota sobre /.test(n.summary) && (
+                          <span className="block text-[11px] text-fg-2 truncate">{n.summary}</span>
+                        )}
                       </button>
                     </li>
                   ))}
@@ -537,7 +523,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
 const TaskBadge: React.FC<{ label: string; active: boolean }> = ({ label, active }) => (
   <span
     className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] border ${
-      active ? "bg-emerald-500/10 border-emerald-400/25 text-emerald-200" : "bg-white/[0.04] border-white/10 text-slate-300"
+      active ? "bg-emerald-500/10 border-emerald-400/25 text-ink-emerald" : "bg-fg/[0.04] border-line text-fg-2"
     }`}
   >
     {label}
@@ -552,7 +538,7 @@ const CheckBadge: React.FC<{ label: string; status: string }> = ({ label, status
   return (
     <span
       className={`rounded-full px-1.5 py-0.5 border ${
-        ok ? "border-emerald-400/25 text-emerald-200" : bad ? "border-rose-400/30 text-rose-200" : "border-white/10 text-slate-300"
+        ok ? "border-emerald-400/25 text-ink-emerald" : bad ? "border-rose-400/30 text-ink-rose" : "border-line text-fg-2"
       }`}
     >
       {label} {ok ? "✓" : bad ? "✗" : "…"}
@@ -561,22 +547,34 @@ const CheckBadge: React.FC<{ label: string; status: string }> = ({ label, status
   );
 };
 
-const Stat: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="rounded-2xl bg-white/[0.04] px-2.5 py-2">
-    <p className="text-[10px] text-slate-400 uppercase tracking-wide">{label}</p>
-    <p className="text-base text-slate-100 font-mono-tabular">{value}</p>
+const Stat: React.FC<{ label: string; value: string; unit?: string }> = ({ label, value, unit }) => (
+  <div className="rounded-xl bg-fg/[0.04] px-2.5 py-2 min-w-0">
+    <p className="text-[11px] text-fg-2 truncate">{label}</p>
+    <p className={`text-base font-medium tabular-nums ${value === "—" ? "text-fg-3" : "text-fg"}`}>
+      {value}
+      {unit ? <span className="text-xs text-fg-2"> {unit}</span> : null}
+    </p>
   </div>
 );
 
-const EventRow: React.FC<{ ev: LifeEvent; tz: string }> = ({ ev, tz }) => (
-  <div className="flex items-start justify-between gap-2 text-sm">
-    <span className="min-w-0">
-      <span className="block text-slate-200 truncate">{ev.title}</span>
-      {ev.location && <span className="block text-[11px] text-slate-400 truncate">📍 {ev.location}</span>}
-    </span>
-    <span className="text-[11px] text-slate-400 shrink-0 text-right">
-      {formatWhen(ev.start, tz)}
-      {ev.calendar_name && <span className="block text-[10px] text-slate-500">{ev.calendar_name}</span>}
-    </span>
-  </div>
-);
+const EventRow: React.FC<{ ev: LifeEvent; tz: string; today?: boolean }> = ({ ev, tz, today }) => {
+  const allDay = ev.start.length === 10;
+  const when = today ? (allDay ? "Todo el día" : fmtTime(ev.start, tz)) : formatWhen(ev.start, tz);
+  return (
+    <div className="flex items-start justify-between gap-3 text-sm">
+      <span className="min-w-0">
+        <span className="block text-fg truncate">{ev.title}</span>
+        {ev.location && (
+          <span className="flex items-center gap-1 text-[11px] text-fg-2 truncate">
+            <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+            {ev.location}
+          </span>
+        )}
+      </span>
+      <span className="text-[11px] text-fg-2 shrink-0 text-right whitespace-nowrap">
+        {when}
+        {ev.calendar_name && <span className="block text-[10.5px] text-fg-3">{ev.calendar_name}</span>}
+      </span>
+    </div>
+  );
+};

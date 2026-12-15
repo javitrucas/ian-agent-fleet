@@ -105,7 +105,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
 
   if (isPureImage && artifact.png_b64) {
     return (
-      <figure className="mt-3 rounded-2xl overflow-hidden border border-white/10 bg-white/[0.02] group relative">
+      <figure className="mt-3 rounded-2xl overflow-hidden border border-fg/10 bg-fg/[0.02] group relative">
         <div className="relative flex justify-center" style={{ backgroundColor: "var(--artifact-canvas)" }}>
           <img
             src={`data:image/png;base64,${artifact.png_b64}`}
@@ -120,7 +120,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
               onClick={downloadPng}
               aria-label="Descargar imagen PNG"
               title="Descargar PNG"
-              className="pressable glass-pill p-1.5 rounded-lg text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+              className="pressable glass-pill p-1.5 rounded-lg text-fg hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -129,15 +129,15 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
               onClick={() => onExpand(artifact)}
               aria-label="Ampliar imagen"
               title="Ampliar"
-              className="pressable glass-pill p-1.5 rounded-lg text-slate-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
+              className="pressable glass-pill p-1.5 rounded-lg text-fg hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/75"
             >
               <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         </div>
         {(artifact.title || artifact.summary) && (
-          <figcaption className="px-3.5 py-2 border-t border-white/8 text-[11px] text-slate-400 flex items-center justify-between gap-2">
-            <span className="truncate font-medium text-slate-300">{artifact.title}</span>
+          <figcaption className="px-3.5 py-2 border-t border-fg/8 text-[11px] text-fg-2 flex items-center justify-between gap-2">
+            <span className="truncate font-medium text-fg-2">{artifact.title}</span>
             {artifact.summary && <span className="truncate opacity-80">{artifact.summary}</span>}
           </figcaption>
         )}
@@ -146,9 +146,9 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
   }
 
   return (
-    <div className="mt-3 rounded-2xl overflow-hidden border border-white/10 shadow-lg w-full">
+    <div className="mt-3 rounded-2xl overflow-hidden border border-fg/10 shadow-lg w-full">
       {/* Minimal integrated header bar (no duplicate giant heading when interactive HTML shows it) */}
-      <div className="px-3.5 py-2 border-b border-white/8 flex items-center justify-between gap-2 bg-white/[0.025]">
+      <div className="px-3.5 py-2 border-b border-fg/8 flex items-center justify-between gap-2 bg-fg/[0.025]">
         <div className="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
@@ -156,20 +156,20 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
               artifact.kind === "code" ? "bg-indigo-400" : "bg-rose-400"
             }`}
           />
-          <span className="text-[11px] font-medium text-slate-300 truncate" title={`${author} · ${headerTitle}`}>
+          <span className="text-[11px] font-medium text-fg-2 truncate" title={`${author} · ${headerTitle}`}>
             {author} · {headerTitle}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           {!nativeSpec && artifact.svg && artifact.html && (
-            <div className="rounded-lg p-0.5 flex bg-white/[0.04] border border-white/8 text-[10.5px]">
+            <div className="rounded-lg p-0.5 flex bg-fg/[0.04] border border-fg/8 text-[10.5px]">
               <button
                 type="button"
                 aria-pressed={viewMode === "interactive"}
                 onClick={() => setViewMode("interactive")}
                 className={`pressable px-2 py-0.5 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-                  viewMode === "interactive" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
+                  viewMode === "interactive" ? "bg-amber-500/20 text-fg" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 Interactivo
@@ -179,7 +179,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
                 aria-pressed={viewMode === "svg"}
                 onClick={() => setViewMode("svg")}
                 className={`pressable px-2 py-0.5 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 ${
-                  viewMode === "svg" ? "bg-amber-500/20 text-white" : "text-slate-400 hover:text-white"
+                  viewMode === "svg" ? "bg-amber-500/20 text-fg" : "text-fg-2 hover:text-fg"
                 }`}
               >
                 SVG
@@ -193,7 +193,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
               onClick={downloadPng}
               aria-label="Descargar PNG"
               title="Descargar PNG"
-              className="pressable px-2 py-1 rounded-lg text-[10px] font-medium text-slate-300 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+              className="pressable px-2 py-1 rounded-lg text-[10px] font-medium text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
             >
               PNG
             </button>
@@ -204,7 +204,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
             onClick={downloadArtifact}
             aria-label={`Descargar (${viewMode === "svg" && artifact.svg ? "SVG" : "HTML"})`}
             title={viewMode === "svg" && artifact.svg ? "Descargar SVG" : "Descargar HTML"}
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -214,7 +214,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
             onClick={() => onExpand(artifact)}
             aria-label="Ampliar visualización"
             title="Ampliar"
-            className="pressable p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+            className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
           >
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>

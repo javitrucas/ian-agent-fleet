@@ -107,7 +107,7 @@ export const ToolPropBadge: React.FC<ToolPropBadgeProps> = ({ activity, color, c
         }`}
         style={{ color: isError ? "#fb7185" : color }}
       />
-      {!compact && <span className="text-slate-200 max-w-[180px] truncate">{activity.label}</span>}
+      {!compact && <span className="text-fg max-w-[180px] truncate">{activity.label}</span>}
     </span>
   );
 };

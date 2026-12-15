@@ -457,6 +457,9 @@ export interface NoteMetaItem {
   summary: string;
   origin?: NoteOrigin;
   author?: string;
+  mtime?: number;
+  excerpt?: string;
+  aliases?: string[];
 }
 
 export interface NotesListResponse {
@@ -473,6 +476,10 @@ export interface NoteDetailResponse {
   author?: string;
   frontmatter: Record<string, unknown>;
   content: string;
+  /** Exact file text and its hash (the editor saves against it). */
+  raw?: string;
+  hash?: string;
+  mtime?: number;
 }
 
 export interface NoteGraphNode {
@@ -632,6 +639,7 @@ export interface ReminderItem {
   due_at: string;
   notify_before_minutes: number;
   status: "pending" | "notified" | "done" | string;
+  completed_at?: string | null;
   obsidian_path: string;
   calendar_event_id: string;
   created_at: string;
@@ -642,6 +650,7 @@ export interface NotificationsResponse {
   unread_count: number;
   notifications: NotificationItem[];
   reminders: ReminderItem[];
+  timezone?: string;
 }
 
 export interface RepoGitChangedFile {

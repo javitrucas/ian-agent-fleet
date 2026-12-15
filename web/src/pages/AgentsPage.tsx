@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { ROLE_PROFILES, type AvatarRole } from "../components/IanFace";
+import { agentColor, agentProfile, agentRole, AGENT_STATE_LABEL } from "../utils/agents";
 import { AgentOrb } from "./agents/AgentOrb";
 import { useReducedMotion } from "../components/uiMotion";
 import type { LiveAgentsSnapshot, RuntimeSettingsResponse } from "../types";
 import { humanToolLabel } from "../utils/toolLabels";
 import { useAgentRoute } from "../utils/route";
+import { plural } from "../utils/format";
 import { groupJobsByAgent, relTime, type AgentJobs, type FleetAgent } from "./agents/agentUtils";
 
 const AgentDetail = lazy(() => import("./agents/AgentDetail"));
@@ -52,19 +53,20 @@ interface OrbProps {
 }
 
 const FleetOrb: React.FC<OrbProps> = ({ agent, jobs, working, big, showSubagents, reducedMotion, onOpen }) => {
-  const role = (agent.id in ROLE_PROFILES ? agent.id : "orchestrator") as AvatarRole;
-  const color = agent.color || ROLE_PROFILES[role].color;
+  const role = agentRole(agent.id);
+  const color = agentColor(agent.id, agent.color);
   const doing = doingLabel(jobs);
   const subRunning = (jobs?.subagents || []).filter((s) => s.status === "running").length;
   const orbSize = big ? "w-28 h-28 sm:w-36 sm:h-36" : "w-16 h-16 sm:w-20 sm:h-20";
   const faceSize = big ? "w-[76px] h-[56px] sm:w-[100px] sm:h-[72px]" : "w-11 h-8 sm:w-14 sm:h-10";
-  const profile = ROLE_PROFILES[role];
+  const profile = agentProfile(agent.id);
+  const lastAt = jobs?.last ? relTime(jobs.last.finished_at || jobs.last.started_at) : "";
   return (
     <button
       type="button"
       onClick={() => onOpen(agent.id)}
-      aria-label={`${agent.name}, ${agent.profession}. ${working ? `Trabajando${doing ? `: ${doing}` : ""}` : "Disponible"}. Abrir detalle`}
-      className="group pressable flex flex-col items-center gap-1.5 rounded-3xl p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 w-[128px] sm:w-[150px]"
+      aria-label={`${agent.name}, ${agent.profession}. ${working ? `${AGENT_STATE_LABEL.working}${doing ? `: ${doing}` : ""}` : AGENT_STATE_LABEL.calm}. Ver su ficha`}
+      className="group pressable flex flex-col items-center gap-1.5 rounded-3xl p-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 w-[136px] sm:w-[150px]"
     >
       <span className="relative inline-flex items-center justify-center">
         <span
@@ -77,32 +79,32 @@ const FleetOrb: React.FC<OrbProps> = ({ agent, jobs, working, big, showSubagents
         <AgentOrb role={role} color={color} ring={profile.ringStyle} working={working} orbSize={orbSize} faceSize={faceSize} reducedMotion={reducedMotion} />
         {showSubagents && subRunning > 0 && (
           <span
-            className="absolute -top-1 -right-1 rounded-full bg-slate-900/90 border border-white/15 px-1.5 py-0.5 text-[10px] text-slate-200 font-mono-tabular"
-            title={`${subRunning} subagente(s) trabajando`}
+            className="absolute -top-1 -right-1 rounded-full bg-popover border border-fg/15 px-1.5 py-0.5 text-[10px] text-fg font-mono-tabular"
+            title={`${plural(subRunning, "subagente trabajando", "subagentes trabajando")}`}
           >
             +{subRunning}
           </span>
         )}
       </span>
       <span className="text-center leading-tight">
-        <span className={`block font-display ${big ? "text-base" : "text-sm"} text-slate-100`}>{agent.name}</span>
-        <span className="block text-[11px] text-slate-400">{agent.profession}</span>
+        <span className={`block font-display ${big ? "text-base" : "text-sm"} text-fg`}>{agent.name}</span>
+        <span className="block text-[11px] text-fg-2">{agent.profession}</span>
       </span>
       <span
         className={`max-w-full truncate rounded-full px-2 py-0.5 text-[10.5px] ${
-          working ? "bg-emerald-500/15 text-emerald-200 border border-emerald-400/25" : "text-slate-500"
+          working ? "bg-emerald-500/15 text-ink-emerald border border-emerald-400/25" : "text-fg-3"
         }`}
-        title={working ? doing : jobs?.last ? `Último: ${jobs.last.task}` : undefined}
+        title={working ? doing : jobs?.last ? `Última tarea: ${jobs.last.task}` : undefined}
       >
         {working ? (
           <>
             <span aria-hidden="true">● </span>
-            {doing || "Trabajando"}
+            {doing || AGENT_STATE_LABEL.working}
           </>
-        ) : jobs?.last ? (
-          `Activo ${relTime(jobs.last.finished_at || jobs.last.started_at)}`
+        ) : lastAt ? (
+          `${AGENT_STATE_LABEL.calm} · ${lastAt}`
         ) : (
-          "En calma"
+          AGENT_STATE_LABEL.calm
         )}
       </span>
     </button>
@@ -147,7 +149,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
     return (
       <Suspense
         fallback={
-          <div className="flex-1 flex items-center justify-center text-slate-400">
+          <div className="flex-1 flex items-center justify-center text-fg-2">
             <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
           </div>
         }
@@ -178,37 +180,37 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
       <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-8 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-slate-100">La flota</h1>
-            <p className="text-sm text-slate-400 mt-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg max-md:sr-only">La flota</h1>
+            <p className="text-sm text-fg-2 mt-1">
               {agents === null
                 ? "Reuniendo a la flota…"
                 : workingCount > 0
-                  ? `${workingCount} ${workingCount === 1 ? "agente trabajando" : "agentes trabajando"} ahora mismo. Toca una bolita para ver su actividad.`
-                  : "Todos en calma. Toca una bolita para ver su actividad, logs y métricas."}
+                  ? `${plural(workingCount, "agente trabajando", "agentes trabajando")} ahora mismo. Toca un agente para ver su ficha.`
+                  : "Todos en calma. Toca un agente para ver su ficha."}
             </p>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 glass-pill rounded-full px-3 py-1.5 cursor-pointer">
+          <label className="inline-flex items-center gap-2 min-h-[40px] text-xs text-fg-2 rounded-xl border border-line bg-surface px-3 py-2 cursor-pointer hover:text-fg focus-within:ring-2 focus-within:ring-accent/70">
             <input
               type="checkbox"
               checked={showSubagents}
               onChange={(e) => onToggleSubagents(e.target.checked)}
-              className="accent-amber-400"
+              className="w-4 h-4 accent-accent"
             />
             Mostrar subagentes temporales en el chat
           </label>
         </div>
 
         {agents === null && (
-          <div className="flex items-center justify-center py-16 text-slate-400">
+          <div className="flex items-center justify-center py-16 text-fg-2">
             <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
           </div>
         )}
 
         {agents !== null && wide && (
           <div className="relative mx-auto w-full max-w-[880px] aspect-[16/11]">
-            <svg aria-hidden="true" className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-              <ellipse cx="50" cy="50" rx="40" ry="40" fill="none" stroke="rgba(246,241,231,0.07)" strokeWidth="0.25" vectorEffect="non-scaling-stroke" strokeDasharray="2 3" />
-              <ellipse cx="50" cy="50" rx="22" ry="22" fill="none" stroke="rgba(246,241,231,0.05)" strokeWidth="0.25" vectorEffect="non-scaling-stroke" />
+            <svg aria-hidden="true" className="absolute inset-0 w-full h-full text-fg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <ellipse cx="50" cy="50" rx="40" ry="40" fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1" vectorEffect="non-scaling-stroke" strokeDasharray="2 5" />
+              <ellipse cx="50" cy="50" rx="22" ry="22" fill="none" stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" vectorEffect="non-scaling-stroke" />
               {specialists.map((a, i) =>
                 isWorking(a.id) ? (
                   <line
@@ -217,7 +219,7 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
                     y1="50"
                     x2={positions[i].x}
                     y2={positions[i].y}
-                    stroke={a.color || ROLE_PROFILES[(a.id in ROLE_PROFILES ? a.id : "orchestrator") as AvatarRole].color}
+                    stroke={agentColor(a.id, a.color)}
                     strokeOpacity="0.55"
                     strokeWidth="1.5"
                     vectorEffect="non-scaling-stroke"

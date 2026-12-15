@@ -51,12 +51,12 @@ function spanLabel(sp: TraceSpan): string {
 
 function SpanIcon({ sp }: { sp: TraceSpan }) {
   const cls = "w-3 h-3 shrink-0";
-  if (sp.status === "error") return <AlertCircle className={`${cls} text-rose-400`} aria-label="Error" />;
-  if (sp.kind === "routing") return <Route className={`${cls} text-amber-300`} aria-hidden="true" />;
-  if (sp.kind === "tool") return <Wrench className={`${cls} text-emerald-300`} aria-hidden="true" />;
+  if (sp.status === "error") return <AlertCircle className={`${cls} text-ink-rose`} aria-label="Error" />;
+  if (sp.kind === "routing") return <Route className={`${cls} text-ink-amber`} aria-hidden="true" />;
+  if (sp.kind === "tool") return <Wrench className={`${cls} text-ink-emerald`} aria-hidden="true" />;
   if (sp.kind === "agent") return <GitBranch className={`${cls}`} style={{ color: profileFor(sp.agent).color }} aria-hidden="true" />;
-  if (sp.kind === "llm") return <Cpu className={`${cls} text-sky-300`} aria-hidden="true" />;
-  return <CheckCircle2 className={`${cls} text-emerald-400`} aria-hidden="true" />;
+  if (sp.kind === "llm") return <Cpu className={`${cls} text-ink-sky`} aria-hidden="true" />;
+  return <CheckCircle2 className={`${cls} text-ink-emerald`} aria-hidden="true" />;
 }
 
 interface TurnSummaryProps {
@@ -119,19 +119,19 @@ export const TurnSummary: React.FC<TurnSummaryProps> = ({ message: m }) => {
   const total = Math.max(1, trace?.total_ms || summary?.total_ms || 1);
 
   return (
-    <div className="mt-2.5 pt-2 border-t border-white/[0.06]">
+    <div className="mt-2.5 pt-2 border-t border-fg/[0.06]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="pressable w-full flex items-center gap-2 text-[10.5px] text-slate-400 hover:text-slate-200 rounded-lg -mx-1 px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+        className="pressable w-full flex items-center gap-2 text-[10.5px] text-fg-2 hover:text-fg rounded-lg -mx-1 px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
       >
         <span className="flex items-center -space-x-1 shrink-0">
           {(agents.length ? agents : ["orchestrator"]).slice(0, 4).map((a) => (
             <span
               key={a}
               title={profileFor(a).name}
-              className="w-3.5 h-3.5 rounded-full border border-black/30"
+              className="w-3.5 h-3.5 rounded-full border border-line"
               style={{ backgroundColor: profileFor(a).color }}
             />
           ))}
@@ -143,7 +143,7 @@ export const TurnSummary: React.FC<TurnSummaryProps> = ({ message: m }) => {
           {summary ? ` · ${fmtMs(summary.total_ms)} · ${fmtCost(summary.cost_usd)}` : ""}
         </span>
         {errorCount > 0 && (
-          <span className="shrink-0 px-1.5 rounded-full bg-rose-500/15 border border-rose-400/30 text-rose-200">
+          <span className="shrink-0 px-1.5 rounded-full bg-rose-500/15 border border-rose-400/30 text-ink-rose">
             {errorCount} {errorCount === 1 ? "error" : "errores"}
           </span>
         )}
@@ -151,9 +151,9 @@ export const TurnSummary: React.FC<TurnSummaryProps> = ({ message: m }) => {
       </button>
 
       {open && (
-        <div className="mt-2 rounded-xl bg-white/[0.025] border border-white/8 px-3 py-2 text-[11px] space-y-1">
+        <div className="mt-2 rounded-xl bg-fg/[0.025] border border-fg/8 px-3 py-2 text-[11px] space-y-1">
           {loading && (
-            <div className="flex items-center gap-2 text-slate-400">
+            <div className="flex items-center gap-2 text-fg-2">
               <Loader2 className="w-3 h-3 animate-spin" /> Cargando pasos…
             </div>
           )}
@@ -172,11 +172,11 @@ export const TurnSummary: React.FC<TurnSummaryProps> = ({ message: m }) => {
                     } ${sp.kind === "agent" ? "" : sp.kind === "routing" ? "" : "pl-4"}`}
                   >
                     <SpanIcon sp={sp} />
-                    <span className={`truncate ${isErr ? "text-rose-200" : "text-slate-300"}`} title={sp.detail || sp.name}>
+                    <span className={`truncate ${isErr ? "text-ink-rose" : "text-fg-2"}`} title={sp.detail || sp.name}>
                       {spanLabel(sp)}
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500 shrink-0">{fmtMs(sp.duration_ms)}</span>
-                    <span className="col-start-2 col-span-2 h-1 rounded-full bg-white/[0.04] relative overflow-hidden">
+                    <span className="font-mono text-[10px] text-fg-3 shrink-0">{fmtMs(sp.duration_ms)}</span>
+                    <span className="col-start-2 col-span-2 h-1 rounded-full bg-fg/[0.04] relative overflow-hidden">
                       <span
                         className="absolute inset-y-0 rounded-full"
                         style={{
@@ -187,7 +187,7 @@ export const TurnSummary: React.FC<TurnSummaryProps> = ({ message: m }) => {
                       />
                     </span>
                     {isErr && sp.detail && (
-                      <span className="col-start-2 col-span-2 text-[10px] text-rose-300/90 break-words">{sp.detail}</span>
+                      <span className="col-start-2 col-span-2 text-[10px] text-ink-rose/90 break-words">{sp.detail}</span>
                     )}
                   </li>
                 );
@@ -195,29 +195,29 @@ export const TurnSummary: React.FC<TurnSummaryProps> = ({ message: m }) => {
             </ol>
           ) : !loading && m.execution_steps && m.execution_steps.length > 0 ? (
             m.execution_steps.map((st) => (
-              <div key={st.id} className="flex items-center gap-1.5 text-slate-300">
+              <div key={st.id} className="flex items-center gap-1.5 text-fg-2">
                 {st.status === "error" ? (
-                  <AlertCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                  <AlertCircle className="w-3 h-3 text-ink-rose shrink-0" />
                 ) : (
-                  <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-3 h-3 text-ink-emerald shrink-0" />
                 )}
                 <span className="truncate">{st.label}</span>
               </div>
             ))
           ) : !loading && m.tools_executed && m.tools_executed.length > 0 ? (
             m.tools_executed.map((te, idx) => (
-              <div key={`${te.tool}-${idx}`} className="flex items-center gap-1.5 text-slate-300 font-mono text-[10.5px]">
-                <Wrench className="w-3 h-3 text-emerald-300 shrink-0" />
+              <div key={`${te.tool}-${idx}`} className="flex items-center gap-1.5 text-fg-2 font-mono text-[10.5px]">
+                <Wrench className="w-3 h-3 text-ink-emerald shrink-0" />
                 {profileFor(te.agent).name} · {te.tool}
-                {te.status && te.status !== "ok" && <span className="text-rose-300">({te.status})</span>}
+                {te.status && te.status !== "ok" && <span className="text-ink-rose">({te.status})</span>}
               </div>
             ))
           ) : (
-            !loading && <p className="text-slate-500">No hay detalle guardado para este turno.</p>
+            !loading && <p className="text-fg-3">No hay detalle guardado para este turno.</p>
           )}
 
           {summary && (
-            <p className="pt-1 text-[10px] text-slate-500 font-mono">
+            <p className="pt-1 text-[10px] text-fg-3 font-mono">
               {summary.llm_calls} llamadas LLM · {fmtMs(summary.total_ms)} · {fmtCost(summary.cost_usd)}
               {trace ? ` · ${trace.tokens_in}→${trace.tokens_out} tokens` : ""}
             </p>

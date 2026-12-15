@@ -69,18 +69,18 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
     >
       {artifact && (
         <>
-          <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 gap-3">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-fg/10 gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0" />
-                <h2 id="visual-artifact-title" className="text-sm sm:text-base font-semibold text-white truncate">
+                <h2 id="visual-artifact-title" className="text-sm sm:text-base font-semibold text-fg truncate">
                   {artifact.title}
                 </h2>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-200 border border-rose-400/30 shrink-0">
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-ink-rose border border-rose-400/30 shrink-0">
                   {artifactAuthorWithRole(artifact)}
                 </span>
               </div>
-              {artifact.summary && <p className="text-xs text-slate-400 mt-0.5 truncate">{artifact.summary}</p>}
+              {artifact.summary && <p className="text-xs text-fg-2 mt-0.5 truncate">{artifact.summary}</p>}
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -91,7 +91,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                     aria-pressed={viewMode === "interactive"}
                     onClick={() => setViewMode("interactive")}
                     className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
-                      viewMode === "interactive" ? "bg-rose-500/25 text-white" : "text-slate-400 hover:text-white"
+                      viewMode === "interactive" ? "bg-rose-500/25 text-fg" : "text-fg-2 hover:text-fg"
                     }`}
                   >
                     Interactivo
@@ -101,7 +101,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                     aria-pressed={viewMode === "svg"}
                     onClick={() => setViewMode("svg")}
                     className={`pressable px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
-                      viewMode === "svg" ? "bg-rose-500/25 text-white" : "text-slate-400 hover:text-white"
+                      viewMode === "svg" ? "bg-rose-500/25 text-fg" : "text-fg-2 hover:text-fg"
                     }`}
                   >
                     SVG
@@ -114,7 +114,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                   type="button"
                   onClick={downloadPng}
                   aria-label="Descargar imagen PNG"
-                  className="pressable px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                  className="pressable px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                   title="Descargar PNG"
                 >
                   PNG
@@ -124,7 +124,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                 type="button"
                 onClick={downloadArtifact}
                 aria-label={`Descargar visualización (${viewMode === "svg" && artifact.svg ? "SVG" : "HTML"})`}
-                className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                 title={viewMode === "svg" && artifact.svg ? "Descargar SVG" : "Descargar HTML"}
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
@@ -133,7 +133,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
                 aria-label={expanded ? "Reducir visualización" : "Ampliar visualización"}
-                className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                 title={expanded ? "Reducir" : "Ampliar"}
               >
                 {expanded ? <Minimize2 className="w-4 h-4" aria-hidden="true" /> : <Maximize2 className="w-4 h-4" aria-hidden="true" />}
@@ -142,7 +142,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
                 type="button"
                 onClick={onClose}
                 aria-label="Cerrar visualización"
-                className="pressable p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
+                className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
                 title="Cerrar (Esc)"
               >
                 <X className="w-4 h-4" aria-hidden="true" />

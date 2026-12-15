@@ -104,6 +104,17 @@ class ChatRequest(BaseModel):
     client_location: dict[str, Any] | None = None
 
 
+class NoteSaveRequest(BaseModel):
+    path: str
+    text: str
+    base_hash: str = ""
+
+
+class NoteCreateRequest(BaseModel):
+    folder: str = "00_Inbox"
+    title: str = ""
+
+
 class ConfirmationActionRequest(BaseModel):
     session_id: str = _DEFAULT_WEB_SESSION
     approve: bool
@@ -894,6 +905,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         return {
             **listed,
             "folders": folders,
+            "obsidian_vault": container.settings.obsidian_vault_name,
         }
 
     @app.get("/api/notes/graph")
@@ -909,6 +921,47 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         if note.get("status") == "not_found":
             raise HTTPException(status_code=404, detail="Nota no encontrada.")
         return note
+
+    @app.put("/api/notes/content")
+    async def save_note_content(req: NoteSaveRequest) -> dict[str, Any]:
+        """The web editor saves the whole file; a click here is the user's own hand."""
+
+        def _run() -> dict[str, Any]:
+            with personal_writer():
+                return container.vault_service.save_note_text(req.path, req.text, base_hash=req.base_hash)
+
+        try:
+            res = await asyncio.to_thread(_run)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Nota no encontrada.")
+        return res
+
+    @app.post("/api/notes")
+    async def create_note_blank(req: NoteCreateRequest) -> dict[str, Any]:
+        def _run() -> dict[str, Any]:
+            with personal_writer():
+                return container.vault_service.create_blank_note(req.folder, req.title)
+
+        try:
+            return await asyncio.to_thread(_run)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/notes/content")
+    async def delete_note_file(path: str = Query(...)) -> dict[str, Any]:
+        def _run() -> dict[str, Any]:
+            with personal_writer():
+                return container.vault_service.delete_note(path, confirmed=True)
+
+        try:
+            res = await asyncio.to_thread(_run)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if res.get("status") == "not_found":
+            raise HTTPException(status_code=404, detail="Nota no encontrada.")
+        return res
 
     @app.get("/api/notes/relations")
     async def get_note_relations(path: str = Query(...)) -> dict[str, Any]:
@@ -1393,6 +1446,8 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         return {
             **notif_data,
             "reminders": reminders,
+            # The web formats every date in the user's timezone (the calendar's), never the browser's.
+            "timezone": str(getattr(container.settings, "timezone", "") or "UTC"),
         }
 
     # --- Web Push (installed app on the iPhone) ---------------------------------------------

@@ -230,18 +230,18 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
 
   return (
     <div className="w-full flex flex-col">
-      <div className="px-3.5 py-2.5 border-b border-white/8 flex flex-wrap items-center justify-between gap-2 text-xs bg-white/[0.02]">
+      <div className="px-3.5 py-2.5 border-b border-fg/8 flex flex-wrap items-center justify-between gap-2 text-xs bg-fg/[0.02]">
         <div className="flex flex-wrap items-center gap-3">
           {distanceKm > 0 && (
-            <span className="inline-flex items-center gap-1.5 font-mono-tabular text-slate-200 font-medium">
-              <Navigation className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 font-mono-tabular text-fg font-medium">
+              <Navigation className="w-3.5 h-3.5 text-ink-amber" aria-hidden="true" />
               {distanceKm.toLocaleString("es-ES", { maximumFractionDigits: 1 })} km
             </span>
           )}
           {durationText && (
-            <span className="font-mono-tabular text-slate-300">{durationText}</span>
+            <span className="font-mono-tabular text-fg-2">{durationText}</span>
           )}
-          <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/15 text-amber-200 border border-amber-400/25">
+          <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-amber-500/15 text-ink-amber border border-amber-400/25">
             {modeLabel}
           </span>
         </div>
@@ -251,7 +251,7 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
             href={mapUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] text-sky-300 hover:text-sky-200 underline underline-offset-2"
+            className="inline-flex items-center gap-1 text-[11px] text-ink-sky hover:text-ink-sky underline underline-offset-2"
           >
             OpenStreetMap
             <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -260,16 +260,16 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
       </div>
 
       {mapError ? (
-        <div className="p-4 text-xs text-slate-300 space-y-2">
-          <p className="text-amber-200 font-medium">{title}</p>
-          <p className="text-slate-400">No se pudo iniciar WebGL en este navegador ({mapError}).</p>
+        <div className="p-4 text-xs text-fg-2 space-y-2">
+          <p className="text-ink-amber font-medium">{title}</p>
+          <p className="text-fg-2">No se pudo iniciar WebGL en este navegador ({mapError}).</p>
           {markers.length > 0 && (
             <ul className="space-y-1">
               {markers.map((m, idx) => (
                 <li key={`${m.name}-${idx}`} className="flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                  <MapPin className="w-3.5 h-3.5 text-ink-amber shrink-0" aria-hidden="true" />
                   <span>{m.name}</span>
-                  {m.detail && <span className="text-slate-400">· {m.detail}</span>}
+                  {m.detail && <span className="text-fg-2">· {m.detail}</span>}
                 </li>
               ))}
             </ul>
@@ -285,11 +285,11 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
       )}
 
       {markers.length > 0 && (
-        <div className="px-3.5 py-2 border-t border-white/8 flex flex-wrap gap-2 text-[11px] text-slate-300 bg-white/[0.015]">
+        <div className="px-3.5 py-2 border-t border-fg/8 flex flex-wrap gap-2 text-[11px] text-fg-2 bg-fg/[0.015]">
           {markers.map((m, idx) => (
             <span
               key={`${m.name}-${idx}`}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/8"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-fg/[0.04] border border-fg/8"
             >
               <span
                 aria-hidden="true"
@@ -303,9 +303,9 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
       )}
 
       {elevationSvg && (
-        <div className="px-3.5 py-2 border-t border-white/8 flex items-center gap-3 bg-white/[0.02]">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400 shrink-0">
-            <Mountain className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+        <div className="px-3.5 py-2 border-t border-fg/8 flex items-center gap-3 bg-fg/[0.02]">
+          <div className="flex items-center gap-1.5 text-[11px] text-fg-2 shrink-0">
+            <Mountain className="w-3.5 h-3.5 text-ink-amber" aria-hidden="true" />
             <span className="font-mono-tabular">
               {elevationSvg.minM}m – {elevationSvg.maxM}m
             </span>

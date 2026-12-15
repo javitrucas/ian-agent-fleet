@@ -79,7 +79,7 @@ export const SuggestionChips: React.FC<SuggestionChipsProps> = ({ onPick }) => {
           key={c.label}
           type="button"
           onClick={() => onPick(c.prompt)}
-          className="pressable glass-pill px-3.5 py-2 rounded-full text-xs text-slate-300 hover:text-white hover:border-amber-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+          className="pressable glass-pill px-3.5 py-2 rounded-full text-xs text-fg-2 hover:text-fg hover:border-amber-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
         >
           {c.label}
         </button>

@@ -5,12 +5,13 @@
 const TOOL_LABELS: Record<string, string> = {
   // agenda · calendario, correo, tiempo y mapas
   list_events: "revisando la agenda",
-  check_availability: "comprobando disponibilidad",
+  check_availability: "comprobando si tienes hueco",
   find_free_slots: "buscando huecos libres",
   create_event: "creando el evento",
   update_event: "preparando el cambio del evento",
   quick_reschedule: "preparando la reprogramación",
   delete_event: "preparando el borrado del evento",
+  move_events_to_calendar: "moviendo eventos de calendario",
   search_emails: "buscando en el correo",
   read_email: "leyendo el correo",
   send_email: "preparando el correo",
@@ -22,6 +23,7 @@ const TOOL_LABELS: Record<string, string> = {
   calculate_route: "calculando la ruta",
   reverse_geocode: "identificando la ubicación",
   get_user_current_location: "mirando dónde estás",
+  set_current_location: "apuntando tu ubicación",
   create_route_map: "dibujando el mapa",
   // finanzas
   get_sheet_metadata: "abriendo la hoja de gastos",
@@ -30,16 +32,24 @@ const TOOL_LABELS: Record<string, string> = {
   compare_periods: "comparando periodos",
   detect_anomalies_and_recurring: "buscando gastos raros y recurrentes",
   forecast_month_end: "proyectando el cierre de mes",
-  // Natalia · gráficos
+  add_expense: "apuntando el gasto",
+  correct_expense: "corrigiendo el gasto",
+  load_expenses_as_dataset: "preparando tus gastos para analizarlos",
+  // Natalia · gráficos y análisis de datos
   create_visual_artifact: "diseñando la visualización",
+  list_datasets: "revisando los datos disponibles",
+  load_dataset: "cargando los datos",
+  analyze_data: "analizando los datos",
+  run_python_analysis: "haciendo cálculos con los datos",
   // notas · Obsidian, recordatorios y web
-  vault_overview: "repasando el vault",
+  vault_overview: "repasando tus notas",
   list_notes: "listando notas",
   list_tags: "revisando etiquetas",
   search_notes: "buscando en tus notas",
   read_note: "leyendo la nota",
   create_note: "creando la nota",
   upsert_note: "guardando la nota",
+  delete_note: "preparando el borrado de la nota",
   append_daily_note: "escribiendo en el diario",
   append_or_edit_note: "editando la nota",
   organize_or_move_note: "ordenando la nota",
@@ -51,24 +61,25 @@ const TOOL_LABELS: Record<string, string> = {
   complete_reminder: "cerrando el recordatorio",
   web_search: "buscando en internet",
   web_search_news: "buscando noticias",
-  read_web_page: "leyendo la página",
-  run_vault_gardening: "haciendo limpieza del vault",
+  read_web_page: "leyendo un artículo web",
+  run_vault_gardening: "poniendo orden en tus notas",
   // memoria
   list_active_preferences: "repasando tus preferencias",
   search_memories: "buscando en la memoria",
   recordar: "recordando",
   guardar: "guardando en la memoria",
   quien_sabe: "mirando quién sabe qué",
+  recall_recent_days: "repasando los últimos días",
   save_preference: "guardando la preferencia",
   supersede_preference: "actualizando la preferencia",
   save_fact_memory: "memorizando el dato",
   invalidate_memory: "olvidando el dato",
-  search_vault_notes: "buscando en tus notas",
+  search_vault_notes: "buscando en tus apuntes",
   // música · Spotify
   search_spotify: "buscando en Spotify",
   get_current_playback: "mirando qué suena",
-  list_playlists: "revisando tus playlists",
-  create_playlist: "creando la playlist",
+  list_playlists: "revisando tus listas",
+  create_playlist: "creando la lista",
   add_tracks_to_playlist: "añadiendo canciones",
   get_top_tracks: "mirando tus favoritas",
   get_recently_played: "mirando lo último que has escuchado",
@@ -78,8 +89,8 @@ const TOOL_LABELS: Record<string, string> = {
   get_garmin_health_stats: "revisando sueño y recuperación",
   get_garmin_training_summary: "resumiendo tu carga de entreno",
   list_activities: "revisando Strava",
-  get_activity_detail: "analizando la actividad",
-  get_training_summary: "resumiendo tu entreno",
+  get_activity_detail: "analizando la actividad de Strava",
+  get_training_summary: "resumiendo tu entreno en Strava",
   create_activity: "preparando el registro del entreno",
   list_gym_notes: "repasando tus rutinas",
   read_gym_note: "leyendo la rutina",
@@ -94,28 +105,52 @@ const TOOL_LABELS: Record<string, string> = {
   list_available_models: "revisando modelos disponibles",
   save_feature_proposal: "guardando la propuesta",
   list_feature_plans: "revisando propuestas",
-  run_tests: "ejecutando los tests",
-  run_antigravity_task: "delegando en Antigravity",
+  run_tests: "ejecutando las pruebas",
+  run_antigravity_task: "encargando el trabajo a Antigravity",
   list_git_branches: "revisando ramas",
-  run_frontend_build_check: "compilando el frontend",
+  run_frontend_build_check: "compilando la web",
   get_fleet_quotas_and_telemetry: "revisando cuotas y consumo",
-  preview_code_diff_in_chat: "preparando el diff",
-  spawn_engineer_subagent: "lanzando un subagente",
+  get_ci_runs: "revisando la integración continua",
+  get_ci_run_logs: "leyendo el registro de la integración continua",
+  preview_code_diff_in_chat: "preparando los cambios para enseñártelos",
+  spawn_engineer_subagent: "abriendo un ayudante de ingeniería",
   start_engineering_task: "preparando una tarea en el Taller",
   list_engineering_tasks: "revisando el Taller",
   get_engineering_task: "revisando la tarea",
   continue_engineering_task: "iterando la tarea",
-  merge_engineering_task: "preparando el merge",
+  publish_engineering_task: "publicando la tarea",
+  merge_engineering_task: "preparando la fusión",
   discard_engineering_task: "preparando el descarte",
   cancel_engineering_task: "cancelando la tarea",
+  // Valencia · herramientas internas del Taller
+  list_files: "listando los ficheros de la rama",
+  read_file: "leyendo un fichero",
+  write_file: "escribiendo un fichero",
+  edit_file: "editando un fichero",
+  delete_file: "borrando un fichero",
+  run_check: "comprobando que todo compila",
+  git_diff: "repasando sus cambios",
+  finish: "redactando el resumen final",
   // Ian
-  cargar_herramientas: "cargando herramientas",
-  lanzar_subagentes: "lanzando subagentes en paralelo",
-  // Programación
+  cargar_herramientas: "preparando sus herramientas",
+  lanzar_subagentes: "repartiendo el trabajo en paralelo",
+  get_fleet_models_and_quotas: "revisando modelos y cuotas",
+  set_agent_model: "preparando el cambio de modelo",
+  resolve_confirmation: "aplicando tu respuesta",
+  delegate_to_graphics: "pasándole el encargo a Natalia",
+  delegate_to_browser: "pasándole el encargo a Elias",
+  delegate_to_engineer: "pasándole el encargo a Valencia",
+  delegate_to_calendar: "consultando al especialista de agenda",
+  delegate_to_librarian: "consultando al especialista de notas",
+  delegate_to_finance: "consultando al especialista de finanzas",
+  delegate_to_memory: "consultando al especialista de memoria",
+  delegate_to_music: "consultando al especialista de música",
+  delegate_to_trainer: "consultando al especialista de entreno",
+  // tareas programadas
   create_schedule: "programando la tarea",
-  list_schedules: "revisando la programación",
-  update_schedule: "actualizando la programación",
-  delete_schedule: "preparando el borrado",
+  list_schedules: "revisando las tareas programadas",
+  update_schedule: "actualizando la tarea programada",
+  delete_schedule: "preparando el borrado de la tarea programada",
   run_schedule_now: "lanzando la tarea programada",
   // Elias · navegador
   browser_open: "abriendo la web",
@@ -135,12 +170,18 @@ const TOOL_LABELS: Record<string, string> = {
   handoff_to_user: "preparándolo para que pagues tú",
 };
 
+/** ¿Tenemos una etiqueta humana para esta herramienta? */
+export function hasToolLabel(tool: string): boolean {
+  return Boolean(TOOL_LABELS[(tool || "").trim()]);
+}
+
 export function humanToolLabel(tool: string): string {
   const clean = (tool || "").trim();
   if (!clean) return "trabajando";
   if (TOOL_LABELS[clean]) return TOOL_LABELS[clean];
-  if (clean.startsWith("delegate_to_")) return "repartiendo el trabajo";
-  return clean.replace(/_/g, " ");
+  if (clean.startsWith("delegate_to_")) return `pasándole el encargo a ${clean.slice("delegate_to_".length).replace(/_/g, " ")}`;
+  // Herramienta nueva sin etiqueta: mejor un texto neutro en español que el nombre técnico en inglés.
+  return "usando una herramienta";
 }
 
 /** "Ejecutando summarize_expenses..." (texto de estado del backend) → "resumiendo tus gastos…". */

@@ -24,22 +24,22 @@ export const KpiGridArtifact: React.FC<KpiGridArtifactProps> = ({ payload }) => 
         return (
           <div
             key={`${item.label}-${idx}`}
-            className="rounded-xl p-3 border border-white/10 bg-white/[0.03] flex flex-col justify-between gap-1.5"
+            className="rounded-xl p-3 border border-fg/10 bg-fg/[0.03] flex flex-col justify-between gap-1.5"
           >
-            <span className="text-[11px] uppercase tracking-wider text-slate-400 truncate">
+            <span className="text-[11px] uppercase tracking-wider text-fg-2 truncate">
               {item.label}
             </span>
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-mono-tabular text-lg sm:text-xl font-semibold text-white">
+              <span className="font-mono-tabular text-lg sm:text-xl font-semibold text-fg">
                 {String(item.value)}
-                {unit ? <span className="text-xs font-normal text-amber-300 ml-1">{unit}</span> : null}
+                {unit ? <span className="text-xs font-normal text-ink-amber ml-1">{unit}</span> : null}
               </span>
               {delta && (
                 <span
                   className={`font-mono-tabular text-[10.5px] px-1.5 py-0.5 rounded-md border ${
                     isNegative
-                      ? "bg-rose-500/15 text-rose-200 border-rose-400/25"
-                      : "bg-emerald-500/15 text-emerald-200 border-emerald-400/25"
+                      ? "bg-rose-500/15 text-ink-rose border-rose-400/25"
+                      : "bg-emerald-500/15 text-ink-emerald border-emerald-400/25"
                   }`}
                 >
                   {delta}
