@@ -147,6 +147,15 @@ def strip_code_blocks(text: str) -> str:
 # --------------------------------------------------------------------------------------------
 # Service
 # --------------------------------------------------------------------------------------------
+_DEFAULT_SERVICE: "DataAnalysisService | None" = None
+
+
+def default_data_analysis_service() -> "DataAnalysisService | None":
+    """The app's dataset store (last one built), so other tools (e.g. the expenses sheet) can hand
+    data to Natalia without extra wiring."""
+    return _DEFAULT_SERVICE
+
+
 class DataAnalysisService:
     def __init__(
         self,
@@ -181,6 +190,8 @@ class DataAnalysisService:
         self.memory_limit_mb = memory_limit_mb
         self.theme = theme
         self._ensure_schema()
+        global _DEFAULT_SERVICE
+        _DEFAULT_SERVICE = self
 
     def _protect(self) -> None:
         if not sys.platform.startswith("linux") or os.geteuid() != 0:
@@ -542,7 +553,14 @@ class DataAnalysisService:
             return {"status": "ok", "dataset": meta}
 
         def list_datasets() -> dict[str, Any]:
-            return {"datasets": svc.list_datasets()}
+            datasets = svc.list_datasets()
+            out: dict[str, Any] = {"datasets": datasets}
+            if any(str(d.get("name", "")).lower() == "gastos_transacciones" for d in datasets):
+                out["nota"] = (
+                    "«gastos_transacciones» tiene TODOS los movimientos de la hoja de gastos (una fila por gasto): "
+                    "úsalo para cualquier análisis de gastos; no pidas un CSV."
+                )
+            return out
 
         def analyze_data(
             dataset: str, analysis: str, params: dict[str, Any] | None = None, **extra: Any

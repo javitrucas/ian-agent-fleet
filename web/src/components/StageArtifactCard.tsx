@@ -36,7 +36,7 @@ function withInjectedTheme(html: string, theme: "dark" | "light"): string {
 }
 
 /**
- * Live interactive stage card displaying Natalia/Jaime HTML or SVG visual
+ * Live interactive stage card displaying Natalia/Ian HTML or SVG visual
  * artifacts directly beside the active agent rather than hiding them in a modal.
  */
 export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({

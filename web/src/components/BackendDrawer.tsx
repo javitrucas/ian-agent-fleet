@@ -270,11 +270,11 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
               <TraceWaterfall traces={data.recent_traces || []} />
             </div>
 
-            {/* Hybrid Memory & Learning (Maia) */}
+            {/* Hybrid Memory & Learning */}
             <div className="glass-pill rounded-2xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <Brain className="w-3.5 h-3.5 text-pink-400" aria-hidden="true" /> Memoria Híbrida · Maia
+                  <Brain className="w-3.5 h-3.5 text-pink-400" aria-hidden="true" /> Memoria Híbrida
                 </h3>
                 <div className="flex items-center gap-1.5">
                   {onLearnFromChat && (
@@ -361,16 +361,15 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                         <>
                           <option value="global">global</option>
                           <option value="orchestrator">orchestrator</option>
-                          <option value="calendar">calendar</option>
-                          <option value="librarian">librarian</option>
-                          <option value="finance">finance</option>
-                          <option value="engineer">engineer</option>
-                          <option value="graphics">graphics</option>
-                          <option value="memory">memory</option>
-                          <option value="music">music</option>
-                          <option value="trainer">trainer</option>
-                          <option value="teacher">teacher</option>
-                          <option value="browser">browser</option>
+                          <option value="calendar">agenda</option>
+                          <option value="librarian">notas</option>
+                          <option value="finance">finanzas</option>
+                          <option value="memory">memoria</option>
+                          <option value="music">música</option>
+                          <option value="trainer">entreno</option>
+                          <option value="graphics">Natalia</option>
+                          <option value="browser">Elias</option>
+                          <option value="engineer">Valencia</option>
                         </>
                       )}
                     </select>

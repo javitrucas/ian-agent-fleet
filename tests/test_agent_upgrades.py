@@ -105,10 +105,10 @@ def test_recall_recent_days_reads_nightly_diary(tmp_path: Path) -> None:
         db.close()
 
 
-def test_maia_has_episodic_recall_tool(tmp_path: Path) -> None:
+def test_memory_package_has_episodic_recall_tool(tmp_path: Path) -> None:
     container = build_app_container(_make_settings(tmp_path))
     try:
-        assert "recall_recent_days" in container.orchestrator.specialists["memory"]._tool_map
+        assert "recall_recent_days" in {t.name for t in container.orchestrator.toolkits["memoria"].tools}
     finally:
         container.db.close()
 

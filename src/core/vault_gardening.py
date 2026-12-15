@@ -140,7 +140,7 @@ class VaultGardenerService:
         """Keep only explicit, first-person durable statements as low-confidence facts.
 
         Raw chat is never stored as a *preference* (that used to inject random sentences into
-        every prompt); preferences are only saved when the user asks Maia explicitly.
+        every prompt); preferences are only saved when the user asks Ian explicitly.
         """
         consolidated_facts = 0
         fact_cue_re = re.compile(

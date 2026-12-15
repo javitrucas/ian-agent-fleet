@@ -9,6 +9,9 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
@@ -23,6 +26,7 @@ from src.core.agent_catalog import (
     thinking_level_to_effort,
 )
 from src.core.database import Database
+from src.core.engineering_tasks import GitHubClient, parse_github_slug
 from src.core.interfaces import ToolSpec
 
 _EXCLUDED_DIRS = {
@@ -71,6 +75,90 @@ def _is_sensitive_or_excluded(rel_path: Path) -> bool:
     return rel_path.suffix.lower() not in _ALLOWED_EXTENSIONS
 
 
+_NPM_UNAVAILABLE_MSG = "npm no está instalado en este entorno; usa los logs de CI (get_ci_runs/get_ci_run_logs)"
+
+_CI_FAILED_CONCLUSIONS = {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
+_CI_MAX_FAILED_JOBS_WITH_LOGS = 3
+_CI_LOG_TAIL_LINES = 80
+_CI_LOG_TAIL_CHARS = 4000
+_CI_MAX_ERROR_LINES = 25
+_CI_TIMESTAMP_RE = re.compile(r"^﻿?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?")
+_CI_ERROR_RE = re.compile(r"##\[error\]|\berror\b|\bERR!|Traceback|FAILED|failed with exit code", re.IGNORECASE)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+class GitHubActionsClient(GitHubClient):
+    """Read-only GitHub Actions endpoints on top of the Taller's GitHub client (same auth/headers)."""
+
+    def list_workflow_runs(self, *, branch: str = "", status: str = "", per_page: int = 10) -> list[dict[str, Any]]:
+        params = {"per_page": str(max(1, min(int(per_page or 10), 30)))}
+        if branch:
+            params["branch"] = branch
+        if status:
+            params["status"] = status
+        data = self._request("GET", f"/repos/{self.slug}/actions/runs?{urllib.parse.urlencode(params)}")
+        runs = data.get("workflow_runs", []) if isinstance(data, dict) else []
+        return [_run_view(r) for r in runs]
+
+    def get_workflow_run(self, run_id: int) -> dict[str, Any]:
+        return self._request("GET", f"/repos/{self.slug}/actions/runs/{int(run_id)}")
+
+    def list_run_jobs(self, run_id: int) -> list[dict[str, Any]]:
+        data = self._request("GET", f"/repos/{self.slug}/actions/runs/{int(run_id)}/jobs?filter=latest&per_page=50")
+        return list(data.get("jobs", [])) if isinstance(data, dict) else []
+
+    def get_job_logs(self, job_id: int) -> str:
+        """Plain-text job log. GitHub answers 302 to a signed URL that must be fetched WITHOUT our token."""
+        url = f"{self.api_base}/repos/{self.slug}/actions/jobs/{int(job_id)}/logs"
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("Accept", "application/vnd.github+json")
+        req.add_header("X-GitHub-Api-Version", "2022-11-28")
+        req.add_header("User-Agent", "ian-agent-fleet-engineer")
+        req.add_header("Authorization", f"Bearer {self._token}")
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(req, timeout=self.timeout) as resp:
+                return resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            location = exc.headers.get("Location") if exc.code in {301, 302, 303, 307, 308} else None
+            if not location:
+                raise RuntimeError(f"GitHub API {exc.code} al leer logs del job {job_id}") from None
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"GitHub API no accesible: {exc.reason}") from None
+        with urllib.request.urlopen(urllib.request.Request(location), timeout=self.timeout) as resp:
+            return resp.read().decode("utf-8", "replace")
+
+
+def _run_view(run: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": run.get("id"),
+        "name": run.get("name"),
+        "branch": run.get("head_branch"),
+        "event": run.get("event"),
+        "status": run.get("status"),
+        "conclusion": run.get("conclusion"),
+        "created_at": run.get("created_at"),
+        "html_url": run.get("html_url"),
+        "head_sha": str(run.get("head_sha") or "")[:12],
+        "commit_message": (str(((run.get("head_commit") or {}).get("message")) or "").splitlines() or [""])[0][:120],
+    }
+
+
+def _summarize_ci_log(raw: str) -> dict[str, Any]:
+    """Strip timestamps and keep the error lines + the last lines of the log, bounded in size."""
+    lines = [_CI_TIMESTAMP_RE.sub("", ln).rstrip() for ln in (raw or "").splitlines()]
+    lines = [ln for ln in lines if ln.strip()]
+    errors = [ln.strip()[:300] for ln in lines if _CI_ERROR_RE.search(ln)]
+    tail = "\n".join(lines[-_CI_LOG_TAIL_LINES:])
+    if len(tail) > _CI_LOG_TAIL_CHARS:
+        tail = "…(recortado)…\n" + tail[-_CI_LOG_TAIL_CHARS:]
+    return {"error_lines": errors[-_CI_MAX_ERROR_LINES:], "log_tail": tail, "log_lines_total": len(lines)}
+
+
 def _taller_unavailable() -> dict[str, Any]:
     return {
         "status": "error",
@@ -102,6 +190,8 @@ class RepoEngineerService:
         self.llm_client = llm_client
         # EngineeringTaskService (el Taller). Injected by the factory; may be set after construction.
         self.task_service = task_service
+        # Read-only GitHub Actions client (overridable in tests: no network).
+        self.github_client_factory: Any = lambda token, slug: GitHubActionsClient(token, slug)
 
     def _resolve_safe_repo_file(self, relative_path: str) -> Path:
         clean_rel = relative_path.strip().lstrip("/\\")
@@ -654,7 +744,11 @@ class RepoEngineerService:
         web_dir = self.repo_path / "web"
         if not (web_dir / "package.json").exists():
             return {"status": "error", "message": "No existe web/package.json en el repositorio."}
-        npm_bin = shutil.which("npm") or ("npm.cmd" if os.name == "nt" else "npm")
+        npm_bin = shutil.which("npm") or (shutil.which("npm.cmd") if os.name == "nt" else None)
+        if not npm_bin:
+            # The runtime image (python:3.11-slim) has no Node: the web is built in a separate Docker
+            # stage and in GitHub Actions. Say so instead of crashing with "No such file or directory".
+            return {"status": "unavailable", "message": _NPM_UNAVAILABLE_MSG}
         try:
             proc = subprocess.run(
                 [npm_bin, "run", "build"],
@@ -672,8 +766,82 @@ class RepoEngineerService:
                 "exit_code": proc.returncode,
                 "output_tail": combined[-2200:],
             }
+        except FileNotFoundError:
+            return {"status": "unavailable", "message": _NPM_UNAVAILABLE_MSG}
         except Exception as exc:
             return {"status": "error", "message": f"Error ejecutando `npm run build`: {exc}"}
+
+    # ------------------------------------------------------------- GitHub Actions (solo lectura)
+    def _github_actions_client(self) -> tuple[Any | None, str]:
+        """Return ``(client, "")`` or ``(None, motivo)`` using GITHUB_TOKEN + GITHUB_REPO (or origin)."""
+        token = str(getattr(self.settings, "github_token", "") or "").strip()
+        if not token:
+            return None, "No hay GITHUB_TOKEN configurado: no puedo leer GitHub Actions desde aquí."
+        slug = str(getattr(self.settings, "github_repo", "") or "").strip()
+        if not slug and (self.repo_path / ".git").exists():
+            proc = self._run_git("remote", "get-url", "origin")
+            slug = parse_github_slug(proc.stdout.strip()) if proc.returncode == 0 else ""
+        if not slug:
+            return None, "No sé qué repositorio de GitHub es (falta GITHUB_REPO y el remoto origin no es GitHub)."
+        return self.github_client_factory(token, slug), ""
+
+    def get_ci_runs(self, branch: str = "", status: str = "", limit: int = 10) -> dict[str, Any]:
+        """List recent GitHub Actions workflow runs (read-only)."""
+        client, reason = self._github_actions_client()
+        if client is None:
+            return {"status": "unavailable", "message": reason}
+        try:
+            runs = client.list_workflow_runs(branch=branch.strip(), status=status.strip(), per_page=limit)
+        except Exception as exc:  # noqa: BLE001 - surfaced to the agent verbatim
+            return {"status": "error", "message": str(exc)}
+        return {"status": "ok", "repo": client.slug, "count": len(runs), "runs": runs}
+
+    def get_ci_run_logs(self, run_id: int | str) -> dict[str, Any]:
+        """Failed jobs/steps of a workflow run plus the tail of each failing job log (read-only)."""
+        try:
+            rid = int(str(run_id).strip())
+        except (TypeError, ValueError):
+            return {"status": "error", "message": "run_id debe ser el número de la ejecución (usa get_ci_runs)."}
+        client, reason = self._github_actions_client()
+        if client is None:
+            return {"status": "unavailable", "message": reason}
+        try:
+            run = client.get_workflow_run(rid)
+            jobs = client.list_run_jobs(rid)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "message": str(exc)}
+
+        failed_jobs: list[dict[str, Any]] = []
+        for job in jobs:
+            if job.get("conclusion") not in _CI_FAILED_CONCLUSIONS:
+                continue
+            failed_steps = [
+                str(s.get("name") or "") for s in job.get("steps") or [] if s.get("conclusion") in _CI_FAILED_CONCLUSIONS
+            ]
+            entry: dict[str, Any] = {
+                "job_id": job.get("id"),
+                "name": job.get("name"),
+                "conclusion": job.get("conclusion"),
+                "html_url": job.get("html_url"),
+                "failed_steps": failed_steps,
+            }
+            if len(failed_jobs) < _CI_MAX_FAILED_JOBS_WITH_LOGS:
+                try:
+                    raw = client.get_job_logs(int(job.get("id")))
+                    entry.update(_summarize_ci_log(raw))
+                except Exception as exc:  # noqa: BLE001 - keep the job info even without logs
+                    entry["log_error"] = str(exc)
+            failed_jobs.append(entry)
+
+        out: dict[str, Any] = {
+            "status": "ok",
+            "run": _run_view(run) if isinstance(run, dict) else {"id": rid},
+            "jobs_total": len(jobs),
+            "failed_jobs": failed_jobs,
+        }
+        if not failed_jobs:
+            out["message"] = "Ningún job de esta ejecución ha fallado (o sigue en curso)."
+        return out
 
     def spawn_engineer_subagent(
         self,
@@ -1372,9 +1540,44 @@ class RepoEngineerService:
             ),
             ToolSpec(
                 name="run_frontend_build_check",
-                description="Ejecuta `npm run build` (`tsc -b && vite build`) en `web/` para verificar TypeScript y Vite.",
+                description=(
+                    "Ejecuta `npm run build` (`tsc -b && vite build`) en `web/` para verificar TypeScript y Vite. "
+                    "Si devuelve status 'unavailable' (sin npm en el contenedor), usa get_ci_runs/get_ci_run_logs."
+                ),
                 parameters={"type": "object", "properties": {}},
                 func=self.run_frontend_build_check,
+            ),
+            ToolSpec(
+                name="get_ci_runs",
+                description=(
+                    "Lista las últimas ejecuciones de GitHub Actions (CI) del repo: workflow, rama, estado, "
+                    "conclusión, fecha, enlace y commit. Solo lectura."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "branch": {"type": "string", "description": "Rama opcional (ej. 'main')."},
+                        "status": {
+                            "type": "string",
+                            "description": "Filtro opcional: 'failure', 'success', 'in_progress', 'completed', 'queued'…",
+                        },
+                        "limit": {"type": "integer", "description": "Número de ejecuciones (1-30, por defecto 10)."},
+                    },
+                },
+                func=self.get_ci_runs,
+            ),
+            ToolSpec(
+                name="get_ci_run_logs",
+                description=(
+                    "Para una ejecución de CI (run_id de get_ci_runs): jobs y pasos fallidos, líneas de error y el "
+                    "final del log de cada job fallido. Úsalo para citar el error REAL. Solo lectura."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {"run_id": {"type": "integer", "description": "ID numérico de la ejecución."}},
+                    "required": ["run_id"],
+                },
+                func=self.get_ci_run_logs,
             ),
             ToolSpec(
                 name="get_fleet_quotas_and_telemetry",

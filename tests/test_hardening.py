@@ -263,7 +263,9 @@ def test_confirmation_from_other_channel_can_be_approved(tmp_path: Path) -> None
         before = len(gmail._mock_messages)
         sess = current_session_var.set("schedule:briefing")
         try:
-            res = container.orchestrator.specialists["calendar"]._tool_map["send_email"].func(
+            from tests.test_confirmation_gate import _tool
+
+            res = _tool(container, "agenda", "send_email").func(
                 to="ana@example.com", subject="Hola", body="Cuerpo del correo de prueba"
             )
         finally:

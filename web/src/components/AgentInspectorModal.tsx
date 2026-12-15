@@ -48,35 +48,11 @@ const PERSONALITY_PROMPTS: Record<
   { bio: string; prompts: string[] }
 > = {
   orchestrator: {
-    bio: "Estoy al frente de la escena: entiendo lo que necesitas, coordino al equipo en paralelo y te doy una respuesta clara sin rodeos.",
+    bio: "Llevo yo mismo tu agenda y correo, notas, finanzas, memoria, música y entrenos. Para trabajos largos tiro de Natalia, Elias o Valencia, o lanzo subagentes en paralelo.",
     prompts: [
       "¿Cómo llevo hoy la agenda y las notas?",
       "Hazme un resumen rápido de cómo va mi mes",
       "¿Qué sabes ya sobre mis preferencias?",
-    ],
-  },
-  calendar: {
-    bio: "Cuido tu tiempo y tus calendarios. Detecto solapamientos antes de agendar y puedo trabajar en paralelo sin bloquear el chat.",
-    prompts: [
-      "¿Qué tengo hoy en el calendario?",
-      "Busca huecos libres esta semana",
-      "Organízame el día de mañana",
-    ],
-  },
-  librarian: {
-    bio: "Guardo tu memoria escrita en Obsidian ordenada, sin notas duplicadas y respaldada automáticamente con Git.",
-    prompts: [
-      "Resume mis notas más recientes",
-      "¿Qué proyectos tengo activos en Notas?",
-      "Anota una idea rápida en mi inbox",
-    ],
-  },
-  finance: {
-    bio: "Analizo tus movimientos de Google Sheets separando gasto real de inversión, siempre en modo lectura y comparado con tu media.",
-    prompts: [
-      "¿Cuánto llevo gastado este mes?",
-      "Compara mis categorías con la media histórica",
-      "¿Cómo va mi ritmo de ahorro?",
     ],
   },
   engineer: {
@@ -93,39 +69,6 @@ const PERSONALITY_PROMPTS: Record<
       "¿Qué se correlaciona con mis gastos este año?",
       "Analiza la tendencia y las anomalías de mis pasos diarios",
       "Hazme un PCA y agrupa este CSV en segmentos",
-    ],
-  },
-  memory: {
-    bio: "Escucho tus preferencias y correcciones en segundo plano para que todo el equipo se adapte a ti sin añadir latencia.",
-    prompts: [
-      "¿Qué preferencias mías recuerdas?",
-      "Lista mis reglas activas actuales",
-      "Recuerda que prefiero respuestas directas",
-    ],
-  },
-  music: {
-    bio: "Busco canciones, reviso qué suena ahora mismo, consulto tus top tracks y monto playlists a medida en Spotify.",
-    prompts: [
-      "¿Qué está sonando en Spotify?",
-      "Créame una playlist para entrenar Hyrox",
-      "¿Cuáles son mis canciones más escuchadas?",
-    ],
-  },
-  trainer: {
-    bio: "Llevo tus rutinas y marcas de gimnasio en Obsidian junto a tus entrenamientos de Strava y la previsión exterior.",
-    prompts: [
-      "Resume mis entrenos de esta semana",
-      "Guárdame mi rutina de fuerza en Gimnasio",
-      "¿Hace buen tiempo hoy para salir a correr?",
-    ],
-  },
-  teacher: {
-    bio: "Te enseño idiomas en español (francés, inglés, italiano, alemán, japonés, chino): conversación, correcciones, conjugaciones, audio con voz nativa y flashcards con repetición espaciada que repasas en la web o en Telegram.",
-    prompts: [
-      "Hazme 15 flashcards de vocabulario de viaje en francés",
-      "Practiquemos una conversación en una cafetería de París",
-      "¿Cómo se conjuga « aller » en pasado compuesto?",
-      "¿Cómo se dice «buenos días» en japonés? Pónmelo en audio",
     ],
   },
   browser: {

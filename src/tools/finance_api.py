@@ -1,4 +1,5 @@
-"""Google Sheets Finance tools (analysis is read-only; `add_expense` appends rows) with realistic mock data."""
+"""Google Sheets Finance tools (analysis is read-only; `add_expense` appends rows, `correct_expense` fixes one
+recent row after the user approves) with realistic mock data."""
 
 from __future__ import annotations
 
@@ -225,6 +226,35 @@ def _append_range(sheet_range: str) -> str:
     return f"{sheet}!{cols[0]}:{cols[-1]}" if len(cols) > 1 else f"{sheet}!{cols[0]}:{cols[0]}"
 
 
+def _range_origin(sheet_range: str) -> tuple[str, int, int]:
+    """"Hoja 1!B3:G200" → ("Hoja 1!", 3, 1): sheet prefix, first row number and 0-based first column."""
+    prefix, cells = ("", sheet_range or "")
+    if "!" in cells:
+        sheet, cells = cells.rsplit("!", 1)
+        prefix = f"{sheet}!"
+    m = re.match(r"^\$?([A-Za-z]*)\$?(\d*)", cells.strip())
+    col_letters = (m.group(1) if m else "") or "A"
+    row = int(m.group(2)) if m and m.group(2) else 1
+    col = 0
+    for ch in col_letters.upper():
+        col = col * 26 + (ord(ch) - 64)
+    return prefix, row, max(0, col - 1)
+
+
+def _col_letter(index: int) -> str:
+    """0 → A, 25 → Z, 26 → AA."""
+    out = ""
+    n = index + 1
+    while n:
+        n, rem = divmod(n - 1, 26)
+        out = chr(65 + rem) + out
+    return out
+
+
+_WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_HOUR_RE = re.compile(r"(?:^|[ ,T])(\d{1,2}):(\d{2})")
+
+
 def _http_status(exc: BaseException) -> int | None:
     status = getattr(getattr(exc, "resp", None), "status", None)
     try:
@@ -287,6 +317,10 @@ class FinanceService:
         self._service: Any = None
         self._thread_local = threading.local()
         self._mock_appended: list[dict[str, Any]] = []
+        # Mock corrections by sheet row number (`fila`), applied on every read.
+        self._mock_corrections: dict[int, dict[str, Any]] = {}
+        # Natalia's dataset store (DataAnalysisService). Falls back to the app's instance.
+        self.data_analysis_service: Any = None
         self._cache_lock = threading.Lock()
         self._rows_cache: list[dict[str, Any]] | None = None
         self._rows_cache_ts: float = 0.0
@@ -347,7 +381,11 @@ class FinanceService:
 
     def _fetch_all_rows(self) -> list[dict[str, Any]]:
         if self.use_mock:
-            return _build_mock_expenses() + [dict(r) for r in self._mock_appended]
+            rows = _build_mock_expenses() + [dict(r) for r in self._mock_appended]
+            for idx, row in enumerate(rows):
+                row["fila"] = idx + 2  # row 1 = headers, like the real sheet
+                row.update(self._mock_corrections.get(row["fila"], {}))
+            return rows
 
         now = time.monotonic()
         with self._cache_lock:
@@ -363,8 +401,9 @@ class FinanceService:
             return []
 
         headers = [h.strip().lower() for h in values[0]]
+        _prefix, first_row, _first_col = _range_origin(self.sheet_range)
         rows: list[dict[str, Any]] = []
-        for raw_row in values[1:]:
+        for offset, raw_row in enumerate(values[1:], start=1):
             if not any(str(cell).strip() for cell in raw_row):
                 continue
             padded = list(raw_row) + [""] * max(0, len(headers) - len(raw_row))
@@ -389,6 +428,7 @@ class FinanceService:
                     ).strip(),
                     "tipo": str(record.get("tipo", record.get("type", "Gasto"))).strip() or "Gasto",
                     "notas": str(record.get("notas", record.get("notes", ""))).strip(),
+                    "fila": first_row + offset,
                 }
             )
         with self._cache_lock:
@@ -790,8 +830,19 @@ class FinanceService:
         ) if other_rows else cur_consumption
 
         est_income = cur_income if cur_income > 0 else hist_avg_income
-        projected_savings = round(est_income - projected_consumption, 2)
-        projected_savings_rate = round((projected_savings / est_income) * 100, 1) if est_income > 0 else 0.0
+        savings_note = ""
+        projected_savings: float | None
+        projected_savings_rate: float | None
+        if est_income > 0:
+            projected_savings = round(est_income - projected_consumption, 2)
+            projected_savings_rate = round((projected_savings / est_income) * 100, 1)
+        else:
+            # Without any income in the sheet "ahorro 0 €" is false precision: report it as unknown.
+            projected_savings = None
+            projected_savings_rate = None
+            savings_note = (
+                "sin ingresos registrados: no se puede estimar el ahorro (no digas 0 €; di que faltan los ingresos)"
+            )
         vs_hist_diff = round(projected_consumption - hist_avg_consumption, 2)
 
         if not is_current:
@@ -823,6 +874,7 @@ class FinanceService:
             "projected_consumption_eur": projected_consumption,
             "projected_savings_eur": projected_savings,
             "projected_savings_rate_pct": projected_savings_rate,
+            **({"savings_note": savings_note} if savings_note else {}),
             "hist_avg_consumption_eur": hist_avg_consumption,
             "vs_hist_diff_eur": vs_hist_diff,
             "pace_status": pace_status,
@@ -1025,6 +1077,302 @@ class FinanceService:
             "category_is_new": bool(inf.categories) and not inf.match_category(row["categoria"]),
         }
 
+    # ------------------------------------------------------------------
+    # Corrections of an existing row (gated: the user approves the preview)
+    # ------------------------------------------------------------------
+    _CORRECTABLE = ("importe", "categoria", "metodo", "concepto", "fecha")
+
+    def _find_expense_row(
+        self,
+        rows: list[dict[str, Any]],
+        *,
+        row_id: Any = None,
+        fecha: str = "",
+        importe_actual: Any = None,
+        concepto_actual: str = "",
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """Return (row, other_candidates). Without hints: the last expense of the sheet."""
+        numbered = [r for r in rows if isinstance(r.get("fila"), int)]
+        if row_id not in (None, ""):
+            try:
+                wanted = int(row_id)
+            except (TypeError, ValueError):
+                return None, []
+            return next((r for r in numbered if r["fila"] == wanted), None), []
+
+        # Only the most recent movements are candidates (this fixes typos, it is not a bulk editor).
+        recent = sorted(numbered, key=lambda r: r["fila"])[-40:]
+        day = self._resolve_fecha(fecha) if str(fecha or "").strip() else ""
+        amount = parse_amount_text(importe_actual) if importe_actual not in (None, "") else None
+        concept_q = fold(concepto_actual)
+        has_hints = bool(day or amount is not None or concept_q)
+        matches = []
+        for r in recent:
+            if not has_hints and str(r.get("tipo", "")).lower() != "gasto":
+                continue
+            if day and r.get("fecha") != day:
+                continue
+            if amount is not None and abs(float(r.get("importe") or 0) - amount) > 0.005:
+                continue
+            if concept_q and concept_q not in fold(r.get("concepto")) and concept_q not in fold(r.get("categoria")):
+                continue
+            matches.append(r)
+        if not matches:
+            return None, []
+        matches.sort(key=lambda r: r["fila"])
+        return matches[-1], matches[-4:-1][::-1]
+
+    def correct_expense(
+        self,
+        row_id: Any = None,
+        fecha: str = "",
+        importe_actual: Any = None,
+        concepto_actual: str = "",
+        importe: Any = None,
+        categoria: str = "",
+        metodo: str = "",
+        concepto: str = "",
+        fecha_nueva: str = "",
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        """Fix ONE recent movement (amount/category/method/concept/date). Gated.
+
+        The row is picked by `row_id` (sheet row number, `fila` in read_expense_rows) or by
+        matching `fecha` / `importe_actual` / `concepto_actual` among the last rows; with no
+        hints it is the last expense of the sheet. `confirmed=False` returns an old→new
+        preview; `confirmed=True` writes only the changed cells.
+        """
+        changes: dict[str, Any] = {}
+        if importe not in (None, ""):
+            amount = parse_amount_text(importe)
+            if amount is None:
+                return {"status": "error", "message": f"No entiendo el importe {importe!r}. Dímelo como 25 o 25,50."}
+            changes["importe"] = amount
+        for key, value in (("categoria", categoria), ("metodo", metodo), ("concepto", concepto)):
+            if str(value or "").strip():
+                changes[key] = str(value).strip()[:120]
+        if str(fecha_nueva or "").strip():
+            day = self._resolve_fecha(fecha_nueva)
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                return {"status": "error", "message": f"No entiendo la fecha {fecha_nueva!r}. Usa AAAA-MM-DD, hoy o ayer."}
+            changes["fecha"] = day
+        if not changes:
+            return {
+                "status": "error",
+                "message": "No hay nada que corregir: indica el nuevo importe, categoría, método, concepto o fecha_nueva.",
+            }
+
+        rows = self._fetch_all_rows()
+        row, others = self._find_expense_row(
+            rows, row_id=row_id, fecha=fecha, importe_actual=importe_actual, concepto_actual=concepto_actual
+        )
+        if row is None:
+            return {
+                "status": "not_found",
+                "message": (
+                    "No encuentro ese movimiento entre los últimos de la hoja. Revisa con `read_expense_rows` "
+                    "(campo `fila`) y vuelve a llamar con `row_id`."
+                ),
+            }
+
+        before = {k: row.get(k) for k in self._CORRECTABLE}
+        after = {**before, **changes}
+        diff = [
+            {"campo": k, "antes": before.get(k), "despues": after[k]}
+            for k in self._CORRECTABLE
+            if k in changes and before.get(k) != after[k]
+        ]
+        if not diff:
+            return {"status": "noop", "fila": row["fila"], "row": before, "message": "La fila ya tenía esos valores."}
+        human = "; ".join(f"{d['campo']}: {d['antes']} → {d['despues']}" for d in diff)
+
+        if not confirmed:
+            out: dict[str, Any] = {
+                "status": "confirmation_required",
+                "fila": row["fila"],
+                "antes": before,
+                "despues": after,
+                "cambios": diff,
+                "message": f"Corregir la fila {row['fila']} ({describe_row(before)}): {human}. AÚN NO está cambiada.",
+            }
+            if others:
+                out["otras_coincidencias"] = [{"fila": o["fila"], **{k: o.get(k) for k in self._CORRECTABLE}} for o in others]
+            return out
+
+        if self.use_mock:
+            self._mock_corrections.setdefault(int(row["fila"]), {}).update(changes)
+            return {
+                "status": "updated",
+                "mode": "mock",
+                "fila": row["fila"],
+                "antes": before,
+                "despues": after,
+                "message": f"Corregida la fila {row['fila']}: {human}.",
+            }
+
+        try:
+            read_svc = self._get_api_service()
+            current = _execute_with_retry(
+                lambda: read_svc.spreadsheets().values().get(spreadsheetId=self.sheet_id, range=self.sheet_range)
+            )
+            values = current.get("values", [])
+            if not values:
+                return {"status": "error", "message": "La hoja de gastos está vacía; no hay nada que corregir."}
+            headers = [str(h).strip() for h in values[0]]
+            keys = [_header_key(h) for h in headers]
+            prefix, first_row, first_col = _range_origin(self.sheet_range)
+            sheet_idx = int(row["fila"]) - first_row
+            if not 0 < sheet_idx < len(values):
+                return {"status": "error", "message": f"La fila {row['fila']} ya no está en la hoja; vuelve a leerla."}
+            raw_row = list(values[sheet_idx]) + [""] * max(0, len(keys) - len(values[sheet_idx]))
+            # Make sure the sheet did not change under us (e.g. someone edited/sorted it meanwhile).
+            if "importe" in keys and abs(_parse_amount(raw_row[keys.index("importe")]) - float(before["importe"] or 0)) > 0.005:
+                return {"status": "error", "message": "La fila ha cambiado desde que la leí; vuelve a consultarla y repite."}
+
+            sample = [r for r in values[1:] if any(str(c).strip() for c in r)][-40:]
+
+            def _column(key: str) -> list[str]:
+                idx = keys.index(key)
+                return [str(r[idx]) for r in sample if idx < len(r) and str(r[idx]).strip()]
+
+            data: list[dict[str, Any]] = []
+            for key, value in changes.items():
+                if key not in keys:
+                    continue
+                idx = keys.index(key)
+                if key == "importe":
+                    style = _detect_amount_style(_column("importe"))
+                    if not style["decimal"]:
+                        locale = self._spreadsheet_locale(read_svc).lower()
+                        style["decimal"] = "." if (not locale or locale.startswith(_DOT_DECIMAL_LOCALES)) else ","
+                    cell = _format_amount(value, style)
+                elif key == "fecha":
+                    hour = _HOUR_RE.search(str(raw_row[idx]))
+                    cell = _format_date(value, _detect_date_style(_column("fecha")), f"{hour.group(1)}:{hour.group(2)}" if hour else "")
+                else:
+                    cell = str(value)
+                data.append({"range": f"{prefix}{_col_letter(first_col + idx)}{row['fila']}", "values": [[cell]]})
+            if not data:
+                return {"status": "error", "message": "La hoja no tiene columnas para esos campos."}
+            write_svc = self._get_api_service(write=True)
+            _execute_with_retry(
+                lambda: write_svc.spreadsheets().values().batchUpdate(
+                    spreadsheetId=self.sheet_id, body={"valueInputOption": "USER_ENTERED", "data": data}
+                )
+            )
+        except Exception as exc:  # noqa: BLE001
+            low = str(exc).lower()
+            if _http_status(exc) == 403 or ("permission" in low and "denied" in low):
+                return self._permission_error()
+            logger.exception("No se pudo corregir la fila de gastos")
+            return {"status": "error", "message": f"No pude corregir la fila en la hoja de gastos: {exc}"}
+        finally:
+            with self._cache_lock:
+                self._rows_cache = None
+
+        return {
+            "status": "updated",
+            "mode": "google_sheets",
+            "fila": row["fila"],
+            "antes": before,
+            "despues": after,
+            "written_cells": data,
+            "message": f"Corregida la fila {row['fila']}: {human}.",
+        }
+
+    # ------------------------------------------------------------------
+    # Hand-off to Natalia: every movement as a dataset
+    # ------------------------------------------------------------------
+    def _analysis_store(self) -> Any:
+        if self.data_analysis_service is not None:
+            return self.data_analysis_service
+        from src.tools.data_analysis import default_data_analysis_service
+
+        return default_data_analysis_service()
+
+    def expense_records(self, tipo: str = "todos") -> list[dict[str, Any]]:
+        """One flat record per movement with derived calendar columns (for statistics)."""
+        tipo_q = fold(tipo)
+        records: list[dict[str, Any]] = []
+        for r in self._fetch_all_rows():
+            if tipo_q and tipo_q != "todos" and fold(r.get("tipo")) != tipo_q:
+                continue
+            day_txt = str(r.get("fecha") or "")
+            try:
+                day = date.fromisoformat(day_txt[:10])
+            except ValueError:
+                continue
+            iso = day.isocalendar()
+            rec: dict[str, Any] = {
+                "fecha": day.isoformat(),
+                "importe": float(r.get("importe") or 0.0),
+                "tipo": str(r.get("tipo") or "Gasto"),
+                "categoria": str(r.get("categoria") or ""),
+                "concepto": str(r.get("concepto") or ""),
+                "metodo": str(r.get("metodo") or ""),
+                "dia_semana": _WEEKDAYS_ES[day.weekday()],
+                "dia_semana_num": day.weekday(),
+                "fin_de_semana": day.weekday() >= 5,
+                "semana": f"{iso[0]}-S{iso[1]:02d}",
+                "mes": day.strftime("%Y-%m"),
+                "dia_mes": day.day,
+            }
+            hour = _HOUR_RE.search(str(r.get("fecha_original") or ""))
+            if hour:
+                rec["hora"] = int(hour.group(1))
+            records.append(rec)
+        if records and any("hora" in rec for rec in records):
+            for rec in records:
+                rec.setdefault("hora", None)
+        return records
+
+    def load_expenses_as_dataset(self, name: str = "gastos_transacciones", tipo: str = "todos") -> dict[str, Any]:
+        """Store every movement of the sheet as a dataset for Natalia's `analyze_data`.
+
+        Replaces any previous dataset with the same name. Returns name, id, row count,
+        columns and the date range.
+        """
+        store = self._analysis_store()
+        if store is None:
+            return {"status": "error", "message": "El almacén de datasets de Natalia no está disponible."}
+        records = self.expense_records(tipo=tipo)
+        if not records:
+            return {"status": "error", "message": "La hoja de gastos no tiene movimientos con fecha válida."}
+        clean_name = (name or "gastos_transacciones").strip()[:120] or "gastos_transacciones"
+        try:
+            from src.tools.calendar_api import current_session_var
+
+            session_id = str(current_session_var.get() or "")
+        except Exception:  # noqa: BLE001
+            session_id = ""
+        previous = [m for m in store.list_datasets(200) if str(m.get("name", "")).lower() == clean_name.lower()]
+        try:
+            meta = store.create_from_inline(name=clean_name, records=records, session_id=session_id)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "message": f"No pude crear el dataset de gastos: {exc}"}
+        for old in previous:
+            try:
+                store.delete_dataset(old["id"])
+            except Exception:  # noqa: BLE001
+                logger.debug("No se pudo borrar el dataset antiguo %s", old.get("id"))
+        days = sorted(rec["fecha"] for rec in records)
+        return {
+            "status": "ok",
+            "mode": "mock" if self.use_mock else "google_sheets",
+            "dataset": {
+                "id": meta.get("id"),
+                "name": clean_name,
+                "rows": len(records),
+                "columns": [c["name"] for c in meta.get("columns", [])],
+            },
+            "date_range": {"from": days[0], "to": days[-1]},
+            "message": (
+                f"Dataset «{clean_name}» listo con {len(records)} movimientos ({days[0]} → {days[-1]}). "
+                "Pásale a Natalia (delegate_to_graphics) el nombre del dataset y la pregunta: ella hará el análisis "
+                "con `analyze_data`. No calcules tú estadísticas en texto."
+            ),
+        }
+
     def build_tools(self) -> list[ToolSpec]:
         """Expose the read-only analysis tools plus `add_expense` (append one row) as ToolSpecs."""
         return [
@@ -1130,6 +1478,52 @@ class FinanceService:
                     "required": ["concepto", "importe"],
                 },
                 func=self.add_expense,
+            ),
+            ToolSpec(
+                name="correct_expense",
+                description=(
+                    "Corrige UN movimiento ya apuntado (importe, categoría, método, concepto o fecha). Úsalo cuando el usuario "
+                    "rectifique («uy no, eran 25», «era con BBVA», «ponlo en Ocio»). Sin row_id ni pistas corrige el ÚLTIMO "
+                    "gasto de la hoja; si no, pásale `row_id` (campo `fila` de read_expense_rows) o fecha/importe_actual/"
+                    "concepto_actual para localizarlo. Pide confirmación: devuelve antes → después y solo se escribe cuando el usuario aprueba."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "row_id": {"type": "integer", "description": "Número de fila en la hoja (campo `fila`). Opcional."},
+                        "fecha": {"type": "string", "description": "Fecha del movimiento a corregir (AAAA-MM-DD, hoy, ayer). Opcional."},
+                        "importe_actual": {"type": "number", "description": "Importe que tiene ahora la fila (para localizarla). Opcional."},
+                        "concepto_actual": {"type": "string", "description": "Concepto o categoría actual (para localizarla). Opcional."},
+                        "importe": {"type": "number", "description": "Nuevo importe en EUR."},
+                        "categoria": {"type": "string", "description": "Nueva categoría (una que exista en la hoja)."},
+                        "metodo": {"type": "string", "description": "Nuevo método de pago."},
+                        "concepto": {"type": "string", "description": "Nuevo concepto."},
+                        "fecha_nueva": {"type": "string", "description": "Nueva fecha (AAAA-MM-DD, hoy, ayer)."},
+                        "confirmed": {"type": "boolean", "description": "False para pedir confirmación; true solo si el usuario ya aprobó."},
+                    },
+                },
+                func=self.correct_expense,
+            ),
+            ToolSpec(
+                name="load_expenses_as_dataset",
+                description=(
+                    "Vuelca TODOS los movimientos de la hoja (fecha, importe, tipo, categoría, concepto, método y columnas "
+                    "derivadas: dia_semana, semana, mes, dia_mes, fin_de_semana y hora si existe) como dataset "
+                    "«gastos_transacciones» en el almacén de Natalia, para analyze_data (PCA, clustering, correlaciones, "
+                    "series temporales, gráficas). Devuelve nombre, filas, columnas y rango de fechas."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Nombre del dataset (por defecto 'gastos_transacciones')."},
+                        "tipo": {
+                            "type": "string",
+                            "enum": ["todos", "Gasto", "Ingreso"],
+                            "description": "Qué movimientos incluir (por defecto todos; la columna `tipo` los distingue).",
+                        },
+                    },
+                },
+                func=self.load_expenses_as_dataset,
             ),
         ]
 

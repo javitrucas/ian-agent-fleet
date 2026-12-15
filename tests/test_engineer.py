@@ -227,12 +227,12 @@ def test_engineer_antigravity_sdk_read_only_and_execution(monkeypatch, tmp_path:
             }
 
         monkeypatch.setattr(base_mod, "run_agent_via_antigravity_sdk", _fake_universal_sdk)
-        container.orchestrator.specialists["calendar"].model_name = "gemini-4-hydrogen"
-        cal_res = container.orchestrator.specialists["calendar"].run(
+        container.orchestrator.specialists["browser"].model_name = "gemini-4-hydrogen"
+        cal_res = container.orchestrator.specialists["browser"].run(
             session_id="test:agy", turn_id="t1", task="¿Qué eventos hay hoy?"
         )
         assert "Antigravity SDK universal" in cal_res.reply
-        assert called_specs[-1]["agent_name"] == "calendar"
+        assert called_specs[-1]["agent_name"] == "browser"
         assert called_specs[-1]["model_name"] == "gemini-4-hydrogen"
     finally:
         container.db.close()

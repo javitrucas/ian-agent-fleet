@@ -429,7 +429,7 @@ class StravaService:
         }
 
     def build_tools(self) -> list[ToolSpec]:
-        """Return ToolSpec definitions exposed to Matías (trainer specialist)."""
+        """Return ToolSpec definitions for Ian's «entreno» package."""
         return [
             ToolSpec(
                 name="list_activities",

@@ -201,16 +201,13 @@ class TelegramBotAdapter:
             return
         msg = (
             "🤖 *Flota de Agentes Personales lista*\n\n"
-            "Soy tu Orquestador. Puedo delegar en:\n"
-            "• 📚 *Bibliotecario (Obsidian):* buscar, sintetizar, crear y actualizar notas con backup Git.\n"
-            "• 📅 *Calendario:* ver eventos, comprobar huecos, agendar y editar/borrar con confirmación.\n"
-            "• 💰 *Finanzas:* consultar y resumir gastos (solo lectura).\n"
-            "• 🧠 *Memoria:* aprende tus preferencias en `_ian/Sistema/Preferencias_Agentes.md`.\n"
-            "• 🛠️ *Ingeniera (Taller):* explica el código y lanza tareas en ramas aisladas con tests, PR y CI.\n"
-            "• 🇫🇷 *Profesor (Mr. Che):* clases de francés y flashcards (/repaso).\n"
-            "• 🧭 *Navegante:* busca vuelos, hoteles y compras en webs reales y para antes de pagar.\n"
+            "Soy Ian. Yo mismo llevo tu agenda y correo, notas y recordatorios, finanzas, memoria, música y entrenos.\n"
+            "Para trabajos largos tengo a mi equipo:\n"
+            "• 📊 *Natalia (datos):* análisis y gráficas a medida.\n"
+            "• 🧭 *Elias (navegante):* busca vuelos, hoteles y compras en webs reales y para antes de pagar.\n"
+            "• 🛠️ *Valencia (programación):* explica el código y lanza tareas en ramas aisladas con tests, PR y CI.\n"
             "• ⏰ *Programación:* dime 'todos los días a las 8…' y un agente se activará solo.\n\n"
-            "Comandos: /help, /status, /pendientes, /gasto, /memoria, /aprender, /voz, /repaso, /clear"
+            "Comandos: /help, /status, /pendientes, /gasto, /memoria, /aprender, /voz, /clear"
         )
         await update.effective_message.reply_text(msg, parse_mode="Markdown")
 

@@ -1,4 +1,4 @@
-"""Ephemeral one-shot subagent runner shared by Ian (Orchestrator) and Valencia (Engineer)."""
+"""Ephemeral subagents: one-shot runner plus the parallel `lanzar_subagentes` tool (Ian, Natalia, Elias, Valencia)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from src.config import Settings
 from src.core.confirmations import READ_ONLY_TOOLS
 from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
+from src.core.parallel import run_parallel_sync
 
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 
@@ -41,6 +42,7 @@ def run_temporary_subagent(
     creator: str = "orchestrator",
     max_iterations: int = 5,
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    allowed_tools: frozenset[str] | set[str] | None = None,
 ) -> dict[str, Any]:
     """Spin up a single bounded temporary SpecialistAgent without recursive spawn tools."""
     clean_role = (role_name or "Subagente Temporal").strip()
@@ -50,8 +52,15 @@ def run_temporary_subagent(
 
     slug = _slugify(clean_role)
     sub_id = f"subagent:{slug}"
-    # Temporary subagents are read-only: allowlist, so new write tools are excluded by default.
-    safe_tools = [t for t in tools if t.name in READ_ONLY_TOOLS]
+    # Temporary subagents are read-only by default (allowlist, so new write tools are excluded);
+    # a parent may widen it with side-effect-free producers (sandboxed analysis, charts).
+    allow = READ_ONLY_TOOLS | frozenset(allowed_tools or ())
+    safe_tools: list[ToolSpec] = []
+    seen_names: set[str] = set()
+    for t in tools:  # dedupe: providers reject duplicate function declarations
+        if t.name in allow and t.name != PARALLEL_SUBAGENTS_TOOL and t.name not in seen_names:
+            seen_names.add(t.name)
+            safe_tools.append(t)
 
     hooks = current_subagent_hooks_var.get()
     tracker = hooks[0] if hooks else None
@@ -102,7 +111,8 @@ def run_temporary_subagent(
             f"Eres un **subagente temporal** creado por **{creator}** con el rol: **{clean_role}**.\n"
             f"{current_datetime_context(settings.timezone)}\n\n"
             "Tu misión es única y acotada: investiga, analiza o sintetiza con precisión usando solo tus herramientas "
-            "y responde en español de forma clara y verificada, sin inventar datos."
+            "y responde en español de forma clara y verificada, sin inventar datos. Si usas la web, cita la URL de "
+            "cada dato; si la búsqueda falla o no trae nada útil, dilo en vez de responder de memoria."
             f"{extra_block}"
         )
 
@@ -150,3 +160,118 @@ def run_temporary_subagent(
         "input_tokens": res.input_tokens,
         "output_tokens": res.output_tokens,
     }
+
+
+# ---------------------------------------------------------------------------
+# Parallel subagents (one level deep: subagents never get this tool)
+# ---------------------------------------------------------------------------
+
+PARALLEL_SUBAGENTS_TOOL = "lanzar_subagentes"
+MAX_PARALLEL_SUBAGENTS = 4
+
+
+def build_parallel_subagents_tool(
+    *,
+    creator: str,
+    tools_provider: Callable[[], list[ToolSpec]],
+    model_provider: Callable[[], str],
+    llm_client: LLMClient,
+    db: Database,
+    settings: Settings,
+    extra_allowed: frozenset[str] | set[str] = frozenset(),
+    usage_hint: str = "",
+    on_result: Callable[[dict[str, Any]], None] | None = None,
+) -> ToolSpec:
+    """`lanzar_subagentes`: run up to 4 bounded subagents at once with the caller's safe tools.
+
+    Each subagent gets its own context, works on one sub-task and returns only its answer, so
+    the caller's conversation stays small. They read (plus ``extra_allowed`` producers such as
+    Natalia's sandboxed analysis) but never write, send or delete, and cannot spawn more.
+    """
+
+    def _launch(tareas: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        from src.tools.calendar_api import current_session_var
+
+        jobs = [t for t in (tareas or []) if isinstance(t, dict) and str(t.get("mision") or "").strip()]
+        if not jobs:
+            return {"status": "error", "message": "Pasa al menos una tarea con `mision`."}
+        dropped = max(0, len(jobs) - MAX_PARALLEL_SUBAGENTS)
+        jobs = jobs[:MAX_PARALLEL_SUBAGENTS]
+        session_id = current_session_var.get() or "web:default"
+        turn_id = f"sub-{uuid.uuid4().hex[:8]}"
+        tools = list(tools_provider())
+        model_name = model_provider()
+
+        def _runner(job: dict[str, Any]) -> Callable[[], dict[str, Any]]:
+            def _run() -> dict[str, Any]:
+                return run_temporary_subagent(
+                    role_name=str(job.get("rol") or "Subagente"),
+                    mission=str(job.get("mision") or ""),
+                    instructions=str(job.get("instrucciones") or ""),
+                    model_name=model_name,
+                    tools=tools,
+                    llm_client=llm_client,
+                    db=db,
+                    settings=settings,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    creator=creator,
+                    allowed_tools=extra_allowed,
+                )
+
+            return _run
+
+        outcomes = run_parallel_sync([_runner(j) for j in jobs])
+        results: list[dict[str, Any]] = []
+        for job, out in zip(jobs, outcomes, strict=True):
+            role = str(job.get("rol") or "Subagente")
+            if isinstance(out, BaseException):
+                results.append({"rol": role, "status": "error", "message": str(out)[:300]})
+                continue
+            if on_result is not None:
+                on_result(out)
+            results.append(
+                {
+                    "rol": role,
+                    "status": out.get("status", "ok"),
+                    "respuesta": out.get("reply", "") if out.get("status") == "ok" else out.get("message", ""),
+                    "herramientas": out.get("tools_used", []),
+                }
+            )
+        payload: dict[str, Any] = {"status": "ok", "resultados": results}
+        if dropped:
+            payload["aviso"] = f"Máximo {MAX_PARALLEL_SUBAGENTS} subagentes a la vez: se ignoraron {dropped} tareas."
+        return payload
+
+    return ToolSpec(
+        name=PARALLEL_SUBAGENTS_TOOL,
+        description=(
+            f"Lanza de 1 a {MAX_PARALLEL_SUBAGENTS} subagentes temporales EN PARALELO, cada uno con su propia tarea y "
+            "contexto, y devuelve sus respuestas juntas. Úsalo solo cuando haya partes independientes y largas que "
+            "ganen haciéndose a la vez (varias búsquedas, varias gráficas del mismo dato, comparar opciones); para "
+            "algo corto hazlo tú directamente. Los subagentes usan tus herramientas de lectura"
+            + (" y de análisis" if extra_allowed else "")
+            + ", nunca escriben, envían ni borran, y no pueden crear más subagentes."
+            + (f" {usage_hint}" if usage_hint else "")
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "tareas": {
+                    "type": "array",
+                    "description": f"Entre 1 y {MAX_PARALLEL_SUBAGENTS} tareas independientes.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "rol": {"type": "string", "description": "Rol corto (ej. 'Buscador de hoteles en Lisboa')."},
+                            "mision": {"type": "string", "description": "Tarea completa y autosuficiente, con todos los datos que necesita."},
+                            "instrucciones": {"type": "string", "description": "Opcional: formato o criterio de la respuesta."},
+                        },
+                        "required": ["rol", "mision"],
+                    },
+                },
+            },
+            "required": ["tareas"],
+        },
+        func=_launch,
+    )

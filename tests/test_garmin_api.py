@@ -166,7 +166,7 @@ def test_trainer_and_oauth_endpoint_expose_garmin(tmp_path: Path) -> None:
     )
     container = build_app_container(settings)
     try:
-        tools = {t.name for t in container.orchestrator.trainer_agent.tools}
+        tools = {t.name for t in container.orchestrator.toolkits["entreno"].tools}
         assert {
             "get_garmin_activities",
             "get_garmin_activity_detail",

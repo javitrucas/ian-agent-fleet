@@ -29,16 +29,16 @@ export const ORIGIN_META: Record<NoteOrigin, { label: string; short: string; dot
 export const AGENT_NAMES: Record<string, string> = {
   orchestrator: "Ian",
   ian: "Ian",
-  librarian: "Aitor",
-  calendar: "Claudia",
-  finance: "Jaime",
   engineer: "Valencia",
   graphics: "Natalia",
-  memory: "Maia",
-  music: "Sofía",
-  trainer: "Matías",
-  teacher: "Mr. Che",
   browser: "Elias",
+  // Retired agents: their work is Ian's now.
+  librarian: "Ian",
+  calendar: "Ian",
+  finance: "Ian",
+  memory: "Ian",
+  music: "Ian",
+  trainer: "Ian",
   usuario: "Tú",
   yo: "Tú",
 };

@@ -37,7 +37,17 @@ def build_graphics_agent(
             "violin, heatmap, area, pie, pairplot). Es la vía PREFERIDA: rápida, probada y con el estilo de la flota.\n"
             "- `run_python_analysis`: solo si lo que piden no cabe en `analyze_data` (transformaciones a medida, "
             "modelos concretos, gráficas especiales). Usa `df`/`dfs`, `pd`, `np`, `plt`, `sns`, `stats` y `PALETTE`; "
-            "guarda las cifras en `result`. Si devuelve `rejected` o `error`, corrige y reintenta (máx. 2 veces).\n\n"
+            "guarda las cifras en `result`. Si devuelve `rejected` o `error`, corrige y reintenta (máx. 2 veces).\n"
+            "- FORMATO A MEDIDA: si el usuario describe cómo quiere la gráfica (tipo, ejes, agrupación, anotaciones, "
+            "orden, varias series…) y no cabe tal cual en `analyze_data`, prográmala al momento con `run_python_analysis` "
+            "usando `echart(option, 'título')` para que salga nativa en la app.\n"
+            "- VARIAS GRÁFICAS O ANÁLISIS INDEPENDIENTES: con `lanzar_subagentes` repártelos en paralelo (una gráfica o "
+            "análisis por subagente, cada uno con los datos completos o el id `ds_...`); luego resume tú los hallazgos.\n"
+            "- GASTOS DE JAVI: para cualquier análisis de gastos (patrones, PCA, clusters, días de la semana, categorías, "
+            "tendencias…) llama primero a `list_datasets` y usa `gastos_transacciones` (una fila por movimiento: fecha, "
+            "importe, tipo, categoria, concepto, metodo, dia_semana, semana, mes…). Si existe, NUNCA pidas al usuario un CSV "
+            "ni uses un resumen mensual (p. ej. 'finanzas_javi') para análisis por transacción. Si no existe, di que Ian debe "
+            "cargarlo con `load_expenses_as_dataset`; no pidas archivos.\n\n"
             if data_analysis_service is not None
             else ""
         )
@@ -57,7 +67,9 @@ def build_graphics_agent(
             "temporal → `timeseries`; forma de los datos → `distribution`; diferencias entre grupos → `compare_groups`.\n"
             "3. Encadena análisis si aportan (p. ej. correlation → regression), sin pasarte: 1–3 llamadas suelen bastar.\n"
             "4. Basa TODA conclusión en los números devueltos. Nunca inventes cifras ni datos; si faltan datos, dilo y pide "
-            "lo necesario. Correlación no implica causalidad: dilo cuando proceda. Señala muestras pequeñas (n<30) y p-valores > 0,05.\n\n"
+            "lo necesario. NUNCA informes de una estadística (porcentajes, varianza explicada, componentes, clusters, "
+            "correlaciones, medias) que no hayas calculado con una herramienta en este turno; si la herramienta falló, dilo. "
+            "Correlación no implica causalidad: dilo cuando proceda. Señala muestras pequeñas (n<30) y p-valores > 0,05.\n\n"
             "CÓMO RESPONDES (OBLIGATORIO):\n"
             "- NUNCA muestres código (ni Python, ni HTML, ni JSON, ni bloques ```): el usuario no quiere verlo. Las gráficas "
             "ya aparecen solas en el chat; no las describas línea a línea ni pegues enlaces o base64.\n"
@@ -170,6 +182,16 @@ def build_graphics_agent(
         llm_client=llm_client,
         db=db,
         settings=settings,
+    )
+    agent.enable_parallel_subagents(
+        extra_allowed={
+            "load_dataset", "list_datasets", "analyze_data", "run_python_analysis",
+            "create_visual_artifact", "create_route_map",
+        },
+        usage_hint=(
+            "Ej.: «haz 3 gráficas distintas de estos datos» → un subagente por gráfica, cada uno con los datos "
+            "completos (o el id ds_...) y el tipo de gráfica exacto; las gráficas aparecen solas en el chat."
+        ),
     )
     agent.reply_postprocessor = strip_code_blocks  # type: ignore[attr-defined]
     agent.max_output_tokens_override = max(settings.max_output_tokens, 4096)  # type: ignore[attr-defined]

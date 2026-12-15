@@ -13,7 +13,6 @@ from telegram import Update
 from src.config import Settings
 from src.factory import build_app_container, format_interrupted_jobs
 from src.interfaces.telegram_bot import TelegramBotAdapter
-from src.interfaces.telegram_flashcards import register_flashcard_handlers
 from src.interfaces.web_api import create_web_app
 from src.interfaces.web_security import TOKEN_FILE_NAME, resolve_web_auth_token
 
@@ -54,8 +53,6 @@ async def _run_services(settings: Settings) -> None:
     )
     bot_adapter.data_analysis_service = container.data_analysis_service
     tg_app = bot_adapter.build_application()
-    if container.flashcard_service is not None:
-        register_flashcard_handlers(tg_app, container.flashcard_service, settings.telegram_allowed_user_id)
 
     monitor_task: asyncio.Task[None] | None = None
     try:

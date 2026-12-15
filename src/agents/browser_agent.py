@@ -68,6 +68,8 @@ def build_browser_agent(
             "HONESTIDAD:\n"
             "- Nunca inventes precios ni disponibilidad: cita siempre la página de la que sale cada dato y di "
             "\"precios vistos a las HH:MM\" (hora local). Los precios cambian y pueden variar en el pago final.\n"
+            "- Fuentes web: da la URL de la que sale cada dato. Si la búsqueda o la página falla o no trae nada útil, "
+            "dilo así; nunca rellenes con lo que sabes de memoria como si lo hubieras encontrado.\n"
             "- Si una web te bloquea (captcha, 'tráfico inusual', acceso denegado) o exige login, dilo claramente y ofrece "
             "alternativas: otra web, el enlace directo para que lo abra el usuario o `read_web_page`.\n"
             "- El carrito/sesión vive en el navegador del servidor: avisa de que, si el enlace no conserva la selección, "
@@ -96,6 +98,15 @@ def build_browser_agent(
         llm_client=llm_client,
         db=db,
         settings=settings,
+    )
+
+    # Quick parallel web lookups (search + read pages as text); the browser itself stays with Elias
+    # because it is a single shared tab.
+    agent.enable_parallel_subagents(
+        usage_hint=(
+            "Tus subagentes solo buscan en la web y leen páginas como texto (no usan el navegador): úsalos para "
+            "investigar varias opciones a la vez (p. ej. precios en varias webs) mientras tú navegas lo que haga falta."
+        )
     )
 
     # Record what the user actually said so the personal-data guard in browser_type can verify that

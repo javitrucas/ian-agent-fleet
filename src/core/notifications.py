@@ -19,6 +19,10 @@ from src.core.user_location import DynamicTimezone
 logger = logging.getLogger(__name__)
 
 REMINDERS_NOTE_PATH = "Recordatorios/Recordatorios.md"
+# Same title + due time within this window = the same reminder (models retry / double-call).
+DUPLICATE_WINDOW = timedelta(minutes=5)
+# A due time this far in the past is still accepted ("recuérdame ahora").
+PAST_GRACE = timedelta(minutes=2)
 
 
 def _parse_due_at(raw_due: str, tz_name: str) -> tuple[datetime | None, bool]:
@@ -136,9 +140,14 @@ class ReminderNotificationService:
         due_at: str = "",
         notes: str = "",
         sync_to_personal_calendar: bool = True,
-        notify_before_minutes: int = 15,
+        notify_before_minutes: int = 0,
     ) -> dict[str, Any]:
-        """Create a reminder in SQLite + Obsidian and optionally sync it to Javi's personal calendar."""
+        """Create a reminder in SQLite + Obsidian and optionally sync it to Javi's personal calendar.
+
+        Rejects due dates in the past, returns the existing reminder instead of a duplicate
+        (same title, due within ±5 min) and notifies at the exact time unless
+        `notify_before_minutes` asks for advance notice.
+        """
         clean_title = title.strip()
         if not clean_title:
             return {"status": "error", "message": "El título del recordatorio no puede estar vacío."}
@@ -153,6 +162,33 @@ class ReminderNotificationService:
                     "status": "error",
                     "message": "Formato de fecha inválido en due_at. Usa ISO 'AAAA-MM-DDTHH:MM:SS' o 'AAAA-MM-DD'.",
                 }
+
+        if due_dt is not None:
+            now = datetime.now(ZoneInfo(self.timezone_name))
+            in_past = due_dt.date() < now.date() if is_date_only else due_dt < now - PAST_GRACE
+            if in_past:
+                return {
+                    "status": "error",
+                    "error": "due_in_past",
+                    "due_at": due_dt.isoformat(),
+                    "now": now.isoformat(timespec="minutes"),
+                    "message": (
+                        f"La fecha {due_dt.strftime('%Y-%m-%d %H:%M')} ya ha pasado (ahora es "
+                        f"{now.strftime('%Y-%m-%d %H:%M')}). No he creado el recordatorio: recalcula la fecha a partir de "
+                        "la fecha de hoy (año incluido) y vuelve a llamar; si no está claro qué día quiere, pregúntaselo."
+                    ),
+                }
+
+        duplicate = self._find_duplicate(clean_title, due_dt)
+        if duplicate is not None:
+            return {
+                "status": "already_exists",
+                "reminder": duplicate,
+                "message": (
+                    "Ya existía un recordatorio pendiente igual (mismo título y hora); no he creado otro. "
+                    "Díselo al usuario."
+                ),
+            }
 
         due_iso = due_dt.isoformat() if due_dt else ""
         calendar_event_id = ""
@@ -174,6 +210,8 @@ class ReminderNotificationService:
                     description=notes.strip() or "Recordatorio creado desde Aitor (Bibliotecario).",
                     calendar_name=personal_cal,
                     allow_overlap=True,
+                    # Popup on the phone at the exact time: never the calendar's default e-mail.
+                    avisos=[{"method": "popup", "minutes": max(0, int(notify_before_minutes))}],
                 )
                 calendar_result = cal_res
                 if cal_res.get("status") == "created":
@@ -204,6 +242,24 @@ class ReminderNotificationService:
             "calendar_synced": bool(calendar_event_id),
             "calendar_result": calendar_result,
         }
+
+    def _find_duplicate(self, title: str, due_dt: datetime | None) -> dict[str, Any] | None:
+        key = title.strip().casefold()
+        for rem in self.db.list_reminders(status="pending"):
+            if str(rem.get("title") or "").strip().casefold() != key:
+                continue
+            raw_due = str(rem.get("due_at") or "").strip()
+            if due_dt is None or not raw_due:
+                if due_dt is None and not raw_due:
+                    return rem
+                continue
+            try:
+                other, _ = _parse_due_at(raw_due, self.timezone_name)
+            except ValueError:
+                continue
+            if other is not None and abs(other - due_dt) <= DUPLICATE_WINDOW:
+                return rem
+        return None
 
     def list_reminders(self, status: str = "pending") -> dict[str, Any]:
         """List reminders filtered by status ('pending', 'notified', 'done', or '' for all)."""
@@ -388,7 +444,8 @@ class ReminderNotificationService:
                 description=(
                     "Crea un recordatorio unificado: lo guarda en Obsidian (Recordatorios/Recordatorios.md), "
                     "lo programa en la base de avisos proactivos (Telegram + Buzón Web) y, si tiene fecha/hora "
-                    "y sync_to_personal_calendar=true, lo añade al calendario personal."
+                    "y sync_to_personal_calendar=true, lo añade al calendario personal (solo con notificación, sin correo). "
+                    "Si ya hay uno pendiente igual (mismo título y hora ±5 min) devuelve `already_exists` y no duplica."
                 ),
                 parameters={
                     "type": "object",
@@ -396,7 +453,10 @@ class ReminderNotificationService:
                         "title": {"type": "string", "description": "Texto del recordatorio (ej: 'Llamar al dentista')."},
                         "due_at": {
                             "type": "string",
-                            "description": "Fecha u hora opcional en ISO ('2026-12-10T18:30:00' o '2026-12-10'). Vacío = sin fecha fija.",
+                            "description": (
+                                "Fecha u hora opcional en ISO ('2026-12-10T18:30:00' o '2026-12-10'). Vacío = sin fecha fija. "
+                                "Debe ser futura: calcúlala desde la fecha de hoy (año incluido); una fecha pasada se rechaza."
+                            ),
                         },
                         "notes": {"type": "string", "description": "Detalles adicionales opcionales."},
                         "sync_to_personal_calendar": {
@@ -405,7 +465,10 @@ class ReminderNotificationService:
                         },
                         "notify_before_minutes": {
                             "type": "integer",
-                            "description": "Minutos de antelación para avisar en Telegram y Buzón Web (por defecto 15).",
+                            "description": (
+                                "Minutos de antelación del aviso (Telegram, Buzón Web y notificación del calendario). "
+                                "Por defecto 0 = avisa a la hora exacta; pon otro valor SOLO si el usuario pide que le avises antes."
+                            ),
                         },
                     },
                     "required": ["title"],

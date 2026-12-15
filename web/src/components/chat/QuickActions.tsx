@@ -7,6 +7,17 @@ const PR_RE = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const NOTE_TICK_RE = /`([^`\n]{1,160}?\.md)`/g;
 const NOTE_BARE_RE = /(?:^|[\s("'«[])((?:[\w\-.áéíóúüñÁÉÍÓÚÜÑ]+\/)*[\w\-.áéíóúüñÁÉÍÓÚÜÑ]+\.md)(?=$|[\s"'),;:»\]]|\.(?:\s|$))/g;
 
+const CALENDAR_TOOLS = new Set([
+  "list_events",
+  "create_event",
+  "update_event",
+  "delete_event",
+  "quick_reschedule",
+  "move_events_to_calendar",
+  "find_free_slots",
+  "check_availability",
+]);
+
 export interface QuickAction {
   kind: "note" | "calendar" | "pr";
   label: string;
@@ -41,7 +52,9 @@ export function deriveQuickActions(m: ChatMessageRecord): QuickAction[] {
     ...(m.tools_executed || []).map((t) => t.agent),
     m.agent_id || "",
   ]);
-  if (agents.has("calendar")) out.push({ kind: "calendar", label: "Ver en calendario", target: "" });
+  // Ian runs the agenda tools itself now; old messages were signed by "calendar" (Claudia).
+  const usedCalendar = (m.tools_executed || []).some((t) => CALENDAR_TOOLS.has(t.tool));
+  if (agents.has("calendar") || usedCalendar) out.push({ kind: "calendar", label: "Ver en calendario", target: "" });
   return out;
 }
 

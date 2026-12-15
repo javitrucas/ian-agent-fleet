@@ -661,7 +661,7 @@ class SpotifyService:
         }
 
     def build_tools(self) -> list[ToolSpec]:
-        """Return ToolSpec definitions exposed to Sofía (music specialist)."""
+        """Return ToolSpec definitions for Ian's «musica» package."""
         return [
             ToolSpec(
                 name="search_spotify",

@@ -102,22 +102,7 @@ class MockLLMClient:
         tool_names = {t.name for t in (tools or [])}
         last_msg = messages[-1] if messages else {}
 
-        # If we just received tool output, format a clean final answer
-        if isinstance(last_msg, dict) and last_msg.get("role") == "tool":
-            results = last_msg.get("results", [])
-            # Specialist agents: chain search -> create/update if needed
-            if "delegate_to_librarian" not in tool_names:
-                return self._handle_specialist_after_tool(messages, results, tool_names)
-
-            # Orchestrator summarizing specialist output
-            parts = []
-            for item in results:
-                resp = item.get("response", {})
-                if isinstance(resp, dict) and "reply" in resp:
-                    parts.append(str(resp["reply"]))
-                else:
-                    parts.append(json.dumps(resp, ensure_ascii=False))
-            return LLMTurnResult(text="\n\n".join(parts))
+        is_ian = "cargar_herramientas" in tool_names
 
         user_text = ""
         for msg in reversed(messages):
@@ -126,72 +111,79 @@ class MockLLMClient:
                 break
         lower = user_text.lower()
 
-        # Orchestrator routing
-        if "delegate_to_librarian" in tool_names:
-            if any(k in lower for k in ["nota", "obsidian", "proyecto", "apunte", "diario", "busca en mis notas", "vault"]):
-                return LLMTurnResult(
-                    text="",
-                    function_calls=[
-                        ToolCallRequest(
-                            id=str(uuid.uuid4()),
-                            name="delegate_to_librarian",
-                            args={"task": user_text},
-                        )
-                    ],
-                )
-            if any(k in lower for k in ["calendario", "evento", "reunión", "reunion", "agenda", "cita", "disponibilidad", "hueco"]):
-                return LLMTurnResult(
-                    text="",
-                    function_calls=[
-                        ToolCallRequest(
-                            id=str(uuid.uuid4()),
-                            name="delegate_to_calendar",
-                            args={"task": user_text},
-                        )
-                    ],
-                )
-            if any(k in lower for k in ["gráfica", "grafica", "gráfico", "grafico", "diagrama", "natalia", "visual"]):
-                return LLMTurnResult(
-                    text="",
-                    function_calls=[
-                        ToolCallRequest(
-                            id=str(uuid.uuid4()),
-                            name="delegate_to_graphics",
-                            args={"task": user_text},
-                        )
-                    ],
-                )
-            if any(k in lower for k in ["gasto", "finanza", "dinero", "presupuesto", "sheet", "hoja", "mes", "euro"]):
-                return LLMTurnResult(
-                    text="",
-                    function_calls=[
-                        ToolCallRequest(
-                            id=str(uuid.uuid4()),
-                            name="delegate_to_finance",
-                            args={"task": user_text},
-                        )
-                    ],
-                )
-            if any(k in lower for k in ["código", "codigo", "repo", "repositorio", "arquitectura", "actualizacion", "actualización", "dockerfile", "fichero", "archivo"]):
-                return LLMTurnResult(
-                    text="",
-                    function_calls=[
-                        ToolCallRequest(
-                            id=str(uuid.uuid4()),
-                            name="delegate_to_engineer",
-                            args={"task": user_text},
-                        )
-                    ],
-                )
-            return LLMTurnResult(
-                text=(
-                    "Soy el Orquestador en modo simulador (`USE_MOCK_LLM=true`). "
-                    "Puedo ayudarte con:\n"
-                    "• **Obsidian (Bibliotecario):** busca o crea notas en tu vault.\n"
-                    "• **Calendario:** consulta eventos, disponibilidad o agenda citas.\n"
-                    "• **Finanzas:** resume tus gastos en modo solo lectura."
-                )
+        # If we just received tool output, format a clean final answer
+        if isinstance(last_msg, dict) and last_msg.get("role") == "tool":
+            results = last_msg.get("results", [])
+            names = [str(r.get("name", "")) for r in results]
+            if not is_ian:
+                # Specialist agents: chain search -> create/update if needed
+                return self._handle_specialist_after_tool(messages, results, tool_names)
+            if any(n.startswith("delegate_to_") for n in names):
+                # Ian summarizing a specialist's output
+                parts = []
+                for item in results:
+                    resp = item.get("response", {})
+                    if isinstance(resp, dict) and "reply" in resp:
+                        parts.append(str(resp["reply"]))
+                    else:
+                        parts.append(json.dumps(resp, ensure_ascii=False))
+                return LLMTurnResult(text="\n\n".join(parts))
+            if "cargar_herramientas" not in names:
+                # Ian used a package tool directly: same chaining as the old specialists
+                return self._handle_specialist_after_tool(messages, results, tool_names)
+            # Package just loaded: fall through to the first call of that domain.
+
+        # Ian (orchestrator) routing: package domains are handled by Ian itself.
+        if is_ian:
+            domains = (
+                ("notas", "search_notes", ["nota", "obsidian", "proyecto", "apunte", "diario", "busca en mis notas", "vault"]),
+                ("agenda", "list_events", ["calendario", "evento", "reunión", "reunion", "agenda", "cita", "disponibilidad", "hueco"]),
             )
+            for tk_id, marker, words in domains:
+                if any(k in lower for k in words):
+                    if marker not in tool_names:
+                        return LLMTurnResult(
+                            text="",
+                            function_calls=[
+                                ToolCallRequest(id=str(uuid.uuid4()), name="cargar_herramientas", args={"paquetes": [tk_id]})
+                            ],
+                        )
+                    tool_names = {marker} | {n for n in tool_names if n not in {"search_notes", "list_events", "summarize_expenses"}}
+                    break
+            else:
+                if any(k in lower for k in ["gráfica", "grafica", "gráfico", "grafico", "diagrama", "natalia", "visual"]) and "delegate_to_graphics" in tool_names:
+                    return LLMTurnResult(
+                        text="",
+                        function_calls=[
+                            ToolCallRequest(id=str(uuid.uuid4()), name="delegate_to_graphics", args={"task": user_text})
+                        ],
+                    )
+                if any(k in lower for k in ["gasto", "finanza", "dinero", "presupuesto", "sheet", "hoja", "mes", "euro"]):
+                    if "summarize_expenses" not in tool_names:
+                        return LLMTurnResult(
+                            text="",
+                            function_calls=[
+                                ToolCallRequest(id=str(uuid.uuid4()), name="cargar_herramientas", args={"paquetes": ["finanzas"]})
+                            ],
+                        )
+                    tool_names = {"summarize_expenses"}
+                elif any(k in lower for k in ["código", "codigo", "repo", "repositorio", "arquitectura", "actualizacion", "actualización", "dockerfile", "fichero", "archivo"]) and "delegate_to_engineer" in tool_names:
+                    return LLMTurnResult(
+                        text="",
+                        function_calls=[
+                            ToolCallRequest(id=str(uuid.uuid4()), name="delegate_to_engineer", args={"task": user_text})
+                        ],
+                    )
+                else:
+                    return LLMTurnResult(
+                        text=(
+                            "Soy Ian en modo simulador (`USE_MOCK_LLM=true`). "
+                            "Puedo ayudarte con:\n"
+                            "• **Notas de Obsidian:** busca o crea notas en tu vault.\n"
+                            "• **Agenda:** consulta eventos, disponibilidad o agenda citas.\n"
+                            "• **Finanzas:** resume tus gastos."
+                        )
+                    )
 
         # Specialist initial calls
         if "search_notes" in tool_names:

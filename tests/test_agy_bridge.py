@@ -132,7 +132,6 @@ def test_orchestrator_falls_back_when_agy_bridge_is_down(tmp_path: Path) -> None
         )
         container.orchestrator.orchestrator_model = "agy-cli/default"
         res = container.orchestrator.handle_user_message("web:agy-fb", "Resume mis gastos del mes")
-        assert "finance" in res.agents_used
         assert "total_eur" in res.reply
     finally:
         container.db.close()
@@ -235,10 +234,10 @@ def test_thinking_levels_gemini_only_catalog_and_control_tools(monkeypatch, tmp_
         }
         assert "set_agent_model" in tools
         assert "get_fleet_models_and_quotas" in tools
-        assert "spawn_temporary_subagent" in tools
+        assert "lanzar_subagentes" in tools
 
         upd = tools["set_agent_model"].func(
-            agent_id="jaime",
+            agent_id="natalia",
             model_id="agy-cli/gemini-4-hydrogen-high",
             thinking_level="high",
         )
@@ -247,8 +246,8 @@ def test_thinking_levels_gemini_only_catalog_and_control_tools(monkeypatch, tmp_
         assert upd["thinking_level"] == "high"
 
         fleet = tools["get_fleet_models_and_quotas"].func(refresh_usage=False)
-        assert fleet["active_agent_models"]["finance"] == "agy-cli/gemini-4-hydrogen-high"
-        assert fleet["agent_thinking_levels"]["finance"] == "high"
+        assert fleet["active_agent_models"]["graphics"] == "agy-cli/gemini-4-hydrogen-high"
+        assert fleet["agent_thinking_levels"]["graphics"] == "high"
     finally:
         container.db.close()
 

@@ -16,7 +16,7 @@ from tests.test_web_api import _make_settings
 def _seed(container) -> None:
     db = container.db
     db.log_agent_run(
-        session_id="web:abc", turn_id="t1", agent_name="calendar", model_name="gpt-4o-mini",
+        session_id="web:abc", turn_id="t1", agent_name="browser", model_name="gpt-4o-mini",
         input_tokens=1200, output_tokens=300, summary="Creó el evento",
     )
     db.log_agent_run(
@@ -24,11 +24,11 @@ def _seed(container) -> None:
         input_tokens=50, output_tokens=10, summary="otro agente",
     )
     db.log_tool_call(
-        session_id="web:abc", turn_id="t1", agent_name="calendar", tool_name="create_event",
+        session_id="web:abc", turn_id="t1", agent_name="browser", tool_name="create_event",
         arguments={"title": "Dentista", "token": "ghp_" + "a" * 30}, result_preview="ok", status="ok",
     )
     db.log_tool_call(
-        session_id="web:abc", turn_id="t1", agent_name="calendar", tool_name="list_events",
+        session_id="web:abc", turn_id="t1", agent_name="browser", tool_name="list_events",
         arguments={}, result_preview="timeout de Google", status="error",
     )
     db.save_turn_trace(
@@ -38,8 +38,8 @@ def _seed(container) -> None:
             "user_message": "pon dentista",
             "total_ms": 4000,
             "spans": [
-                {"span_id": "a", "name": "calendar", "kind": "agent", "agent": "calendar", "start_ms": 0, "duration_ms": 1500},
-                {"span_id": "b", "name": "llm", "kind": "llm", "agent": "calendar", "start_ms": 0, "duration_ms": 900},
+                {"span_id": "a", "name": "browser", "kind": "agent", "agent": "browser", "start_ms": 0, "duration_ms": 1500},
+                {"span_id": "b", "name": "llm", "kind": "llm", "agent": "browser", "start_ms": 0, "duration_ms": 900},
             ],
         }
     )
@@ -49,8 +49,8 @@ def test_agent_activity_aggregates_and_redacts(tmp_path: Path) -> None:
     container = build_app_container(_make_settings(tmp_path))
     try:
         _seed(container)
-        data = build_agent_activity(container, "calendar", 14)
-        assert data["agent_id"] == "calendar"
+        data = build_agent_activity(container, "browser", 14)
+        assert data["agent_id"] == "browser"
         assert len(data["series"]) == 14
         stats = data["stats_7d"]
         assert stats["turns"] == 1
@@ -90,12 +90,12 @@ def test_agent_activity_endpoint(tmp_path: Path) -> None:
     try:
         _seed(container)
         client = TestClient(create_web_app(container))
-        res = client.get("/api/agents/calendar/activity?days=3")
+        res = client.get("/api/agents/browser/activity?days=3")
         assert res.status_code == 200
         body = res.json()
         assert len(body["series"]) == 3
         json.dumps(body)
         assert client.get("/api/agents/nadie/activity").status_code == 404
-        assert client.get("/api/agents/calendar/activity?days=0").status_code == 422
+        assert client.get("/api/agents/browser/activity?days=0").status_code == 422
     finally:
         container.db.close()

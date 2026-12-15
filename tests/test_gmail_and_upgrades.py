@@ -85,21 +85,21 @@ def test_gmail_service_missing_token_returns_auth_required_gracefully(tmp_path: 
     assert "generate_google_oauth_token.py" in res["message"]
 
 
-def test_claudia_has_web_search_and_gmail_and_matias_saves_gym_notes(tmp_path: Path) -> None:
+def test_agenda_has_gmail_and_entreno_saves_gym_notes(tmp_path: Path) -> None:
     container = build_app_container(_make_settings(tmp_path, use_mock_google=True))
     try:
-        cal_tools = {t.name: t for t in container.orchestrator.calendar_agent.tools}
-        assert {"web_search", "web_search_news", "read_web_page", "search_emails", "read_email", "send_email"} <= set(
-            cal_tools
-        )
+        from tests.test_confirmation_gate import ian_tools
 
-        # Confirmation flow stored cleanly in DB for send_email via Claudia's tool
+        cal_tools = {t.name: t for t in ian_tools(container, ["agenda"])}
+        assert {"web_search", "search_emails", "read_email", "send_email"} <= set(cal_tools)
+
+        # Confirmation flow stored cleanly in DB for send_email via Ian's agenda package
         need_conf = cal_tools["send_email"].func(to="a@b.com", subject="Reunión", body="Confirmado", confirmed=False)
         assert need_conf["status"] == "confirmation_required"
         assert "confirmation_id" in need_conf
 
-        # Matías (trainer) manages Obsidian Gimnasio/ notes directly
-        tr_tools = {t.name: t for t in container.orchestrator.trainer_agent.tools}
+        # entreno package manages Obsidian Gimnasio/ notes directly
+        tr_tools = {t.name: t for t in container.orchestrator.toolkits["entreno"].tools}
         assert {"list_gym_notes", "read_gym_note", "save_gym_note", "list_activities"} <= set(tr_tools)
 
         saved = tr_tools["save_gym_note"].func(

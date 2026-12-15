@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import os
 import importlib.util
 import inspect
 import json
@@ -33,14 +35,53 @@ def normalize_antigravity_model_name(model_name: str) -> str:
     return clean or "gemini-4-hydrogen"
 
 
+# Antigravity reintenta los 503 por su cuenta con esperas crecientes (minutos) y sin límite: en un turno
+# de chat eso dejaba la web colgada. Tope de tiempo por sesión; las tareas largas del Taller pasan el suyo.
+CHAT_TIMEOUT_SEC = float(os.getenv("ANTIGRAVITY_CHAT_TIMEOUT_SEC", "75") or 75)
+
+
+UNAVAILABLE_ABORT_AFTER = 2  # 503 seguidos antes de abandonar la sesión
+
+
+class AntigravityUnavailableError(RuntimeError):
+    """El modelo de Antigravity está saturado (503)."""
+
+
+class _UnavailableWatcher(logging.Handler):
+    def __init__(self, thread_id: int) -> None:
+        super().__init__(level=logging.WARNING)
+        self.thread_id = thread_id
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self.thread_id:
+            return
+        msg = record.getMessage().lower()
+        if "503" in msg and ("high demand" in msg or "unavailable" in msg or "system step error" in msg):
+            self.count += 1
+
+
+class AntigravityTimeoutError(TimeoutError):
+    """La sesión de Antigravity no terminó a tiempo (modelo saturado o colgado)."""
+
+
 def _run_coro_sync(coro_fn: Callable[[], Any], *, timeout: float = 180.0) -> Any:
-    """Run an async coroutine safely whether or not an event loop is already active."""
+    """Run an async coroutine safely whether or not an event loop is already active, always with a timeout."""
+
+    async def _bounded() -> Any:
+        try:
+            return await asyncio.wait_for(coro_fn(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            raise AntigravityTimeoutError(
+                f"timeout: Antigravity no respondió en {int(timeout)} s (modelo no disponible o saturado)"
+            ) from exc
+
     try:
         asyncio.get_running_loop()
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(lambda: asyncio.run(coro_fn())).result(timeout=timeout)
     except RuntimeError:
-        return asyncio.run(coro_fn())
+        return asyncio.run(_bounded())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(lambda: asyncio.run(_bounded())).result(timeout=timeout + 15)
 
 
 def _build_callable_from_toolspec(
@@ -181,6 +222,7 @@ def run_agent_via_antigravity_sdk(
     turn_id: str,
     db: Database,
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    timeout_sec: float | None = None,
 ) -> dict[str, Any]:
     """Run one agent/orchestrator turn using `google.antigravity.Agent` with the agent's exact fleet tools."""
     if importlib.util.find_spec("google.antigravity") is None:
@@ -244,4 +286,24 @@ def run_agent_via_antigravity_sdk(
             "pending_confirmations": pending_confirmations,
         }
 
-    return _run_coro_sync(_run)
+    async def _run_watched() -> dict[str, Any]:
+        """Corta en cuanto el SDK informa de 503 repetidos (modelo saturado) en vez de esperar al tope."""
+        watcher = _UnavailableWatcher(threading.get_ident())
+        root = logging.getLogger()
+        root.addHandler(watcher)
+        task = asyncio.ensure_future(_run())
+        try:
+            while not task.done():
+                await asyncio.sleep(0.5)
+                if watcher.count >= UNAVAILABLE_ABORT_AFTER:
+                    task.cancel()
+                    raise AntigravityUnavailableError(
+                        f"503 unavailable: {effective_model} saturado (high demand) en Antigravity"
+                    )
+            return task.result()
+        finally:
+            root.removeHandler(watcher)
+            if not task.done():
+                task.cancel()
+
+    return _run_coro_sync(_run_watched, timeout=float(timeout_sec or CHAT_TIMEOUT_SEC))

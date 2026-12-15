@@ -214,7 +214,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h2 id="calendar-drawer-title" className="font-display text-base sm:text-lg font-semibold text-white truncate">
-                Calendario · Claudia
+                Calendario
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
                 {data?.mode === "mock" ? "Simulador" : "Google Calendar"} · {data?.timezone || "Europe/Dublin"}

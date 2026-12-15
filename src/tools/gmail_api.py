@@ -1,4 +1,4 @@
-"""Gmail API tools for Claudia (Secretaria) using user OAuth2 credentials and offline mock mode."""
+"""Gmail API tools (Ian's «agenda» package) using user OAuth2 credentials and offline mock mode."""
 
 from __future__ import annotations
 
@@ -501,7 +501,7 @@ class GmailService:
             return {"status": "error", "source": "gmail", "message": f"Error enviando Gmail ({exc.resp.status}): {exc}"}
 
     def build_tools(self) -> list[ToolSpec]:
-        """Return ToolSpec definitions exposed to Claudia (Secretaria)."""
+        """Return ToolSpec definitions for Ian's «agenda» package."""
         return [
             ToolSpec(
                 name="search_emails",

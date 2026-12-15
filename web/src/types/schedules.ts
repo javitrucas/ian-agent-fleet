@@ -1,7 +1,7 @@
 // Tipos de la API /api/schedules (src/interfaces/api_schedules.py).
 
 export type ScheduleKind = "once" | "daily" | "weekly" | "interval" | "cron";
-export type ScheduleAction = "prompt" | "flashcards_review" | "system";
+export type ScheduleAction = "prompt" | "system";
 export type ScheduleRunStatus = "running" | "ok" | "error" | "confirmation_required" | "skipped";
 
 export interface ScheduleSpec {

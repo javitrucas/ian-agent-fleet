@@ -1,13 +1,11 @@
-"""Trainer & Gym specialist agent (Matías - Entrenador) connected to Strava API v3, Open-Meteo, and Obsidian Gimnasio/."""
+"""Paquete «entreno» de Ian: Garmin, Strava, gimnasio en Obsidian y tiempo (antes Matías)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from src.agents.base import SpecialistAgent, current_datetime_context
-from src.config import Settings
-from src.core.database import Database
-from src.core.interfaces import LLMClient, ToolSpec
+from src.agents.toolkits import Toolkit
+from src.core.interfaces import ToolSpec
 from src.core.memory import PreferenceMemoryStore
 from src.tools.garmin_api import GarminService
 from src.tools.obsidian import ObsidianVaultService
@@ -93,18 +91,15 @@ def _build_gym_vault_tools(vault_service: ObsidianVaultService) -> list[ToolSpec
     ]
 
 
-def build_trainer_agent(
+def build_entreno_toolkit(
     *,
     strava_service: StravaService,
-    llm_client: LLMClient,
-    db: Database,
-    settings: Settings,
     memory_store: PreferenceMemoryStore | None = None,
     weather_service: WeatherService | None = None,
     vault_service: ObsidianVaultService | None = None,
     garmin_service: GarminService | None = None,
-) -> SpecialistAgent:
-    """Instantiate Matías - Entrenador, the Garmin Connect + Gym Obsidian + Weather fitness specialist agent."""
+) -> Toolkit:
+    """Garmin Connect, Strava, gym notes in Obsidian and outdoor weather."""
 
     def _prompt() -> str:
         prefs_block = memory_store.get_prompt_block("trainer") if memory_store else ""
@@ -127,8 +122,6 @@ def build_trainer_agent(
             else ""
         )
         return (
-            "Eres **Matías**, el Agente Entrenador personal y de Gimnasio de la flota, especialista en Garmin Connect, rutinas de fuerza/Hyrox, salud/recuperación y meteorología deportiva.\n"
-            f"{current_datetime_context(settings.timezone)}\n\n"
             "HERRAMIENTAS DISPONIBLES:\n"
             f"{garmin_tools}"
             "- `list_activities`, `get_activity_detail`, `get_training_summary`, `create_activity` (Strava opcional/compatibilidad).\n"
@@ -146,7 +139,12 @@ def build_trainer_agent(
             "Si `previous_day` trae datos útiles puedes usarlos diciendo que son de ayer.\n"
             "5. Si el usuario planifica una salida exterior (running, Hyrox, bici), consulta el tiempo real con "
             "`check_outdoor_conditions` o `get_weather_forecast` para recomendar ropa, hidratación u horario óptimo.\n"
-            "6. Responde en español natural, motivador y directo, usando tablas Markdown cuando compares sesiones, sueño/VFC o rutinas."
+            "6. PERIODOS (`days`): traduce el periodo a días contando desde hoy: «esta semana» → 7, «este mes» → días "
+            "transcurridos desde el día 1, «este año» → días desde el 1 de enero (hoy incluido), «últimos 3 meses» → 90. "
+            "Pásalo como `days` a `get_garmin_activities`, `get_garmin_training_summary` o `get_garmin_health_stats` "
+            "(salud: máximo 31 días; si piden más, dilo y usa 31). Nunca respondas sobre un periodo con datos de otro.\n"
+            "7. Las actividades traen `description` (las notas que escribió Javi en Garmin): úsalas cuando pregunte qué hizo.\n"
+            "8. Tono motivador y directo; tablas Markdown cuando compares sesiones, sueño/VFC o rutinas."
             f"{prefs_block}"
         )
 
@@ -157,13 +155,12 @@ def build_trainer_agent(
     if weather_service is not None:
         tools.extend(weather_service.build_tools())
 
-    return SpecialistAgent(
-        name="trainer",
-        description="Entrenador personal y de gimnasio: Garmin Connect (entrenos, sueño, HRV, Body Battery), rutinas en Obsidian (`Gimnasio/`) y meteorología.",
-        system_prompt_builder=_prompt,
-        model_name=settings.specialist_model,
+    return Toolkit(
+        id="entreno",
+        label="Garmin, Strava y gimnasio",
+        scope="trainer",
+        summary="Entrenos y salud de Garmin (sueño, HRV, Body Battery, pasos), Strava, rutinas y marcas del gimnasio "
+        "en Obsidian y si hace tiempo para entrenar fuera.",
         tools=tools,
-        llm_client=llm_client,
-        db=db,
-        settings=settings,
+        instructions=_prompt,
     )

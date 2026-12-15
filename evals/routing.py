@@ -1,9 +1,11 @@
 """Offline routing eval: runs ``evals/routing_cases.yaml`` through the deterministic fast router.
 
 Outcomes per case:
-* ``pass``     – the decision is one of the accepted ones.
-* ``fallback`` – a single agent was expected but the router sent it to Ian (multi_agent):
-                 correct answer, just one extra LLM hop. Reported, not failed.
+* ``pass``     – the decision is one of the accepted ones. For Ian's own packages (agenda, notas,
+                 finanzas, memoria, musica, entreno) a multi-domain route that includes the expected
+                 domain also passes: Ian just preloads one more package, there is no extra hop.
+* ``fallback`` – a single domain was expected but the router sent it to Ian without preloading
+                 it: correct answer, Ian loads the package itself (one extra step). Reported, not failed.
 * ``fail``     – wrong specialist, or plain chat for something that needs data/tools.
 
 Usage:  python -m evals.routing        (exit code 1 if any case fails)
@@ -17,6 +19,7 @@ from pathlib import Path
 
 import yaml
 
+from src.agents.toolkits import SCOPE_TO_TOOLKIT
 from src.core.fast_router import FastPathRouter
 
 CASES_PATH = Path(__file__).with_name("routing_cases.yaml")
@@ -43,7 +46,12 @@ def evaluate_routing(path: Path = CASES_PATH) -> list[RoutingResult]:
         decision = router.classify(case["text"], llm_client=None, use_mock_llm=True)
         got = _label(decision.route_kind, decision.target_agent)
         expect = tuple(case["expect"])
-        if got in expect:
+        routed = set(decision.reason.split(":", 1)[1].split(",")) if ":" in decision.reason else set()
+        preloaded = any(
+            e.startswith("single_agent:") and e.split(":", 1)[1] in SCOPE_TO_TOOLKIT and e.split(":", 1)[1] in routed
+            for e in expect
+        )
+        if got in expect or (got == "multi_agent" and preloaded):
             outcome = "pass"
         elif got == "multi_agent" and any(e.startswith("single_agent:") for e in expect):
             outcome = "fallback"
@@ -57,7 +65,7 @@ def summarize(results: list[RoutingResult]) -> str:
     total = len(results)
     counts = {k: sum(1 for r in results if r.outcome == k) for k in ("pass", "fallback", "fail")}
     lines = [
-        f"Enrutado: {counts['pass']}/{total} exactos, {counts['fallback']} vía Ian (correctos pero +1 salto), "
+        f"Enrutado: {counts['pass']}/{total} exactos, {counts['fallback']} sin precargar (Ian carga el paquete él), "
         f"{counts['fail']} fallos"
     ]
     for r in results:

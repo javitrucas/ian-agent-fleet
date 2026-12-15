@@ -63,7 +63,6 @@ def resolve_tool_name(name: str, tool_map: dict[str, Any]) -> str:
 _MUTATING_OR_USEFUL_TOOLS = {
     "handoff_to_user",
     "start_engineering_task",
-    "add_flashcards",
     "create_schedule",
     "create_note",
     "append_or_edit_note",
@@ -251,6 +250,31 @@ class SpecialistAgent:
         self.db = db
         self.settings = settings
 
+    def add_tool(self, tool: ToolSpec) -> None:
+        """Attach a tool after construction (e.g. `lanzar_subagentes`, which needs the agent itself)."""
+        for guarded in guard_tools([tool], self.db):
+            self.tools.append(guarded)
+            self._tool_map[guarded.name] = guarded
+
+    def enable_parallel_subagents(
+        self, *, extra_allowed: frozenset[str] | set[str] = frozenset(), usage_hint: str = ""
+    ) -> None:
+        """Give this agent `lanzar_subagentes` over its own (safe) tools and model."""
+        from src.agents.subagents import build_parallel_subagents_tool
+
+        self.add_tool(
+            build_parallel_subagents_tool(
+                creator=self.name,
+                tools_provider=lambda: list(self.tools),
+                model_provider=lambda: self.model_name,
+                llm_client=self.llm_client,
+                db=self.db,
+                settings=self.settings,
+                extra_allowed=extra_allowed,
+                usage_hint=usage_hint,
+            )
+        )
+
     def run(self, *, session_id: str, **kwargs: Any) -> AgentExecutionResult:
         """Execute the specialist task, binding the session id for tools and confirmations."""
         from src.tools.calendar_api import current_session_var
@@ -377,6 +401,11 @@ class SpecialistAgent:
                     or "429" in err_low
                     or "resource_exhausted" in err_low
                     or "quota" in err_low
+                    or "503" in err_low
+                    or "unavailable" in err_low
+                    or "high demand" in err_low
+                    or "timeout" in err_low
+                    or isinstance(exc, TimeoutError)
                 ):
                     active_model = (
                         self.settings.gemini_model
@@ -729,8 +758,15 @@ def current_datetime_context(timezone_name: str) -> str:
     where = f" · Javi está ahora en {city}" if city else ""
     return (
         f"Fecha y hora actual ({timezone_name}{where}): {weekday} {now.strftime('%Y-%m-%d %H:%M')} "
-        f"(ISO: {now.isoformat()})\n{upcoming_days_line(now)}"
+        f"(ISO: {now.isoformat()})\n{upcoming_days_line(now)}\n{DATE_KNOWLEDGE_RULE}"
     )
+
+
+# Los modelos tienen un corte de conocimiento anterior a hoy: sin esto niegan lanzamientos o noticias recientes.
+DATE_KNOWLEDGE_RULE = (
+    "Tu conocimiento del mundo es anterior a la fecha actual; no afirmes que algo no existe o no ha ocurrido "
+    "sin buscarlo."
+)
 
 
 _WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")

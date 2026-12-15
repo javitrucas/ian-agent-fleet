@@ -29,6 +29,29 @@ VALID_FACT_CATEGORIES = ("perfil", "rutina", "objetivo", "salud", "gusto", "cont
 # history (the old limit of 80 silently hid older memories), low enough to stay O(ms).
 MAX_FACTS_SCANNED = 5000
 
+# Semantic facts injected into prompts (`get_prompt_block`) must be actually related to the question.
+# Before, the top-3 were injected whatever their score, so unrelated facts leaked into answers.
+# Relevance = cosine similarity + FACT_KEYWORD_BONUS per shared content word (>= 4 letters).
+# Two scales because the spaces differ: provider embeddings (gemini-embedding-001, 768-d,
+# SEMANTIC_SIMILARITY) put unrelated Spanish sentences around 0.55-0.65 and related ones >= 0.72;
+# the 96-d local hashed fallback is noisier (unrelated ~0.05-0.33, related ~0.28-0.5).
+MAX_PROMPT_FACTS = 3
+FACT_MIN_SIMILARITY = 0.70
+FACT_MIN_SIMILARITY_LOCAL = 0.36
+FACT_KEYWORD_BONUS = 0.12
+_LOCAL_EMBEDDING_DIM = len(local_semantic_vector(""))
+_CONTENT_WORD_RE = re.compile(r"[a-záéíóúüñ0-9]{4,}", re.IGNORECASE)
+_STOPWORDS = {
+    "para", "pero", "como", "cómo", "este", "esta", "esto", "estos", "estas", "tengo", "tiene", "hace", "hacer",
+    "sobre", "cuando", "cuándo", "donde", "dónde", "desde", "hasta", "todo", "toda", "todos", "todas", "algo",
+    "mañana", "hoy", "ahora", "dame", "dime", "quiero", "puedes", "porque", "entre", "cual", "cuál", "qué",
+    "javi", "ian",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in _CONTENT_WORD_RE.findall((text or "").lower()) if w not in _STOPWORDS}
+
 _EMBEDDING_CACHE_DDL = """
 CREATE TABLE IF NOT EXISTS embedding_cache (
     text_hash TEXT PRIMARY KEY,
@@ -190,7 +213,7 @@ class PreferenceMemoryStore:
         lines = [
             "# Preferencias y Memoria Dinámica de los Agentes",
             "",
-            "Documento vivo mantenido por **Maia (Memoria)**. Combina reglas activas de comportamiento (Core Blocks), "
+            "Documento vivo mantenido por **Ian (memoria)**. Combina reglas activas de comportamiento (Core Blocks), "
             "hechos personales duraderos (Zettelkasten) e historial bi-temporal sin pérdida de contexto.",
             "",
             "## Reglas activas actuales (Core Blocks)",
@@ -472,7 +495,11 @@ class PreferenceMemoryStore:
         """Build a compact Letta-style Core Block + relevant semantic facts for `scope`."""
         scopes = ["global"] if scope == "global" else ["global", scope]
         prefs = self.db.get_active_preferences(scopes=scopes)
-        facts = self.db.list_semantic_memories(status="active", limit=MAX_FACTS_SCANNED, include_embeddings=True)
+        facts = (
+            self.db.list_semantic_memories(status="active", limit=MAX_FACTS_SCANNED, include_embeddings=True)
+            if query_text.strip()
+            else []
+        )
 
         sections: list[str] = []
         if prefs:
@@ -481,28 +508,33 @@ class PreferenceMemoryStore:
                 lines.append(f"- [{p['scope']}:{p['pref_key']}] {p['rule_text']}")
             sections.append("\n".join(lines))
 
-        if facts:
-            if query_text.strip():
-                q_vec = self._compute_embedding(query_text)
-                ranked = sorted(
-                    facts,
-                    key=lambda f: self._similarity(
-                        query_text,
-                        q_vec,
-                        f"{f['category']} {f['fact_key']} {f['summary']} {f.get('details') or ''}",
-                        f.get("embedding"),
-                    ),
-                    reverse=True,
-                )[:3]
-            else:
-                ranked = facts[:3]
-            if ranked:
-                fact_lines = ["\nCONTEXTO PERSONAL RECORDADO (Memoria activa vigente):"]
-                for f in ranked:
-                    fact_lines.append(f"- [{f['category']}:{f['fact_key']}] {f['summary']}")
-                sections.append("\n".join(fact_lines))
+        # Facts are contextual: only those relevant to the current question (above the threshold).
+        # Without a question there is nothing to match against, so none are injected (they are still
+        # reachable on demand through `search_memories`). Core preferences above are always on.
+        ranked = self._relevant_facts(query_text, facts) if facts else []
+        if ranked:
+            fact_lines = ["\nCONTEXTO PERSONAL RECORDADO (Memoria activa vigente):"]
+            for f in ranked:
+                fact_lines.append(f"- [{f['category']}:{f['fact_key']}] {f['summary']}")
+            sections.append("\n".join(fact_lines))
 
         return "\n".join(sections)
+
+    def _relevant_facts(self, query_text: str, facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Top facts for ``query_text`` whose relevance passes the similarity threshold."""
+        q_vec = self._compute_embedding(query_text)
+        threshold = FACT_MIN_SIMILARITY_LOCAL if len(q_vec) == _LOCAL_EMBEDDING_DIM else FACT_MIN_SIMILARITY
+        q_words = _content_words(query_text)
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for f in facts:
+            doc = f"{f['category']} {f['fact_key']} {f['summary']} {f.get('details') or ''}"
+            sim = self._similarity(query_text, q_vec, doc, f.get("embedding"))
+            hits = len(q_words & _content_words(f"{f['summary']} {f.get('details') or ''} {f.get('fact_key') or ''}"))
+            score = sim + FACT_KEYWORD_BONUS * hits
+            if score >= threshold:
+                scored.append((score, f))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [f for _, f in scored[:MAX_PROMPT_FACTS]]
 
     def dedupe_facts(self, threshold: float = 0.93) -> dict[str, Any]:
         """Nightly consolidation: retire near-duplicate active facts of the same category.
@@ -566,7 +598,7 @@ class PreferenceMemoryStore:
         return {"status": "ok", "count": len(out), "days": out}
 
     def build_tools(self) -> list[ToolSpec]:
-        """Expose Hybrid Memory Store tools to Maia."""
+        """Expose Hybrid Memory Store tools (Ian's «memoria» package and the background learner)."""
         return [
             ToolSpec(
                 name="recall_recent_days",

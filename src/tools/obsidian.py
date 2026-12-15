@@ -7,7 +7,7 @@ import logging
 import re
 import shutil
 import subprocess
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -79,6 +79,9 @@ LOCAL_VECTOR_DIM = 96
 AUTO_LINK_MIN_SIMILARITY = {"model": 0.82, "local": 0.6}
 # Near-empty notes (templates, stubs) all look alike to an embedding model: never auto-link them.
 AUTO_LINK_MIN_WORDS = 15
+# Obsidian's own trash folder ("Mover a la papelera de Obsidian"): hidden, so the agents'
+# listings/search ignore it, and the user can still recover the note from Obsidian or Git.
+VAULT_TRASH_DIR = ".trash"
 AUTO_LINK_EXCLUDED_FOLDERS = ("Papelera", "Trash", "Archivo", "_templates", "_assets")
 # A candidate must also stand out from the note's typical similarity (mean + k·std), which
 # filters "everything looks a bit alike" vaults where a fixed threshold alone links hubs.
@@ -938,6 +941,88 @@ class ObsidianVaultService:
             "folder": folder_clean,
             "pre_edit_backup_commit": pre_commit,
             "commit": post_commit,
+        }
+
+    def delete_note(self, relative_path: str, confirmed: bool = False) -> dict[str, Any]:
+        """Delete a note by moving it to the vault trash (`.trash/`). Gated: preview first.
+
+        `confirmed=False` returns a preview (path, title, first lines); `confirmed=True`
+        moves the file to `.trash/<same path>` (recoverable) with Git snapshots and returns
+        ``status='deleted'`` plus `trash_path`.
+        """
+        raw_ref = (relative_path or "").strip()
+        if not raw_ref:
+            return {"status": "error", "message": "Indica la ruta de la nota a borrar (de list_notes o search_notes)."}
+        try:
+            src = self._resolve_safe_path(raw_ref)
+            if not src.exists() and not raw_ref.lower().endswith(".md"):
+                src = self._resolve_safe_path(f"{raw_ref}.md")
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}
+        if not src.exists():
+            hits = self._find_entity(Path(raw_ref).stem.replace("_", " "))
+            if len(hits) == 1:
+                src = self._resolve_safe_path(hits[0])
+            elif len(hits) > 1:
+                return {
+                    "status": "ambiguous",
+                    "query": raw_ref,
+                    "matches": hits[:8],
+                    "message": "Hay varias notas con ese nombre: pregunta al usuario cuál quiere borrar.",
+                }
+        if not src.exists() or not src.is_file() or src.suffix.lower() != ".md":
+            return {
+                "status": "not_found",
+                "path": raw_ref,
+                "message": "Esa nota no existe en el vault. Díselo al usuario; no borres ni crees otra en su lugar.",
+            }
+        rel = src.relative_to(self.vault_path).as_posix()
+        if rel.split("/", 1)[0] in {VAULT_TRASH_DIR, ".git", "_templates"}:
+            return {"status": "error", "message": f"No se borran notas de {rel.split('/', 1)[0]}/."}
+
+        raw = src.read_text(encoding="utf-8", errors="replace")
+        meta, body = _parse_frontmatter(raw)
+        preview_lines = [ln for ln in body.strip().splitlines() if ln.strip()][:8]
+        info = {
+            "path": rel,
+            "title": str(meta.get("title") or src.stem.replace("_", " ")),
+            "origin": note_origin(meta, rel),
+            "first_lines": preview_lines,
+            "size_chars": len(body),
+        }
+        if not confirmed:
+            return {
+                "status": "confirmation_required",
+                "note": info,
+                "message": (
+                    "Borrar esta nota requiere la confirmación del usuario. Muéstrale la ruta y las primeras líneas; "
+                    "AÚN NO está borrada."
+                ),
+            }
+
+        trash_rel = f"{VAULT_TRASH_DIR}/{rel}"
+        dst = self._resolve_safe_path(trash_rel)
+        if dst.exists():
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            trash_rel = f"{VAULT_TRASH_DIR}/{rel[:-3]}.{stamp}.md"
+            dst = self._resolve_safe_path(trash_rel)
+        pre_commit = self._git_backup_before_write(f"borrar {rel}")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        src.rename(dst)
+        post_commit = self._git_commit_if_dirty(f"{current_author()}: borrar {rel} (a la papelera {trash_rel})")
+        if self.db is not None and hasattr(self.db, "rename_note_links"):
+            try:
+                self.db.rename_note_links(rel, trash_rel)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Could not update note links for deleted %s: %s", rel, exc)
+        return {
+            "status": "deleted",
+            "path": rel,
+            "trash_path": trash_rel,
+            "title": info["title"],
+            "pre_edit_backup_commit": pre_commit,
+            "commit": post_commit,
+            "message": f"Nota borrada: movida a la papelera del vault ({trash_rel}); se puede recuperar.",
         }
 
     def _compute_embedding(self, text: str) -> list[float]:
@@ -1992,6 +2077,23 @@ class ObsidianVaultService:
                     "required": ["source_path", "target_folder"],
                 },
                 func=self.organize_or_move_note,
+            ),
+            ToolSpec(
+                name="delete_note",
+                description=(
+                    "Borra una nota del vault: la mueve a la papelera de Obsidian (`.trash/`), recuperable. Úsala cuando "
+                    "el usuario pida borrar/eliminar una nota (no la muevas con organize_or_move_note). Pide confirmación: "
+                    "primero devuelve una vista previa (ruta y primeras líneas) y solo se borra cuando el usuario aprueba."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "relative_path": {"type": "string", "description": "Ruta relativa de la nota (ej. 'Ideas/app-recetas.md')."},
+                        "confirmed": {"type": "boolean", "description": "False para pedir confirmación; true solo si el usuario ya aprobó."},
+                    },
+                    "required": ["relative_path"],
+                },
+                func=self.delete_note,
             ),
             ToolSpec(
                 name="find_semantic_candidates",

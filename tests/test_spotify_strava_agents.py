@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import Settings
-from src.core.agent_catalog import AGENT_CATALOG, get_agent_profile
+from src.core.agent_catalog import AGENT_CATALOG
 from src.core.interfaces import LLMClient, LLMTurnResult, ToolCallRequest, ToolSpec
 from src.factory import build_app_container
 from src.tools.spotify_api import SpotifyService
@@ -344,76 +344,49 @@ def test_strava_service_http_oauth_refresh_and_create(monkeypatch: Any, tmp_path
     assert saved["refresh_token"] == "strava_ref_789"
 
 
-def test_catalog_container_and_orchestrator_delegation(tmp_path: Path) -> None:
-    assert "music" in AGENT_CATALOG
-    assert "trainer" in AGENT_CATALOG
-
-    sofia = get_agent_profile("music")
-    assert sofia.name == "Sofía"
-    assert sofia.profession == "Músico"
-    assert sofia.color == "#1DB954"
-    assert sofia.voice == "es-ES-ElviraNeural"
-
-    matias = get_agent_profile("trainer")
-    assert matias.name == "Matías"
-    assert matias.profession == "Entrenador"
-    assert matias.color == "#FC4C02"
-    assert matias.voice == "es-ES-AlvaroNeural"
+def test_ian_handles_music_and_training_with_its_packages(tmp_path: Path) -> None:
+    # Sofía and Matías are retired: their tools are Ian's «musica» and «entreno» packages.
+    assert "music" not in AGENT_CATALOG
+    assert "trainer" not in AGENT_CATALOG
 
     settings = _make_test_settings(tmp_path)
     container = build_app_container(settings)
 
     assert container.spotify_service is not None
     assert container.strava_service is not None
-    assert "music" in container.orchestrator.specialists
-    assert "trainer" in container.orchestrator.specialists
+    assert "music" not in container.orchestrator.specialists
+    assert {"musica", "entreno"} <= set(container.orchestrator.toolkits)
 
-    # Verify Orchestrator delegates to Sofía (music)
+    # Ian calls Spotify directly (the router preloads «musica»): no delegation hop.
     scripted_music = _ScriptedLLMClient(
         [
-            LLMTurnResult(
-                text="",
-                function_calls=[
-                    ToolCallRequest(id="c1", name="delegate_to_music", args={"task": "¿Qué suena ahora?"})
-                ],
-            ),
             LLMTurnResult(
                 text="",
                 function_calls=[ToolCallRequest(id="c2", name="get_current_playback", args={})],
             ),
             LLMTurnResult(text="Ahora mismo suena Midnight City de M83."),
-            LLMTurnResult(text="Sofía confirma que está sonando Midnight City de M83."),
         ]
     )
     container.orchestrator.llm_client = scripted_music
-    container.orchestrator.specialists["music"].llm_client = scripted_music
 
     music_res = container.orchestrator.handle_user_message("sess-music", "¿Qué canción está sonando?")
-    assert "music" in music_res.agents_used
+    assert music_res.agents_used == ["orchestrator"]
     assert any(t.tool_name == "get_current_playback" for t in music_res.tools_executed)
     assert "Midnight City" in music_res.reply
 
-    # Verify Orchestrator delegates to Matías (trainer)
+    # Same for training data with «entreno».
     scripted_trainer = _ScriptedLLMClient(
         [
-            LLMTurnResult(
-                text="",
-                function_calls=[
-                    ToolCallRequest(id="c3", name="delegate_to_trainer", args={"task": "Resumen semanal de entrenos"})
-                ],
-            ),
             LLMTurnResult(
                 text="",
                 function_calls=[ToolCallRequest(id="c4", name="get_training_summary", args={"days": 7})],
             ),
             LLMTurnResult(text="Llevas 3 sesiones en los últimos 7 días."),
-            LLMTurnResult(text="Matías reporta 3 sesiones esta semana."),
         ]
     )
     container.orchestrator.llm_client = scripted_trainer
-    container.orchestrator.specialists["trainer"].llm_client = scripted_trainer
 
     trainer_res = container.orchestrator.handle_user_message("sess-trainer", "¿Cómo llevo los entrenos esta semana?")
-    assert "trainer" in trainer_res.agents_used
+    assert trainer_res.agents_used == ["orchestrator"]
     assert any(t.tool_name == "get_training_summary" for t in trainer_res.tools_executed)
     assert "3 sesiones" in trainer_res.reply

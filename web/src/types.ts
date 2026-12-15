@@ -1,18 +1,8 @@
 export type AvatarState = "idle" | "listening" | "thinking" | "working" | "speaking" | "error";
 
-export type AgentId =
-  | "orchestrator"
-  | "calendar"
-  | "librarian"
-  | "finance"
-  | "engineer"
-  | "graphics"
-  | "memory"
-  | "music"
-  | "trainer"
-  | "teacher"
-  | "browser"
-  | "stt";
+// Ian + his 3-agent team. Old messages may still carry retired ids (calendar, librarian…):
+// they render as Ian (see profileFor).
+export type AgentId = "orchestrator" | "engineer" | "graphics" | "browser" | "stt";
 
 export type DrawerKind =
   | "calendar"
@@ -20,7 +10,6 @@ export type DrawerKind =
   | "finances"
   | "schedules"
   | "workshop"
-  | "flashcards"
   | "backend"
   | "settings"
   | "notifications"

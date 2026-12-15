@@ -88,7 +88,7 @@ class WeatherService:
     def _geocode_city(self, location: str) -> dict[str, Any]:
         clean = (location or "").strip()
         if not clean:
-            raise ValueError("Debes indicar una ubicación o ciudad (ej. 'Madrid' o 'Valencia').")
+            raise ValueError("Debes indicar una ubicación o ciudad (ej. 'Cork' o 'Granada'; usa get_user_current_location si no la sabes).")
 
         m = _LAT_LON_RE.match(clean)
         if m:

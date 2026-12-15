@@ -64,6 +64,92 @@ def _build_google_time(dt_str: str, tz_name: str, *, is_patch: bool = False) -> 
     return payload
 
 
+# ---------------------------------------------------------------------------
+# Notificaciones (avisos) de los eventos
+# ---------------------------------------------------------------------------
+_REMINDER_METHODS = {"popup", "email"}
+_METHOD_ALIASES = {
+    "popup": "popup", "notificacion": "popup", "notificación": "popup", "push": "popup", "movil": "popup",
+    "móvil": "popup", "aviso": "popup", "alerta": "popup", "email": "email", "correo": "email", "mail": "email",
+}
+# Recordatorios de Javi (🔔): un aviso en el móvil a la hora exacta, nunca un correo.
+REMINDER_DEFAULT_AVISOS: list[dict[str, Any]] = [{"method": "popup", "minutes": 0}]
+
+
+def _normalize_avisos(
+    avisos: Any = None,
+    solo_notificacion: bool | None = None,
+) -> list[dict[str, Any]] | None:
+    """Normalize the model's `avisos` into Google `reminders.overrides`.
+
+    Returns ``None`` when nothing was requested (keep the calendar's default), ``[]`` for
+    "sin avisos", or a list of ``{"method": "popup"|"email", "minutes": int}``.
+    Accepts a list of dicts, a list of ints (minutes, popup), a single int, or a JSON string.
+    Raises ValueError with a Spanish message on invalid input.
+    """
+    if isinstance(avisos, str):
+        text = avisos.strip()
+        if not text:
+            avisos = None
+        else:
+            try:
+                avisos = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValueError("`avisos` debe ser una lista como [{\"method\": \"popup\", \"minutes\": 10}].") from exc
+    if isinstance(avisos, (int, float)) and not isinstance(avisos, bool):
+        avisos = [{"method": "popup", "minutes": int(avisos)}]
+    if isinstance(avisos, dict):
+        avisos = [avisos]
+
+    if avisos is None:
+        if solo_notificacion:
+            return [{"method": "popup", "minutes": 0}]
+        return None
+    if not isinstance(avisos, list):
+        raise ValueError("`avisos` debe ser una lista de {method: popup|email, minutes}.")
+
+    out: list[dict[str, Any]] = []
+    for item in avisos:
+        if isinstance(item, (int, float)) and not isinstance(item, bool):
+            method, minutes = "popup", int(item)
+        elif isinstance(item, dict):
+            raw_method = str(item.get("method") or item.get("metodo") or item.get("tipo") or "popup").strip().lower()
+            method = _METHOD_ALIASES.get(raw_method, raw_method)
+            try:
+                minutes = int(item.get("minutes", item.get("minutos", 0)) or 0)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Minutos de aviso no válidos: {item!r}") from exc
+        else:
+            raise ValueError(f"Aviso no válido: {item!r}")
+        if method not in _REMINDER_METHODS:
+            raise ValueError(f"Método de aviso '{method}' no válido: usa 'popup' (notificación) o 'email'.")
+        if solo_notificacion and method == "email":
+            continue
+        # Google Calendar admite 0..40320 minutos (4 semanas) y como mucho 5 avisos.
+        out.append({"method": method, "minutes": max(0, min(40320, minutes))})
+    if len(out) > 5:
+        raise ValueError("Google Calendar admite como máximo 5 avisos por evento.")
+    return out
+
+
+def _google_reminders(overrides: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    if overrides is None:
+        return None
+    return {"useDefault": False, "overrides": [dict(o) for o in overrides]}
+
+
+def _describe_avisos(overrides: list[dict[str, Any]] | None) -> str:
+    if overrides is None:
+        return "avisos por defecto del calendario"
+    if not overrides:
+        return "sin avisos"
+    parts = []
+    for o in overrides:
+        kind = "notificación" if o["method"] == "popup" else "correo"
+        parts.append(f"{kind} {'a la hora' if not o['minutes'] else str(o['minutes']) + ' min antes'}")
+    return ", ".join(parts)
+
+
 _WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
@@ -301,7 +387,17 @@ class CalendarService:
             "location": item.get("location", ""),
             "calendar_name": cal["name"],
             "calendar_id": cal["id"],
+            **self._avisos_field(item),
         }
+
+    @staticmethod
+    def _avisos_field(item: dict[str, Any]) -> dict[str, Any]:
+        rem = item.get("reminders")
+        if not isinstance(rem, dict):
+            return {}
+        if rem.get("useDefault"):
+            return {"avisos": "por_defecto"}
+        return {"avisos": [dict(o) for o in rem.get("overrides") or []]}
 
     def list_events(
         self,
@@ -638,12 +734,26 @@ class CalendarService:
         location: str = "",
         calendar_name: str = "",
         allow_overlap: bool = False,
+        avisos: list[dict[str, Any]] | None = None,
+        solo_notificacion: bool | None = None,
+        reminders: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Create a new calendar event after checking overlaps (unless `allow_overlap=True`)."""
+        """Create a new calendar event after checking overlaps (unless `allow_overlap=True`).
+
+        `avisos` (alias `reminders`): list of ``{"method": "popup"|"email", "minutes": int}``;
+        ``[]`` = sin avisos; omitted = calendar default, except reminders (🔔) which get a
+        single popup at the exact time (never an e-mail). `solo_notificacion=True` drops e-mails.
+        """
         req_start = _parse_iso(start_iso, self.timezone_name)
         req_end = _parse_iso(end_iso, self.timezone_name)
         if req_end <= req_start:
             return {"status": "error", "message": "La hora de fin debe ser posterior a la hora de inicio."}
+        try:
+            overrides = _normalize_avisos(avisos if avisos is not None else reminders, solo_notificacion)
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}
+        if overrides is None and (title or "").strip().startswith(REMINDER_PREFIX):
+            overrides = [dict(o) for o in REMINDER_DEFAULT_AVISOS]
 
         if not allow_overlap:
             availability = self.check_availability(start_iso, end_iso)
@@ -675,6 +785,8 @@ class CalendarService:
                 "calendar_name": target_cal["name"],
                 "calendar_id": target_cal["id"],
             }
+            if overrides is not None:
+                new_event["avisos"] = overrides
             events.append(new_event)
             self._save_mock_events(events)
             return {"status": "created", "mode": "mock", "event": new_event}
@@ -687,6 +799,8 @@ class CalendarService:
             "start": _build_google_time(start_iso, self.timezone_name, is_patch=False),
             "end": _build_google_time(end_iso, self.timezone_name, is_patch=False),
         }
+        if overrides is not None:
+            body["reminders"] = _google_reminders(overrides)
         created = service.events().insert(calendarId=target_cal["id"], body=body).execute()
         self._invalidate_cache()
         return {
@@ -728,8 +842,19 @@ class CalendarService:
         target_calendar: str = "",
         confirmed: bool = False,
         allow_overlap: bool = False,
+        avisos: list[dict[str, Any]] | None = None,
+        solo_notificacion: bool | None = None,
+        reminders: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Update an existing event (including moving across calendars). Requires explicit confirmation first."""
+        """Update an existing event (including moving across calendars). Requires explicit confirmation first.
+
+        `avisos` / `reminders` / `solo_notificacion` change the event's notifications
+        (``[]`` = sin avisos). Omitted = keep the current ones.
+        """
+        try:
+            overrides = _normalize_avisos(avisos if avisos is not None else reminders, solo_notificacion)
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}
         existing, cal = self._get_event_by_id(event_id, calendar_id=calendar_id)
         if not existing or not cal:
             return {"status": "not_found", "event_id": event_id}
@@ -747,14 +872,18 @@ class CalendarService:
             "location": location.strip() if location else existing.get("location", ""),
             "allow_overlap": allow_overlap,
         }
+        if overrides is not None:
+            # Stored already normalized so the approved confirmation replays exactly this.
+            proposed["avisos"] = overrides
 
         if not confirmed:
             session_id = current_session_var.get()
             move_note = f", mover a '{dest_cal['name']}'" if dest_cal["id"] != cal["id"] else ""
+            avisos_note = f", avisos: {_describe_avisos(overrides)}" if overrides is not None else ""
             summary = (
                 f"Modificar evento '{existing['title']}' ({cal['name']} / {existing['id']}): "
                 f"nuevo título='{proposed['title']}', "
-                f"{proposed['start_iso']} -> {proposed['end_iso']}{move_note}"
+                f"{proposed['start_iso']} -> {proposed['end_iso']}{move_note}{avisos_note}"
             )
             conf_id = self.db.create_pending_confirmation(
                 session_id=session_id,
@@ -812,6 +941,8 @@ class CalendarService:
                     ev["location"] = proposed["location"]
                     ev["calendar_id"] = dest_cal["id"]
                     ev["calendar_name"] = dest_cal["name"]
+                    if overrides is not None:
+                        ev["avisos"] = overrides
                     updated_ev = ev
                     break
             self._save_mock_events(events)
@@ -835,6 +966,8 @@ class CalendarService:
             "start": _build_google_time(proposed["start_iso"], self.timezone_name, is_patch=True),
             "end": _build_google_time(proposed["end_iso"], self.timezone_name, is_patch=True),
         }
+        if overrides is not None:
+            body["reminders"] = _google_reminders(overrides)
         updated = service.events().patch(calendarId=active_cal["id"], eventId=event_id, body=body).execute()
         self._invalidate_cache()
         return {
@@ -1077,7 +1210,9 @@ class CalendarService:
                 name="create_event",
                 description=(
                     "Crea un nuevo evento tras comprobar solapamientos en todos los calendarios. "
-                    "Si el usuario pide explícitamente ignorar un solapamiento, pasa allow_overlap=true."
+                    "Si el usuario pide explícitamente ignorar un solapamiento, pasa allow_overlap=true. "
+                    "Puedes fijar sus avisos con `avisos` (notificación 'popup' o 'email' y minutos de antelación; [] = sin avisos) "
+                    "o `solo_notificacion=true` para que nunca mande correo."
                 ),
                 parameters={
                     "type": "object",
@@ -1091,6 +1226,26 @@ class CalendarService:
                         "allow_overlap": {
                             "type": "boolean",
                             "description": "True solo si el usuario confirmó explícitamente crear el evento aunque haya solapamiento.",
+                        },
+                        "avisos": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "method": {"type": "string", "enum": ["popup", "email"]},
+                                    "minutes": {"type": "integer"},
+                                },
+                                "required": ["method", "minutes"],
+                            },
+                            "description": (
+                                "Avisos del evento: lista de {method: 'popup' (notificación del móvil) | 'email', "
+                                "minutes: minutos de antelación}. [] = sin ningún aviso. Si lo omites se usan los "
+                                "avisos por defecto del calendario (los recordatorios 🔔 llevan solo notificación a la hora)."
+                            ),
+                        },
+                        "solo_notificacion": {
+                            "type": "boolean",
+                            "description": "True = solo notificación del móvil, nunca correo (si no pasas avisos: una notificación a la hora).",
                         },
                     },
                     "required": ["title", "start_iso", "end_iso"],
@@ -1123,7 +1278,10 @@ class CalendarService:
             ToolSpec(
                 name="update_event",
                 description=(
-                    "Modifica un evento existente. OBLIGATORIO: deja confirmed=false salvo que el usuario "
+                    "Modifica un evento existente (título, horas, descripción, ubicación, calendario y también sus AVISOS/"
+                    "notificaciones: pasa `avisos` —p. ej. [{method:'popup', minutes:0}] para quitar el correo y dejar solo "
+                    "la notificación, o [] para quitar todos— o `solo_notificacion=true`). Sí se pueden cambiar las "
+                    "notificaciones de un evento: nunca digas que es imposible. OBLIGATORIO: deja confirmed=false salvo que el usuario "
                     "ya haya confirmado explícitamente la modificación. Usa allow_overlap=true si el usuario dice que no importa el solapamiento."
                 ),
                 parameters={
@@ -1147,6 +1305,26 @@ class CalendarService:
                         "allow_overlap": {
                             "type": "boolean",
                             "description": "True solo si el usuario pidió ignorar solapamientos.",
+                        },
+                        "avisos": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "method": {"type": "string", "enum": ["popup", "email"]},
+                                    "minutes": {"type": "integer"},
+                                },
+                                "required": ["method", "minutes"],
+                            },
+                            "description": (
+                                "Avisos del evento: lista de {method: 'popup' (notificación del móvil) | 'email', "
+                                "minutes: minutos de antelación}. [] = sin ningún aviso. Si lo omites se usan los "
+                                "avisos por defecto del calendario (los recordatorios 🔔 llevan solo notificación a la hora)."
+                            ),
+                        },
+                        "solo_notificacion": {
+                            "type": "boolean",
+                            "description": "True = solo notificación del móvil, nunca correo (si no pasas avisos: una notificación a la hora).",
                         },
                     },
                     "required": ["event_id"],

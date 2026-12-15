@@ -42,7 +42,7 @@ _FORCE_ORCHESTRATOR_RE = re.compile(
 # Seguimientos cortos que dependen del turno anterior ("pregúntale", "hazlo", "¿y mañana?"): sin
 # historial no son charla, son continuar una acción. Van al orquestador completo, que ve el contexto.
 _FOLLOWUP_RE = re.compile(
-    r"^\s*[¿¡]?\s*(?:y\s+\S|preg[uú]nt[aá]le|preg[uú]nta(?:le)?\s+a|hazlo|haz\s?lo|dale|adelante|venga|sigue|contin[uú]a|"
+    r"^\s*[¿¡]?\s*(?:y\s+\S|uy\b|eran\b|me\s+equivoqu\w*|corrige\w*|no,\s|preg[uú]nt[aá]le|preg[uú]nta(?:le)?\s+a|hazlo|haz\s?lo|dale|adelante|venga|sigue|contin[uú]a|"
     r"int[eé]ntalo|otra\s+vez|rep[ií]telo|(?:s[ií]|vale|ok|okay|perfecto)[\s,.!]+(?:hazlo|dale|adelante|"
     r"p[aá]sale|preg[uú]ntale|por\s+favor|venga))",
     re.IGNORECASE,
@@ -53,6 +53,17 @@ _MONEY_RE = re.compile(r"(?:\d+(?:[.,]\d{1,2})?\s*(?:€|eur(?:os?)?\b|pavos\b))
 _EXPENSE_ENTRY_RE = re.compile(
     r"\b(ap[uú]nta(?:me|lo)?|anota(?:me|lo)?|a[ñn]ade|registra|mete|he\s+gastado|gast[eé]|pagu[eé])\b", re.IGNORECASE
 )
+# Frases cortas que piden actuar o datos personales: nunca van a la respuesta directa (sin herramientas),
+# que contestaría con el extracto del contexto en vivo o afirmaría haber hecho algo sin hacerlo.
+_SHORT_NEEDS_TOOLS_RE = re.compile(  # se aplica al texto sin tildes (_fold)
+    r"\b(anad\w*|apunta\w*|anota\w*|pon(?:me|lo|la|le|los|las)?|quita\w*|borra\w*|elimina\w*|"
+    r"cancela\w*|mueve\w*|cambia\w*|crea(?:me|r|lo|la)?|guarda\w*|bloquea\w*|reserva\w*|recuerda\w*|envia\w*|"
+    r"manda\w*|lee(?:me|lo|la)?|busca\w*|mira(?:me)?|dime|que\s+tengo|tengo\s+(?:algo|hueco|plan|planes)|"
+    r"hoy|manana|pasado|esta\s+(?:semana|tarde|noche)|este\s+(?:finde|fin\s+de\s+semana|mes)|lista|"
+    r"cuant[oa]s?|el\s+(?:primero|ultimo|segundo)|la\s+(?:primera|ultima|segunda))\b",
+    re.IGNORECASE,
+)
+
 _NOTES_WORDS_RE = re.compile(r"\b(nota|notas|obsidian|vault|recordatorio|recu[eé]rdame)\b", re.IGNORECASE)
 
 _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -78,7 +89,9 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(calendario|evento|eventos|reuni[oó]n|reuniones|agenda|cita|citas|disponibilidad|hueco|huecos|"
             r"gmail|correo|correos|email|emails|claudia|tiempo|clima|lluvia|pron[oó]stico|rutas?|tráfico|trafico|llegar\s+a|"
             r"mapas?|andando|caminando|a\s+pie|en\s+coche|en\s+bici(?:cleta)?|c[oó]mo\s+(?:llego|voy|ir)|"
-            r"cu[aá]nto\s+(?:se\s+)?tard[ao]|d[oó]nde\s+(?:est[aá]|estoy|queda)|cerca\s+de|ubicaci[oó]n|localizaci[oó]n)\b",
+            r"cu[aá]nto\s+(?:se\s+)?tard[ao]|d[oó]nde\s+(?:est[aá]|estoy|queda)|cerca\s+de|ubicaci[oó]n|localizaci[oó]n|"
+            # Segundo dominio que se escapaba: «¿llueve el sábado?», «bloquéame el jueves a las 7».
+            r"llov\w*|llueve|bloqu[eé]a\w*|a\s+las\s+\d+|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?)\b",
             re.IGNORECASE,
         ),
     ),
@@ -95,14 +108,16 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(garmin|strava|entreno|entrenos|entrenamiento|entrenar|gimnasio|gym|rutina|pr\b|marcas|"
             r"sue[ñn]o|hrv|body\s+battery|pasos|correr|hyrox|mat[ií]as|sentadillas?|press\s+(?:banca|militar)|"
-            r"peso\s+muerto|dominadas|zancadas|repeticiones)\b",
+            r"peso\s+muerto|dominadas|zancadas|repeticiones|carreras?|kil[oó]metros|km|ritmo|running|"
+            r"actividades|tiradas?|dorm\w*|entrenad\w*|corrid\w*)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "music",
         re.compile(
-            r"\b(spotify|canci[oó]n|canciones|m[uú]sica|playlist|playlists|artista|álbum|album|suena|sonando|sof[ií]a)\b",
+            r"\b(spotify|canci[oó]n|canciones|m[uú]sica|playlist|playlists|artista|álbum|album|suena|sonando|sof[ií]a|"
+            r"escuchar|temas|(?:busca|pon)\w*\s+algo\s+de)\b",
             re.IGNORECASE,
         ),
     ),
@@ -110,14 +125,6 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "engineer",
         re.compile(
             r"\b(c[oó]digo|repo|repositorio|arquitectura|github|git|branch|rama|commit|pytest|docker|dockerfile|valencia|bug|diff)\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "teacher",
-        re.compile(
-            r"\b(franc[eé]s|french|fran[cç]ais|flashcards?|tarjetas|vocabulario|conjuga(?:r|ci[oó]n|ciones)?|idiomas?|"
-            r"en\s+(?:japon[eé]s|chino|mandar[ií]n)|c[oó]mo\s+se\s+dice|profe(?:sora?)?|mr\.?\s*che|repaso|repasar|pronuncia(?:r|ci[oó]n)?|traduce|traducir|gram[aá]tica|aprender)\b",
             re.IGNORECASE,
         ),
     ),
@@ -133,7 +140,8 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "memory",
         re.compile(
-            r"\b(recuerda\s+que|olvida\s+que|preferencia|preferencias|qu[eé]\s+sabes\s+de\s+m[ií]|maia|memoriza)\b",
+            r"\b(recuerda\s+que|olvida\s+que|preferencia|preferencias|qu[eé]\s+sabes\s+de\s+m[ií]|maia|memoriza|"
+            r"acu[eé]rdate|gu[aá]rdalo|mi\s+talla|qu[eé]\s+hice)\b",
             re.IGNORECASE,
         ),
     ),
@@ -141,34 +149,21 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _CLASSIFIER_SYSTEM = (
     "Clasifica el turno del usuario en UNA sola línea JSON: "
-    '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer|teacher|browser"}.\n'
+    '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer|browser"}.\n'
     "- direct_chat: saludo, charla general, pregunta simple respondible con contexto en vivo sin herramientas.\n"
-    "- single_agent: petición clara de UN solo especialista (librarian, calendar, finance, graphics=análisis de datos/estadística/gráficas, engineer, memory, music, trainer, teacher=idiomas/francés/inglés/italiano/alemán/japonés/chino/pronunciación/flashcards, browser=navegar webs/vuelos/hoteles/compras).\n"
+    "- single_agent: petición clara de UN solo dominio: librarian=notas/Obsidian/recordatorios, calendar=agenda/correo/tiempo/mapas, "
+    "finance=gastos, memory=preferencias/recuerdos, music=Spotify, trainer=Garmin/entrenos/gimnasio, "
+    "graphics=análisis de datos/estadística/gráficas, engineer=código del repositorio, browser=navegar webs/vuelos/hoteles/compras.\n"
     "- multi_agent: combina >=2 dominios (ej. finanzas+gráfica, entreno+música, agenda+notas) o control de flota/modelos."
 )
 
 
 # Leading @mention → force a single specialist. Keys are accent-free, lower-case.
 MENTION_ALIASES: dict[str, str] = {
-    "claudia": "calendar",
-    "calendar": "calendar",
-    "aitor": "librarian",
-    "librarian": "librarian",
-    "jaime": "finance",
-    "finance": "finance",
     "valencia": "engineer",
     "engineer": "engineer",
     "natalia": "graphics",
     "graphics": "graphics",
-    "maia": "memory",
-    "memory": "memory",
-    "sofia": "music",
-    "music": "music",
-    "matias": "trainer",
-    "trainer": "trainer",
-    "mrche": "teacher",
-    "che": "teacher",
-    "teacher": "teacher",
     "elias": "browser",
     "browser": "browser",
     "ian": "orchestrator",
@@ -210,7 +205,6 @@ class FastPathRouter:
             "graphics",
             "music",
             "trainer",
-            "teacher",
             "browser",
         }
 
@@ -254,7 +248,7 @@ class FastPathRouter:
 
         # Charts about finances/calendar/workouts require data fetch + Natalia
         if "graphics" in matched and any(d in matched for d in ("finance", "calendar", "trainer")):
-            return RouteDecision("multi_agent", "orchestrator", 0.95, "data_plus_graphics")
+            return RouteDecision("multi_agent", "orchestrator", 0.95, f"data_plus_graphics:{','.join(matched)}")
 
         if len(matched) == 1:
             return RouteDecision("single_agent", matched[0], 0.92, f"single_domain:{matched[0]}")
@@ -265,6 +259,8 @@ class FastPathRouter:
         # Very short conversational questions with no domain keywords -> direct_chat
         word_count = len(clean.split())
         if word_count <= 7 and not any(ch in clean for ch in ("http://", "https://", "/")):
+            if _SHORT_NEEDS_TOOLS_RE.search(_fold(clean)):
+                return RouteDecision("multi_agent", "orchestrator", 0.85, "short_needs_tools")
             return RouteDecision("direct_chat", "orchestrator", 0.80, "short_conversational")
 
         return None
@@ -302,7 +298,7 @@ class FastPathRouter:
                 parsed = json.loads(raw[start_i : end_i + 1])
                 route = str(parsed.get("route") or "multi_agent").strip()
                 agent = str(parsed.get("agent") or "orchestrator").strip()
-                if route == "direct_chat":
+                if route == "direct_chat" and not _SHORT_NEEDS_TOOLS_RE.search(_fold(text)):
                     return RouteDecision("direct_chat", "orchestrator", 0.85, "llm_fast_classifier")
                 if route == "single_agent" and agent in self.available_specialists:
                     return RouteDecision("single_agent", agent, 0.85, f"llm_fast_classifier:{agent}")

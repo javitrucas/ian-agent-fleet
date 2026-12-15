@@ -81,7 +81,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
               Buzón &amp; Recordatorios
             </h2>
             <p className="text-xs text-slate-400">
-              Avisos proactivos de Aitor y Claudia · {unreadCount} sin leer · {pendingReminders.length} pendientes
+              Avisos proactivos de Ian · {unreadCount} sin leer · {pendingReminders.length} pendientes
             </p>
           </div>
         </div>
@@ -232,7 +232,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
               <div className="rounded-xl bg-white/[0.02] border border-white/10 p-6 text-center space-y-1.5">
                 <p className="text-sm text-slate-200">Sin recordatorios aún.</p>
                 <p className="text-xs text-slate-400">
-                  Pídele a Ian o Aitor algo como &ldquo;recuérdame mañana a las 18:00 llamar al dentista&rdquo;.
+                  Pídele a Ian algo como &ldquo;recuérdame mañana a las 18:00 llamar al dentista&rdquo;.
                 </p>
               </div>
             )}

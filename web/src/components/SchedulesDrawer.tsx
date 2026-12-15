@@ -30,17 +30,10 @@ interface SchedulesDrawerProps {
 }
 
 const AGENTS: Array<{ id: string; name: string; role: string; color: string }> = [
-  { id: "orchestrator", name: "Ian", role: "Orquestador", color: "#38BDF8" },
-  { id: "calendar", name: "Claudia", role: "Secretaria", color: "#60A5FA" },
-  { id: "librarian", name: "Aitor", role: "Bibliotecario", color: "#FBBF24" },
-  { id: "finance", name: "Jaime", role: "Economista", color: "#34D399" },
-  { id: "engineer", name: "Valencia", role: "Ingeniero", color: "#A78BFA" },
+  { id: "orchestrator", name: "Ian", role: "Asistente", color: "#38BDF8" },
   { id: "graphics", name: "Natalia", role: "Analista de datos", color: "#FB7185" },
-  { id: "memory", name: "Maia", role: "Memoria", color: "#F472B6" },
-  { id: "music", name: "Sofía", role: "Música", color: "#1DB954" },
-  { id: "trainer", name: "Matías", role: "Entrenador", color: "#FC4C02" },
-  { id: "teacher", name: "Mr. Che", role: "Profesor", color: "#E879F9" },
   { id: "browser", name: "Elias", role: "Navegante", color: "#22D3EE" },
+  { id: "engineer", name: "Valencia", role: "Ingeniero", color: "#A78BFA" },
 ];
 const AGENT_BY_ID = Object.fromEntries(AGENTS.map((a) => [a.id, a]));
 
@@ -67,19 +60,10 @@ const EXAMPLES: Array<{ label: string; name: string; prompt: string; agent: stri
     time: "08:30",
   },
   {
-    label: "Repaso de francés",
-    name: "Repaso de francés",
-    prompt: "Hazme un repaso corto de francés: 5 frases útiles con su traducción y una mini pregunta para practicar.",
-    agent: "teacher",
-    preset: "weekly",
-    time: "19:00",
-    days: [0, 2, 4],
-  },
-  {
     label: "Resumen semanal de gastos",
     name: "Resumen semanal de gastos",
     prompt: "Resume mis gastos de esta semana por categoría, compáralos con la anterior y avísame de cualquier cargo raro.",
-    agent: "finance",
+    agent: "orchestrator",
     preset: "weekly",
     time: "20:00",
     days: [6],

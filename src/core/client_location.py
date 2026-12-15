@@ -1,6 +1,6 @@
 """Última ubicación compartida por el dispositivo del usuario (GPS del navegador), por sesión.
 
-Este almacén vive solo en memoria y caduca a los 15 min. Ojo: cuando Claudia usa
+Este almacén vive solo en memoria y caduca a los 15 min. Ojo: cuando Ian usa
 `get_user_current_location`, el resultado (lugar y coordenadas) queda en el registro local de llamadas a
 herramientas (`tool_calls`), como cualquier otra consulta. La web solo la envía cuando el mensaje habla de
 ubicación y el usuario ha dado permiso en el navegador.

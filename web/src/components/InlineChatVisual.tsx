@@ -35,7 +35,7 @@ function kindBadgeLabel(kind: string, specType?: string): string {
 }
 
 /**
- * Renders Natalia/Jaime visual artifacts natively inside the assistant chat stream
+ * Renders Natalia/Ian visual artifacts natively inside the assistant chat stream
  * (Gemini / ChatGPT Canvas style) with auto-sizing iframe height and dark/light sync.
  */
 export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ artifact, onExpand }) => {

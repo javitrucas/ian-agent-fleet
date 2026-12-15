@@ -92,9 +92,6 @@ const SchedulesDrawer = lazy(() =>
 const WorkshopDrawer = lazy(() =>
   import("./components/WorkshopDrawer").then((m) => ({ default: m.WorkshopDrawer })),
 );
-const FlashcardsDrawer = lazy(() =>
-  import("./components/FlashcardsDrawer").then((m) => ({ default: m.FlashcardsDrawer })),
-);
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
 );
@@ -115,7 +112,6 @@ const DRAWER_MENU_GROUPS = [
       { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
       { id: "notes", label: "Notas", dot: "bg-amber-400" },
       { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
-      { id: "flashcards", label: "Flashcards (Mr. Che)", dot: "bg-indigo-400" },
       { id: "notifications", label: "Avisos y recordatorios", dot: "bg-rose-400" },
     ],
   },
@@ -989,8 +985,8 @@ export function App() {
 
   const handleResolveConfirmation = async (id: number, approve: boolean, allowOverlap = false) => {
     setAvatarState("thinking");
-    setActiveAgents(["calendar"]);
-    setActiveToolLabel("Claudia procesando confirmación…");
+    setActiveAgents(["orchestrator"]);
+    setActiveToolLabel("Ian procesando confirmación…");
     try {
       const res = await fetch(`/api/confirmations/${id}`, {
         method: "POST",
@@ -1003,7 +999,7 @@ export function App() {
       }
       setPendingConfs(data.pending_confirmations || []);
       await fetchChatHistory();
-      const confAgents: string[] = Array.isArray(data.agents_used) && data.agents_used.length ? data.agents_used : ["calendar"];
+      const confAgents: string[] = Array.isArray(data.agents_used) && data.agents_used.length ? data.agents_used : ["orchestrator"];
       playReplyVoice(String(data.reply || ""), null, null, confAgents);
       if (openDrawerRef.current === "calendar") fetchCalendar();
     } catch (err) {
@@ -1144,8 +1140,8 @@ export function App() {
       setHistoryOpen(true);
       setSearchFocusToken((n) => n + 1);
     } else if (id === "gasto") {
-      if (rest) await sendStreamingMessage(`@Jaime apunta un gasto: ${rest}`);
-      else setInputText("@Jaime apunta un gasto: ");
+      if (rest) await sendStreamingMessage(`Apunta un gasto: ${rest}`);
+      else setInputText("Apunta un gasto: ");
     } else if (id === "pendientes") {
       await sendStreamingMessage(
         "¿Qué tengo pendiente? Recordatorios, tareas, eventos que quedan hoy y confirmaciones abiertas.",
@@ -2208,7 +2204,7 @@ export function App() {
                 : "";
               throw new Error(
                 data?.status === "conflict_detected"
-                  ? `Se solapa con: ${conflicts || "otro evento"}. Cambia la hora o pídeselo a Claudia.`
+                  ? `Se solapa con: ${conflicts || "otro evento"}. Cambia la hora o pídeselo a Ian.`
                   : String(data?.message || data?.detail || "No se pudo crear el evento."),
               );
             }
@@ -2253,7 +2249,6 @@ export function App() {
 
         <SchedulesDrawer open={openDrawer === "schedules"} onClose={() => setOpenDrawer(null)} />
         <WorkshopDrawer open={openDrawer === "workshop"} onClose={() => setOpenDrawer(null)} />
-        <FlashcardsDrawer open={openDrawer === "flashcards"} onClose={() => setOpenDrawer(null)} />
 
         <BackendDrawer
           open={openDrawer === "backend"}
