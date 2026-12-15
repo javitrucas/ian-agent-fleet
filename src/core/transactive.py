@@ -619,6 +619,20 @@ class TransactiveDirectory:
             "nota": m.note_path,
         }
 
+    def profile_facts(self, limit: int = 15) -> list[str]:
+        """Items of the «Sobre mí» list in Javi's ``Yo.md``: few identity facts he confirmed himself."""
+        path = self.vault_service.vault_path / PERSONAL_PROFILE_PATH
+        try:
+            _meta, body = _parse_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            return []
+        items = []
+        for line in _section(body, PROFILE_SECTION).splitlines():
+            m = re.match(r"^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+?)\s*$", line)
+            if m:
+                items.append(re.sub(r"\s*\(\d{2}/\d{2}/\d{4}\)$", "", m.group(1)))
+        return items[-limit:]
+
     def prompt_hint(self, query_text: str, limit: int = 2) -> str:
         """One line per member that knows about the question («dónde mirar»), for Ian's prompt."""
         lines = []

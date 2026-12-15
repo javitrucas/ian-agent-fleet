@@ -11,6 +11,7 @@ The invariants from the design are tests here:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -201,6 +202,15 @@ def test_prompt_marks_pistas_as_unconfirmed(tmp_path: Path) -> None:
     block = store.get_prompt_block("orchestrator", query_text="¿qué entreno hago los martes? hyrox")
     assert "NO confirmadas" in block and "Hyrox" in block
     assert "QUIÉN SABE QUÉ" in block and "Entreno" in block
+
+
+def test_prompt_always_carries_javis_profile(tmp_path: Path) -> None:
+    """Seen locally: «¿cuál es mi dirección?» said it had no address although Yo.md had it."""
+    db, vault, store, directory = _fleet(tmp_path)
+    directory.guardar("Dirección actual: 1 Calle Falsa, Cork", tipo="personal", categoria="perfil")
+    block = store.get_prompt_block("orchestrator", query_text="¿cuál es mi dirección?")
+    assert "SOBRE JAVI" in block and "- Dirección actual: 1 Calle Falsa, Cork" in block
+    assert not re.search(r"\(\d{2}/\d{2}/\d{4}\)", block)  # the save date is not part of the fact
 
 
 # --------------------------------------------------------------------------- recordar / directory
