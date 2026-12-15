@@ -16,7 +16,9 @@ from src.agents.base import (
     apply_runtime_personality,
     current_datetime_context,
     format_graceful_tool_recovery,
+    is_read_only_tool,
     resolve_max_tool_iterations,
+    resolve_tool_name,
     summarize_delegation,
     synthesize_after_max_steps,
 )
@@ -61,6 +63,7 @@ from src.core.interfaces import (
     VisualArtifact,
 )
 from src.core.memory import PreferenceMemoryStore
+from src.core.llm_mock import MockLLMClient
 from src.core.parallel import run_parallel_sync
 from src.core.tracing import TurnTracer
 from src.core.vault_provenance import vault_author_var, vault_origin_var
@@ -85,6 +88,7 @@ _CONFIRMATION_AGENT: dict[str, str] = {
     },
 }
 from src.core.artifacts import public_artifact_dict
+from src.tools.data_analysis import strip_code_blocks
 from src.tools.graphics import current_artifacts_var
 from src.tools.web_search import WebSearchService
 
@@ -104,9 +108,66 @@ _DIRECT_CHAT_GUARD = (
 # Respuesta directa que afirma una acción: sin herramientas no puede ser verdad → se escala.
 _CLAIMED_ACTION_RE = re.compile(
     r"\b(?:he|te\s+he|lo\s+he|la\s+he|los\s+he|las\s+he|ya\s+he)\s+(?:a[ñn]adido|creado|apuntado|anotado|guardado|"
-    r"borrado|eliminado|quitado|movido|cambiado|actualizado|enviado|mandado|programado|registrado|reservado|bloqueado)\b",
+    r"borrado|eliminado|quitado|movido|cambiado|actualizado|enviado|mandado|programado|registrado|reservado|bloqueado|"
+    r"puesto|lanzado)\b",
     re.IGNORECASE,
 )
+# Promesas de trabajo futuro: solo valen si este turno dejó algo en marcha (delegación en segundo plano,
+# recordatorio o tarea programada); si no, nadie las cumplirá.
+_PROMISE_RE = re.compile(
+    r"\b(?:te\s+aviso\s+(?:en|dentro)|te\s+(?:lo\s+|la\s+|los\s+|las\s+)?traer[eé]|sigue\s+trabajando|"
+    r"en\s+cuanto\s+termine|te\s+confirmo\s+en\s+cuanto|dame\s+un\s+momento|voy\s+a\s+intentar)",
+    re.IGNORECASE,
+)
+_CLAIM_NUDGE = (
+    "[SISTEMA] Has dicho que algo está hecho pero ninguna herramienta lo ha hecho: hazlo ahora con la herramienta "
+    "o corrige la respuesta."
+)
+_PROMISE_NUDGE = (
+    "[SISTEMA] Has prometido hacer algo más tarde, pero no has dejado nada en marcha y nadie lo hará por ti. O lo "
+    "haces AHORA con la herramienta (p. ej. «avísame en un minuto» → `create_reminder`; un trabajo largo → delega con "
+    "`run_in_background=true`), o responde sin prometerlo y di claramente qué falta."
+)
+# Ian contestando como si fuera Javi («Sí, por favor, elimínalos»), tras una pregunta de un agente.
+_SPEAKS_AS_USER_RE = re.compile(
+    r"^\s*[¡!]?\s*(?:(?:s[ií][,.!]?\s+)?(?:adelante|hazlo|procede|elim[ií]na(?:lo|la|los|las)|b[oó]rra(?:lo|la|los|las)|"
+    r"vale,?\s+hazlo)\b|s[ií][,.!]?\s+por\s+favor\b)",
+    re.IGNORECASE,
+)
+_SPEAKS_AS_USER_MAX_CHARS = 160
+_SPEAKS_AS_USER_NUDGE = (
+    "[SISTEMA] Has respondido como si fueras Javi. Tú eres Ian: si el agente pregunta algo, trasládale la pregunta a "
+    "Javi o ejecuta la acción con la herramienta para que él la confirme con el botón."
+)
+# Herramientas que no cambian nada en el mundo (además de READ_ONLY_TOOLS).
+_META_TOOLS = frozenset(
+    {"cargar_herramientas", "get_fleet_models_and_quotas", PARALLEL_SUBAGENTS_TOOL}
+)
+_BACKGROUND_WORK_TOOLS = frozenset({"create_reminder", "create_schedule"})
+# «busca X y guárdalo / recuérdamelo»: la segunda acción depende del resultado → la delegación no puede ir en
+# segundo plano (nadie recogería el resultado).
+_DEPENDENT_ACTION_RE = re.compile(
+    r"\b(gu[aá]rda\w*|notas?|ap[uú]nta\w*|recu[eé]rda\w*|av[ií]same|y\s+luego|despu[eé]s)\b", re.IGNORECASE
+)
+# Peticiones de ingeniería que son una acción (start_engineering_task, con botón de confirmación).
+_ENGINEERING_ACTION_RE = re.compile(
+    r"\b(lanza\s+(?:la\s+)?tarea|que\s+lo\s+arregle|arr[eé]gla(?:lo|la|me)?|corr[ií]ge(?:lo|la)?\s+(?:el|en\s+el)\s+(?:c[oó]digo|repo))\b",
+    re.IGNORECASE,
+)
+# Salida cruda de herramientas en la respuesta final (Ian no tiene posprocesado propio).
+_PLACEHOLDER_IMAGE_RE = re.compile(
+    r"!\[[^\]]*\]\(\s*(?:https?://)?(?:[\w-]+\.)*(?:placeholder\.com|placehold\.co|placehold\.it|example\.com|"
+    r"example\.org|dummyimage\.com)\b[^)]*\)",
+    re.IGNORECASE,
+)
+_ASKED_FOR_CODE_RE = re.compile(
+    r"\b(c[oó]digo|json|script|snippet|python|sql|yaml|regex|bash|comando|programa(?:ci[oó]n)?|funci[oó]n|crudo|raw)\b|```",
+    re.IGNORECASE,
+)
+_JSONISH_START_RE = re.compile(r"(?m)^[ \t]*(?=[\[{])")
+_FENCE_RE_ORCH = re.compile(r"```[\w+-]*\n.*?```", re.DOTALL)
+# Misma llamada fallida repetida: a la tercera se corta el bucle y se responde con honestidad.
+_MAX_SAME_FAILED_CALLS = 3
 # Peticiones de acciones con puerta de confirmación (borrar, mover, cambiar, enviar).
 _GATED_ACTION_REQUEST_RE = re.compile(
     r"\b(borra\w*|elimina\w*|quita\w*|cancela\w*|anula\w*|mueve\w*|cambia\w*|retrasa\w*|adelanta\w*|"
@@ -117,14 +178,22 @@ _GATED_ACTION_REQUEST_RE = re.compile(
 _ASKS_PERMISSION_RE = re.compile(
     r"(?:¿\s*(?:quieres|deseas|confirmas|te\s+parece\s+bien|seguro)\b[^?]{0,120}\?|"
     r"conf[ií]rma(?:me|lo)\b|¿\s*(?:lo|la|los|las)\s+(?:borro|elimino|muevo|cambio|env[ií]o|cancelo)\b|"
-    r"¿\s*procedo\b)",
+    r"¿\s*procedo\b|te\s+va\s+bien|te\s+viene\s+bien|a\s+qu[eé]\s+hora|lo\s+(?:apunto|reservo|bloqueo|lanzo|pongo)\b|"
+    r"¿\s*lanzo\b|solo\s+tienes\s+que\s+confirmar(?:me)?)",
     re.IGNORECASE,
 )
 _CONFIRMATION_NUDGE = (
     "[SISTEMA] Has pedido permiso en texto, pero el usuario ya ha pedido la acción. No preguntes: llama AHORA a la "
-    "herramienta correspondiente (p. ej. `delete_event`, `update_event`, `quick_reschedule`, `send_email`). El sistema "
+    "herramienta correspondiente (p. ej. `delete_event`, `update_event`, `quick_reschedule`, `send_email`, "
+    "`start_engineering_task` si pide lanzar una tarea o que Valencia lo arregle). El sistema "
     "la deja pendiente y le muestra a Javi un botón para aprobarla; tu pregunta en texto no crea esa confirmación. "
     "Solo si de verdad falta un dato imprescindible (no sabes cuál de varios eventos es), pregunta por ese dato."
+)
+# Creaciones sin puerta (crear evento, nota, recordatorio): no se pregunta, se elige algo razonable y se hace.
+_CREATE_NUDGE = (
+    "[SISTEMA] El usuario ya te ha pedido que lo hagas. No le preguntes en texto: elige tú una opción razonable "
+    "(hora, duración, título, sitio), créalo AHORA con la herramienta y después cuéntale qué has hecho para que lo "
+    "cambie si quiere. Solo si falta un dato imprescindible que no puedes deducir, pregunta por ese dato."
 )
 
 _ACTION_REQUEST_RE = re.compile(
@@ -151,6 +220,144 @@ def _needs_delegation(route: Any, text: str) -> bool:
     if kind == "multi_agent" and not reason.startswith("multi_domain"):
         return False
     return bool(_ACTION_REQUEST_RE.search(text or ""))
+
+
+def _record_failed(rec: ToolExecutionRecord) -> bool:
+    if rec.status != "ok":
+        return True
+    head = (rec.result_preview or "")[:60].replace(" ", "")
+    return head.startswith('{"status":"error"') or head.startswith('{"status":"loop_prevented"')
+
+
+def _did_write(tools: list[ToolExecutionRecord]) -> bool:
+    """True when some tool that changes the world ran (and did not fail) this turn."""
+    for rec in tools:
+        name = rec.tool_name
+        if name in READ_ONLY_TOOLS or is_read_only_tool(name) or name in _META_TOOLS or name.startswith("delegate_to_"):
+            continue
+        if not _record_failed(rec):
+            return True
+    return False
+
+
+def _launched_background(tools: list[ToolExecutionRecord]) -> bool:
+    """True when the turn left work running for later (background delegation, reminder or schedule)."""
+    for rec in tools:
+        if _record_failed(rec):
+            continue
+        if rec.tool_name in _BACKGROUND_WORK_TOOLS:
+            return True
+        if rec.tool_name.startswith("delegate_to_") and (
+            bool((rec.arguments or {}).get("run_in_background")) or "background_started" in (rec.result_preview or "")
+        ):
+            return True
+    return False
+
+
+def _speaks_as_user(reply: str, *, delegated: bool) -> bool:
+    """Ian's reply reads like Javi approving an assistant («Sí, por favor, elimínalos»)."""
+    text = (reply or "").strip()
+    if not text or len(text) > _SPEAKS_AS_USER_MAX_CHARS:
+        return False
+    if _SPEAKS_AS_USER_RE.match(text):
+        return True
+    return delegated and bool(_CONFIRM_RE.match(text))
+
+
+def clean_final_reply(reply: str, user_text: str = "") -> str:
+    """Output hygiene for Ian's own replies: no placeholder images and no raw tool JSON (unless code was asked)."""
+    if not reply:
+        return reply
+    text = _PLACEHOLDER_IMAGE_RE.sub("", reply)
+    if not _ASKED_FOR_CODE_RE.search(user_text or ""):
+        if "```" in text:
+            no_fences = strip_code_blocks(text)
+            # strip_code_blocks has a chart-specific fallback when nothing is left: keep the text then.
+            if _FENCE_RE_ORCH.sub("", text).strip():
+                text = no_fences
+        decoder = json.JSONDecoder()
+        spans: list[tuple[int, int]] = []
+        pos = 0
+        while True:
+            m = _JSONISH_START_RE.search(text, pos)
+            if not m:
+                break
+            start = m.end()
+            try:
+                obj, end = decoder.raw_decode(text, start)
+            except ValueError:
+                pos = start + 1
+                continue
+            if isinstance(obj, (dict, list)) and obj and end - start >= 20:
+                spans.append((start, end))
+            pos = max(end, start + 1)
+        for start, end in reversed(spans):
+            text = text[:start] + text[end:]
+    if text != reply:
+        text = re.sub(r"[ \t]+\n", "\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text or reply
+
+
+def resolve_orchestrator_tool(
+    name: str, tool_names: set[str], toolkits: dict[str, Toolkit]
+) -> tuple[str, str, str]:
+    """Map what the model called to something runnable: ``(kind, toolkit_id, tool_name)``.
+
+    kind is ``tool`` (run ``tool_name``), ``load_tool`` (load ``toolkit_id`` and run ``tool_name``),
+    ``package`` (the model called a package id, or ``pkg:<nonexistent>``) or ``unknown``.
+    Seen in evals: ``agenda:list_events``, ``notas:leer_nota`` and bare ``agenda``/``memoria``.
+    """
+    raw = (name or "").strip()
+    resolved = resolve_tool_name(raw, {n: True for n in tool_names})
+    if resolved:
+        return "tool", "", resolved
+    cut = max(raw.rfind(":"), raw.rfind("."), raw.rfind("/"))
+    prefix = raw[:cut].strip().lower() if cut >= 0 else ""
+    bare = raw[cut + 1 :].strip() if cut >= 0 else raw
+    for tk in toolkits.values():
+        if any(t.name == bare for t in tk.tools):
+            return "load_tool", tk.id, bare
+    pkg = raw.strip().lower()
+    if pkg in toolkits:
+        return "package", pkg, ""
+    prefix_pkg = prefix.rsplit(":", 1)[-1].rsplit(".", 1)[-1] if prefix else ""
+    if prefix_pkg in toolkits:
+        return "package", prefix_pkg, ""
+    return "unknown", "", ""
+
+
+class SessionToolkitMemory:
+    """Packages used in a session's previous turn, preloaded in its next turn (follow-ups like «bórralo»)."""
+
+    def __init__(self, *, ttl_sec: float = 1800.0, max_packages: int = 3, clock: Callable[[], float] = time.monotonic) -> None:
+        self.ttl_sec = ttl_sec
+        self.max_packages = max_packages
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._data: dict[str, tuple[float, list[str]]] = {}
+
+    def remember(self, session_id: str, toolkit_ids: list[str]) -> None:
+        ids = list(dict.fromkeys(t for t in toolkit_ids if t))[: self.max_packages]
+        with self._lock:
+            now = self._clock()
+            for sid in [k for k, (ts, _) in self._data.items() if now - ts > self.ttl_sec]:
+                self._data.pop(sid, None)
+            if ids:
+                self._data[session_id] = (now, ids)
+            else:
+                self._data.pop(session_id, None)
+
+    def recall(self, session_id: str) -> list[str]:
+        with self._lock:
+            item = self._data.get(session_id)
+            if item is None:
+                return []
+            ts, ids = item
+            if self._clock() - ts > self.ttl_sec:
+                self._data.pop(session_id, None)
+                return []
+            return list(ids)
 
 
 _CONFIRM_RE = re.compile(r"^(s[ií]|confirmo|confirmar|adelante|ok|vale|de acuerdo|hazlo|acepto)[\s!.]*$", re.IGNORECASE)
@@ -215,6 +422,8 @@ class OrchestratorService:
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
         self.max_tool_iterations: int = settings.max_tool_iterations
+        # Packages of each session's previous turn, preloaded in the next one (in-process, short TTL).
+        self.session_toolkits = SessionToolkitMemory()
         self.fast_router = fast_router or FastPathRouter(
             available_specialists=set(self.specialists.keys()) | {tk.scope for tk in self.toolkits.values()}
         )
@@ -317,7 +526,33 @@ class OrchestratorService:
             "- **El CONTEXTO EN VIVO es un extracto:** solo trae unos pocos eventos desde ahora. Para «qué tengo hoy/mañana», "
             "listas, correos o gastos consulta siempre la herramienta, también en el segundo turno de una conversación "
             "(lo dicho antes puede estar desfasado).\n"
-            "- **Formato y voz humana:** español natural y cercano; tablas Markdown cuando compares cifras, gastos o días."
+            "- **Planes con hora = evento:** «el jueves a las 7 pádel», «bloquéame el viernes a las 10» → `create_event` "
+            "(paquete `agenda`). `create_schedule` es SOLO para automatizaciones que tú o el equipo ejecutáis solos "
+            "(«todos los días a las 8 mándame el resumen»).\n"
+            "- **Nombres de herramientas:** llama a cada herramienta por su nombre exacto, sin prefijo de paquete "
+            "(`list_events`, no `agenda:list_events`). Un paquete no es una herramienta: se carga con "
+            f"`{_LOAD_TOOLKITS_TOOL}`.\n"
+            "- **Nunca rellenes datos:** si una herramienta devuelve menos periodos o días de los pedidos, grafica o "
+            "informa solo de esos y dilo («solo hay datos de 3 de las 4 semanas»). Nada de valores inventados ni estimados.\n"
+            "- **Sin estadística inventada:** no des PCA, clústeres, varianzas, correlaciones ni porcentajes calculados "
+            "salvo que una herramienta de análisis los haya calculado en este turno. Para analizar gastos: "
+            "`load_expenses_as_dataset` (carga la hoja de gastos como dataset) y delega en **Natalia** con el id del "
+            "dataset. Nunca pidas a Javi un CSV de sus gastos: la hoja de gastos ya existe.\n"
+            "- **Web con fuentes:** cita la URL de la que sale cada dato. Si `web_search` falla o no trae nada útil, "
+            "dilo; nunca respondas de memoria como si fuera un resultado de búsqueda. Para un simple «busca …» usa tu "
+            "`web_search`; Elias es para navegar, comparar o reservar.\n"
+            "- **Tu conocimiento del mundo es anterior a la fecha actual:** no afirmes que algo no existe o no ha "
+            "ocurrido sin buscarlo.\n"
+            "- **Nunca respondas en nombre de Javi:** si un agente delegado o una herramienta hace una pregunta que es "
+            "para el usuario («¿los elimino?»), trasládasela a Javi tal cual; tú no la contestas por él.\n"
+            "- **Cadenas «busca X y guárdalo/recuérdamelo»:** si después de una delegación hay que hacer algo con su "
+            "resultado (guardarlo, apuntarlo, avisar), delega con `run_in_background=false` y haz tú el segundo paso.\n"
+            "- **No prometas sin dejarlo en marcha:** no digas «te aviso en un rato» ni «sigue trabajando» si no has "
+            "creado un recordatorio, una tarea programada o una delegación en segundo plano en este turno.\n"
+            "- **Ordinales:** «el primero», «el segundo», «el último» se refieren a los elementos de la última lista "
+            "que le enseñaste a Javi.\n"
+            "- **Formato y voz humana:** español natural y cercano; tablas Markdown cuando compares cifras, gastos o días. "
+            "Nunca pegues JSON crudo de las herramientas ni imágenes de relleno."
             f"{prefs_block}"
         )
         for tk_id in toolkit_ids or []:
@@ -344,7 +579,14 @@ class OrchestratorService:
         lazy: bool = False,
         query_text: str = "",
         toolkit_ids: list[str] | None = None,
+        hooks: dict[str, Any] | None = None,
     ) -> list[ToolSpec]:
+        # «busca X y guárdalo»: el resultado hace falta en este turno, así que nada de segundo plano.
+        force_foreground = bool(_DEPENDENT_ACTION_RE.search(query_text or ""))
+
+        def _bg(flag: Any) -> bool:
+            return bool(flag) and not force_foreground
+
         def _emit_new_artifacts(start_idx: int) -> int:
             arts = current_artifacts_var.get()
             if on_event is not None:
@@ -543,7 +785,7 @@ class OrchestratorService:
                         },
                         "required": ["task"],
                     },
-                    func=lambda task, run_in_background=False: _run_specialist(self.engineer_agent, task, run_in_background=bool(run_in_background)),
+                    func=lambda task, run_in_background=False: _run_specialist(self.engineer_agent, task, run_in_background=_bg(run_in_background)),
                 )
             )
         _AGENT_NAME_ALIASES: dict[str, str] = {
@@ -725,7 +967,7 @@ class OrchestratorService:
                         },
                         "required": ["task"],
                     },
-                    func=lambda task, run_in_background=False: _run_specialist(self.graphics_agent, task, run_in_background=bool(run_in_background)),
+                    func=lambda task, run_in_background=False: _run_specialist(self.graphics_agent, task, run_in_background=_bg(run_in_background)),
                 )
             )
         if self.browser_agent is not None:
@@ -737,11 +979,17 @@ class OrchestratorService:
                         "type": "object",
                         "properties": {
                             "task": {"type": "string", "description": "Qué buscar o hacer, con fechas, origen/destino, presupuesto y preferencias concretas."},
-                            "run_in_background": {"type": "boolean", "description": "True (recomendado) para tareas largas de navegación: avisa al terminar."},
+                            "run_in_background": {
+                                "type": "boolean",
+                                "description": (
+                                    "True para tareas largas de navegación (avisa al terminar). False si después tienes que "
+                                    "hacer algo con el resultado (guardarlo, apuntarlo, recordarlo): lo necesitas en este turno."
+                                ),
+                            },
                         },
                         "required": ["task"],
                     },
-                    func=lambda task, run_in_background=False: _run_specialist(self.browser_agent, task, run_in_background=bool(run_in_background)),
+                    func=lambda task, run_in_background=False: _run_specialist(self.browser_agent, task, run_in_background=_bg(run_in_background)),
                 )
             )
         q_low = (query_text or "").lower()
@@ -754,10 +1002,11 @@ class OrchestratorService:
         )
         want_schedules = not lazy or any(
             kw in q_low
-            for kw in ("program", "schedule", "cada d", "todos los d", "cada lunes", "cada semana", "cada hora", "cada ", "a las ", "laborables", "automátic", "automatic")
+            for kw in ("program", "schedule", "cada d", "todos los d", "cada lunes", "cada semana", "cada hora", "cada ", "laborables", "automátic", "automatic")
         )
         want_web = not lazy or any(
-            kw in q_low for kw in ("http://", "https://", "busca en internet", "busca en la web", "web", "noticia", "noticias", "url", "enlace")
+            kw in q_low
+            for kw in ("http://", "https://", "busca", "investiga", "internet", "web", "noticia", "noticias", "url", "enlace")
         )
 
         if want_fleet:
@@ -811,20 +1060,26 @@ class OrchestratorService:
         # untrusted web/e-mail content, outward actions need the user's approval.
         final = guard_tools(tools, self.db)
         loaded: list[str] = []
+        load_lock = threading.Lock()
 
         def _load(ids: list[str]) -> list[str]:
             added: list[str] = []
-            present = {t.name for t in final}
-            for tk_id in ids:
-                tk = self.toolkits.get(str(tk_id).strip().lower())
-                if tk is None or tk.id in loaded:
-                    continue
-                loaded.append(tk.id)
-                added.append(tk.id)
-                for t in guard_tools([t for t in tk.tools if t.name not in present], self.db):
-                    final.append(t)
-                    present.add(t.name)
+            with load_lock:  # tool calls of one step run in parallel
+                present = {t.name for t in final}
+                for tk_id in ids:
+                    tk = self.toolkits.get(str(tk_id).strip().lower())
+                    if tk is None or tk.id in loaded:
+                        continue
+                    loaded.append(tk.id)
+                    added.append(tk.id)
+                    for t in guard_tools([t for t in tk.tools if t.name not in present], self.db):
+                        final.append(t)
+                        present.add(t.name)
             return added
+
+        if hooks is not None:
+            hooks["load"] = _load
+            hooks["loaded"] = loaded
 
         _load(list(toolkit_ids or []))
 
@@ -1078,7 +1333,17 @@ class OrchestratorService:
             detail=f"{route.target_agent} ({route.reason})",
         )
 
-        toolkit_ids = [] if route.route_kind == "direct_chat" else self.toolkits_for_route(route)
+        route_toolkit_ids = [] if route.route_kind == "direct_chat" else self.toolkits_for_route(route)
+        recalled_toolkit_ids = (
+            []
+            if route.route_kind == "direct_chat"
+            else [
+                t for t in self.session_toolkits.recall(session_id) if t in self.toolkits and t not in route_toolkit_ids
+            ]
+        )
+        toolkit_ids = [*route_toolkit_ids, *recalled_toolkit_ids]
+        tool_hooks: dict[str, Any] = {}
+        specialist_fast_path = False
         delegation_tools = self._build_delegation_tools(
             session_id=session_id,
             turn_id=turn_id,
@@ -1091,6 +1356,7 @@ class OrchestratorService:
             lazy=True,
             query_text=cleaned_text,
             toolkit_ids=toolkit_ids,
+            hooks=tool_hooks,
         )
 
         token_ctx = current_session_var.set(session_id)
@@ -1220,6 +1486,7 @@ class OrchestratorService:
                     _ESCALATE_MARKER in (turn_res.text or "")
                     or direct_state["escalate"]
                     or _CLAIMED_ACTION_RE.search(turn_res.text or "")
+                    or _PROMISE_RE.search(turn_res.text or "")
                 ):
                     # Sin herramientas no puede responder bien (datos reales, delegar, continuar una
                     # petición previa): seguimos por el camino completo del orquestador.
@@ -1349,6 +1616,7 @@ class OrchestratorService:
                     on_event({"type": "agent_done", "agent": spec.name, "job_id": fg_job_id})
                 final_reply = sp_res.reply or "Listo."
                 handled_fast_path = True
+                specialist_fast_path = True
 
             if not handled_fast_path and is_external_orch:
                 hist_lines = [
@@ -1437,8 +1705,16 @@ class OrchestratorService:
                 )
                 guard_delegation = _needs_delegation(route, cleaned_text)
                 nudged_delegation = False
-                guard_confirmation = bool(_GATED_ACTION_REQUEST_RE.search(cleaned_text or ""))
+                guard_gated = bool(
+                    _GATED_ACTION_REQUEST_RE.search(cleaned_text or "") or _ENGINEERING_ACTION_RE.search(cleaned_text or "")
+                )
+                guard_confirmation = guard_gated or bool(_ACTION_REQUEST_RE.search(cleaned_text or ""))
                 nudged_confirmation = False
+                nudged_as_user = False
+                nudged_claim = False
+                nudged_promise = False
+                failed_calls: dict[str, int] = {}
+                stop_reason = ""
                 for step_idx in range(orch_max_steps):
                     if on_event is not None:
                         phase_now = "synthesizing" if collected_tools else "thinking"
@@ -1570,6 +1846,8 @@ class OrchestratorService:
                         and guard_confirmation
                         and not nudged_confirmation
                         and not any(t.tool_name in CONFIRMATION_GATED_TOOLS for t in collected_tools)
+                        and not _did_write(collected_tools)
+                        and not collected_confirmations
                         and _ASKS_PERMISSION_RE.search(turn_res.text or "")
                     ):
                         nudged_confirmation = True
@@ -1584,8 +1862,50 @@ class OrchestratorService:
                             detail="permiso pedido en texto; se obliga a usar la puerta de confirmación",
                         )
                         messages.append(self.llm_client.make_model_message(turn_res.text or "", turn_res.raw_content))
-                        messages.append(self.llm_client.make_user_message(_CONFIRMATION_NUDGE))
+                        messages.append(
+                            self.llm_client.make_user_message(_CONFIRMATION_NUDGE if guard_gated else _CREATE_NUDGE)
+                        )
                         continue
+                    if not turn_res.function_calls:
+                        # Post-hoc guards on the final reply (each one at most once per turn). The web
+                        # replaces the streamed text with the final reply of the `done` event.
+                        reply_now = turn_res.text or ""
+                        late_nudge: tuple[str, str, str] | None = None
+                        if not nudged_as_user and _speaks_as_user(
+                            reply_now, delegated=any(t.tool_name.startswith("delegate_to_") for t in collected_tools)
+                        ):
+                            nudged_as_user = True
+                            late_nudge = ("guard:speaks_as_user", "respuesta escrita como si fuera Javi", _SPEAKS_AS_USER_NUDGE)
+                        elif (
+                            not nudged_claim
+                            and _CLAIMED_ACTION_RE.search(reply_now)
+                            and not _did_write(collected_tools)
+                            and not collected_confirmations
+                            and not _launched_background(collected_tools)
+                        ):
+                            nudged_claim = True
+                            late_nudge = ("guard:claimed_action", "afirma una acción sin herramienta", _CLAIM_NUDGE)
+                        elif (
+                            not nudged_promise
+                            and _PROMISE_RE.search(reply_now)
+                            and not _launched_background(collected_tools)
+                        ):
+                            nudged_promise = True
+                            late_nudge = ("guard:empty_promise", "promete trabajo futuro sin dejarlo en marcha", _PROMISE_NUDGE)
+                        if late_nudge is not None:
+                            logger.info("Ian: %s (%r)", late_nudge[1], cleaned_text[:80])
+                            tracer.record_span(
+                                name=late_nudge[0],
+                                kind="guard",
+                                agent="orchestrator",
+                                start_ms=tracer.start_offset_ms(),
+                                duration_ms=0,
+                                status="retry",
+                                detail=late_nudge[1],
+                            )
+                            messages.append(self.llm_client.make_model_message(reply_now, turn_res.raw_content))
+                            messages.append(self.llm_client.make_user_message(late_nudge[2]))
+                            continue
                     if held_tokens and on_event is not None:
                         _emit_orch_token("".join(held_tokens))
                     if not turn_res.function_calls:
@@ -1623,11 +1943,40 @@ class OrchestratorService:
                             # Looked up per call: `cargar_herramientas` adds tools during the turn.
                             tool = next((t for t in delegation_tools if t.name == call.name), None)
                             if not tool:
+                                # «agenda:list_events», «notas:leer_nota» or a bare package id («agenda»).
+                                kind, tk_id, real_name = resolve_orchestrator_tool(
+                                    call.name, {t.name for t in delegation_tools}, self.toolkits
+                                )
+                                load_fn = tool_hooks.get("load")
+                                if kind == "load_tool" and callable(load_fn):
+                                    load_fn([tk_id])
+                                    kind = "tool"
+                                if kind == "tool":
+                                    tool = next((t for t in delegation_tools if t.name == real_name), None)
+                                    if tool is not None:
+                                        resolved_call_names[call_id] = real_name
+                                elif kind == "package" and callable(load_fn):
+                                    added = load_fn([tk_id])
+                                    tk = self.toolkits[tk_id]
+                                    return {
+                                        "status": "ok",
+                                        "paquete_cargado": tk_id,
+                                        "herramientas": [t.name for t in tk.tools],
+                                        **({"reglas": tk.prompt_block()} if added else {}),
+                                        "nota": (
+                                            f"«{tk_id}» es un paquete, no una herramienta, y ya está cargado. Llama ahora a "
+                                            "una de estas herramientas por su nombre exacto, sin prefijo."
+                                        ),
+                                    }, "ok", sp_start, 0
+                            if not tool:
                                 return {
                                     "status": "error",
-                                    "message": f"Herramienta desconocida: {call.name}. Si es de un paquete, cárgalo con `{_LOAD_TOOLKITS_TOOL}`.",
+                                    "message": (
+                                        f"Herramienta desconocida: {call.name}. Usa el nombre exacto de una herramienta, sin "
+                                        f"prefijo de paquete; si es de un paquete no cargado, cárgalo con `{_LOAD_TOOLKITS_TOOL}`."
+                                    ),
                                 }, "error", sp_start, 0
-                            is_deleg = call.name.startswith("delegate_to_")
+                            is_deleg = tool.name.startswith("delegate_to_")
                             if not is_deleg:
                                 self.live_tracker.record_step(orch_job_id, kind="tool_call", tool=call.name, status="running")
                                 if on_event is not None:
@@ -1655,6 +2004,7 @@ class OrchestratorService:
                         return _exec_one
 
                     origin_now = vault_origin_var.get()
+                    resolved_call_names: dict[str, str] = {}
                     call_pairs = [(c, c.id or f"oc_{uuid.uuid4().hex[:8]}") for c in turn_res.function_calls]
                     raw_outcomes = run_parallel_sync([_make_orch_runner(c, cid) for c, cid in call_pairs])
                     exec_outcomes: list[tuple[dict[str, Any], str, int, int]] = []
@@ -1665,9 +2015,17 @@ class OrchestratorService:
                             exec_outcomes.append(outcome)
 
                     for (call, _cid), (payload, status, sp_start, dur_ms) in zip(call_pairs, exec_outcomes, strict=True):
+                        run_name = resolved_call_names.get(_cid, call.name)
+                        if status == "error" or (isinstance(payload, dict) and payload.get("status") == "error"):
+                            failed_calls[call.name] = failed_calls.get(call.name, 0) + 1
+                            if failed_calls[call.name] >= _MAX_SAME_FAILED_CALLS and not stop_reason:
+                                stop_reason = (
+                                    f"`{call.name}` ha fallado {failed_calls[call.name]} veces "
+                                    f"({str(payload.get('message', '') if isinstance(payload, dict) else '')[:160]})"
+                                )
                         if not call.name.startswith("delegate_to_"):
                             tracer.record_span(
-                                name=call.name,
+                                name=run_name,
                                 kind="tool",
                                 agent="orchestrator",
                                 start_ms=sp_start,
@@ -1675,7 +2033,7 @@ class OrchestratorService:
                                 status=status,
                             )
                         if not call.name.startswith("delegate_to_"):
-                            self.live_tracker.record_step(orch_job_id, kind="tool_result", tool=call.name, status=status)
+                            self.live_tracker.record_step(orch_job_id, kind="tool_result", tool=run_name, status=status)
                         if (
                             isinstance(payload, dict)
                             and payload.get("status") == "confirmation_required"
@@ -1695,7 +2053,7 @@ class OrchestratorService:
                             session_id=session_id,
                             turn_id=turn_id,
                             agent_name="orchestrator",
-                            tool_name=call.name,
+                            tool_name=run_name,
                             arguments=call.args,
                             result_preview=preview,
                             status=status,
@@ -1703,7 +2061,7 @@ class OrchestratorService:
                         collected_tools.append(
                             ToolExecutionRecord(
                                 agent_name="orchestrator",
-                                tool_name=call.name,
+                                tool_name=run_name,
                                 arguments=call.args,
                                 result_preview=preview,
                                 status=status,
@@ -1712,6 +2070,45 @@ class OrchestratorService:
                         tool_results.append(payload)
 
                     messages.append(self.llm_client.make_tool_results_message(turn_res.function_calls, tool_results))
+                    if stop_reason:
+                        # Same call failing again and again (seen: 22 calls to «agenda»): stop and be honest.
+                        logger.warning("Ian corta un bucle de llamadas fallidas: %s", stop_reason)
+                        tracer.record_span(
+                            name="guard:failed_call_loop",
+                            kind="guard",
+                            agent="orchestrator",
+                            start_ms=tracer.start_offset_ms(),
+                            duration_ms=0,
+                            status="stop",
+                            detail=stop_reason[:140],
+                        )
+                        messages.append(
+                            self.llm_client.make_user_message(
+                                f"[SISTEMA] {stop_reason}. No la vuelvas a llamar ni llames a más herramientas. Responde "
+                                "ya a Javi con honestidad: qué has conseguido, qué no y por qué."
+                            )
+                        )
+                        try:
+                            stop_turn = self.llm_client.generate(
+                                model=active_orch_model,
+                                system_instruction=cached_orch_prompt,
+                                messages=messages,
+                                tools=None,
+                                max_output_tokens=self.settings.max_output_tokens,
+                                thinking_budget=orch_budget,
+                            )
+                            orch_in += stop_turn.input_tokens
+                            orch_out += stop_turn.output_tokens
+                            final_reply = (stop_turn.text or "").strip()
+                        except Exception as exc:
+                            logger.warning("Fallo en la respuesta tras cortar el bucle: %s", exc)
+                            final_reply = ""
+                        if not final_reply:
+                            final_reply = (
+                                f"No he podido completarlo: {stop_reason}. No sigo reintentando para no dar vueltas; "
+                                "dime si quieres que lo intente de otra forma."
+                            )
+                        break
                 else:
                     final_reply, syn_in, syn_out = synthesize_after_max_steps(
                         llm_client=self.llm_client,
@@ -1731,6 +2128,18 @@ class OrchestratorService:
             current_artifacts_var.reset(artifacts_ctx)
             end_turn_trust(trust_ctx)
             current_session_var.reset(token_ctx)
+
+        # The offline mock LLM answers with raw tool JSON on purpose (tests read it): leave it alone.
+        if not specialist_fast_path and not isinstance(self.llm_client, MockLLMClient):
+            final_reply = clean_final_reply(final_reply, cleaned_text)
+        if route.route_kind != "direct_chat" or not handled_fast_path:
+            self._remember_session_toolkits(
+                session_id,
+                route_ids=route_toolkit_ids,
+                recalled_ids=recalled_toolkit_ids,
+                loaded_ids=list(tool_hooks.get("loaded") or []),
+                tools_used=collected_tools,
+            )
 
         if collected_confirmations:
             # Never let the reply read as "done" while actions still wait for approval.
@@ -1909,6 +2318,23 @@ class OrchestratorService:
 
         result = self.handle_user_message(session_id, prompt, on_event=on_event)
         return staged, result
+
+    def _remember_session_toolkits(
+        self,
+        session_id: str,
+        *,
+        route_ids: list[str],
+        recalled_ids: list[str],
+        loaded_ids: list[str],
+        tools_used: list[ToolExecutionRecord],
+    ) -> None:
+        """Keep this turn's packages for the next one: loaded mid-turn, then routed, then recalled ones actually used."""
+        used = {rec.tool_name for rec in tools_used}
+        mid_turn = [t for t in loaded_ids if t not in route_ids and t not in recalled_ids]
+        still_used = [
+            t for t in recalled_ids if t in self.toolkits and any(tool.name in used for tool in self.toolkits[t].tools)
+        ]
+        self.session_toolkits.remember(session_id, [*mid_turn, *route_ids, *still_used])
 
     def _used_memory_tools(self, tools: list[ToolExecutionRecord]) -> bool:
         """True when Ian already handled memory itself this turn (no need for the background observer)."""

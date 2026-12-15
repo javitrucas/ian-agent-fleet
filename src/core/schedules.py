@@ -34,7 +34,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
-from src.core.user_location import DynamicTimezone
+from src.core.user_location import DynamicTimezone, effective_timezone
 
 logger = logging.getLogger(__name__)
 
@@ -1340,15 +1340,21 @@ def _fmt_late(delta: timedelta) -> str:
 # ---------------------------------------------------------------------------
 
 
-def build_scheduled_prompt(schedule: dict[str, Any], now_local: datetime) -> str:
-    """Prompt sent to Ian for a scheduled run (Spanish header + user task)."""
+def build_scheduled_prompt(schedule: dict[str, Any], now_local: datetime, *, timezone_name: str = "") -> str:
+    """Prompt sent to Ian for a scheduled run (Spanish header + user task).
+
+    ``now_local`` must already be in Javi's CURRENT zone (see :func:`make_orchestrator_runner`).
+    """
     agent = str(schedule.get("agent") or "orchestrator")
+    tz_label = f" ({timezone_name})" if timezone_name else ""
     lines = [
-        f"[Tarea programada «{schedule.get('name', '')}» · {now_local.strftime('%d/%m/%Y %H:%M')}]",
+        f"[Tarea programada «{schedule.get('name', '')}» · {now_local.strftime('%d/%m/%Y %H:%M')}{tz_label}]",
         "Esto es una ejecución automática programada por el usuario; no está delante para responder ahora.",
         "No ejecutes acciones destructivas, irreversibles ni envíos a terceros sin confirmación: si hacen falta, "
         "propónlas (las herramientas protegidas pedirán confirmación). Responde directamente con el resultado, "
         "breve y listo para leerse como notificación.",
+        "Da las horas en la hora local actual de Javi: para eventos usa el campo `when` de las herramientas "
+        "(ya convertido a su zona), no la hora que aparezca dentro de `start` con otro desfase.",
     ]
     if agent != "orchestrator" and agent in AGENT_LABELS:
         label = AGENT_LABELS[agent]
@@ -1362,11 +1368,15 @@ def make_orchestrator_runner(orchestrator: Any, timezone_name: str = "Europe/Mad
 
     Uses session ``schedule:<id>`` so each schedule keeps its own short history.
     """
-    tz = _safe_tz(timezone_name)
+    fallback_tz = timezone_name or "Europe/Madrid"
 
     def _runner(schedule: dict[str, Any]) -> dict[str, Any]:
         session_id = f"schedule:{schedule['id']}"
-        prompt = build_scheduled_prompt(schedule, datetime.now(tz))
+        # Resolve the zone on EVERY run: Javi moves (Madrid → Cork). Freezing it when the runner was
+        # built stamped Cork's 08:30 briefing as "09:30" (Madrid), contradicting the system prompt's
+        # clock, and the model shifted the agenda one hour (Hyrox "20:00" instead of 19:00).
+        tz_name = effective_timezone(fallback_tz)
+        prompt = build_scheduled_prompt(schedule, datetime.now(_safe_tz(tz_name)), timezone_name=tz_name)
         result = orchestrator.handle_user_message(session_id, prompt)
         pending = [
             {

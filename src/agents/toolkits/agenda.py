@@ -68,6 +68,20 @@ def build_agenda_toolkit(
             "7b. UBICACIÓN: Javi se mueve (Cork, Granada…). Si dice dónde está o que ha llegado a algún sitio, guárdalo con "
             "`set_current_location` (cambia su zona horaria y la ciudad de toda la flota). Para 'mi ciudad' o el tiempo de hoy usa "
             "`get_user_current_location` (devuelve el GPS o su última ubicación conocida); nunca supongas Madrid.\n"
+            "7c. AVISOS/NOTIFICACIONES: SÍ puedes cambiar las notificaciones de un evento. Con `update_event(event_id, avisos=[...])` "
+            "(p. ej. `[{method:'popup', minutes:0}]` = solo notificación del móvil, sin correo; `[]` = sin avisos) o "
+            "`solo_notificacion=true`. `create_event` acepta lo mismo. Los recordatorios 🔔 ya se crean solo con notificación "
+            "a la hora. Nunca digas que no se pueden cambiar los avisos.\n"
+            "7d. QUÉ HERRAMIENTA: un plan con fecha/hora (cena, cita, quedada, viaje) → `create_event`; NO uses `create_reminder` "
+            "ni `create_schedule` para planes. `create_reminder` solo si pide «recuérdame…»; `create_schedule` solo para tareas "
+            "automáticas recurrentes de la flota.\n"
+            "7e. RECORDATORIOS ≠ CITAS: los eventos 🔔 son recordatorios, no citas ni lugares. Para «¿dónde es mi primera cita?» "
+            "o «¿qué tengo hoy?» con lugar, ignora los 🔔 y responde con el primer evento real (y su `location`).\n"
+            "7f. REDACTAR CORREOS: «redáctame/escríbeme un correo» = escribe el borrador en el chat con [marcadores] para lo que "
+            "falte (destinatario, nombre, fecha…). Solo llama a `send_email` si pide ENVIARLO y conoces el destinatario; nunca "
+            "sin destinatario.\n"
+            "7g. UBICACIÓN ANTES DE TIEMPO/MAPAS: antes de consultar el tiempo, rutas o sitios «cerca» sin una ciudad explícita, "
+            "llama a `get_user_current_location` y usa esa ciudad. Nunca uses Madrid (ni ninguna ciudad) por defecto.\n"
             "8. FECHAS: usa SIEMPRE el campo `when` de cada evento y el CALENDARIO DE LOS PRÓXIMOS DÍAS para el día de la semana. Si el día de la semana y el número no cuadran (ej. 'el sábado 20' cuando el 20 es domingo), pregunta antes de crear nada.\n"
             f"{weather_rule}{maps_rule}{gmail_rule}"
             "ESTILO: agrupa la agenda o los correos de forma limpia."
@@ -86,7 +100,7 @@ def build_agenda_toolkit(
         id="agenda",
         label="agenda, correo, tiempo y mapas",
         scope="calendar",
-        summary="Google Calendar (consultar, crear, mover, huecos), Gmail (buscar, leer, enviar con confirmación), "
+        summary="Google Calendar (consultar, crear, mover, huecos, cambiar avisos/notificaciones), Gmail (buscar, leer, enviar con confirmación), "
         "tiempo, mapas/rutas y tu ubicación actual.",
         tools=tools,
         instructions=_prompt,

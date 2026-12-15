@@ -1,4 +1,4 @@
-"""Paquete «musica» de Ian: Spotify (búsqueda, reproducción, playlists) — antes Sofía."""
+"""Paquete «musica» de Ian: Spotify (búsqueda, qué suena, playlists; sin control de reproducción) — antes Sofía."""
 
 from __future__ import annotations
 
@@ -27,7 +27,11 @@ def build_musica_toolkit(
             "1. Consulta siempre las herramientas reales de Spotify antes de afirmar qué está sonando o qué playlists existen.\n"
             "2. Cuando crees una playlist con canciones, busca primero los URIs con `search_spotify` antes de llamar a `add_tracks_to_playlist`.\n"
             "3. Nunca inventes URIs, canciones ni confirmaciones de creación que no haya devuelto la herramienta.\n"
-            "4. Recomienda con buen criterio musical."
+            "4. NO PUEDES REPRODUCIR MÚSICA (no hay herramienta de reproducción): si piden ponerla, recomienda o crea la "
+            "playlist y di que la abra él en Spotify. Nunca digas que la has puesto a sonar.\n"
+            "5. Si piden CREAR una playlist, créala de verdad (`create_playlist` + `search_spotify` + `add_tracks_to_playlist`) "
+            "y da su enlace; no te limites a recomendar una que ya exista.\n"
+            "6. Recomienda con buen criterio musical."
             f"{prefs_block}"
         )
 

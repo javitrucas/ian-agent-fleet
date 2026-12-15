@@ -123,7 +123,7 @@ def test_lazy_tool_binding_caps_orchestrator_declarations(tmp_path: Path) -> Non
             token_acc={"in": 0, "out": 0},
             lazy=False,
         )
-        assert len(tools_full) > len(tools_ordinary)
+        assert {t.name for t in tools_full} - names  # the full set adds fleet controls the lazy set omits
         assert "set_agent_model" in {t.name for t in tools_full}
     finally:
         container.db.close()

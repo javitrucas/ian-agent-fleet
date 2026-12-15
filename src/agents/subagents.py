@@ -111,7 +111,8 @@ def run_temporary_subagent(
             f"Eres un **subagente temporal** creado por **{creator}** con el rol: **{clean_role}**.\n"
             f"{current_datetime_context(settings.timezone)}\n\n"
             "Tu misión es única y acotada: investiga, analiza o sintetiza con precisión usando solo tus herramientas "
-            "y responde en español de forma clara y verificada, sin inventar datos."
+            "y responde en español de forma clara y verificada, sin inventar datos. Si usas la web, cita la URL de "
+            "cada dato; si la búsqueda falla o no trae nada útil, dilo en vez de responder de memoria."
             f"{extra_block}"
         )
 

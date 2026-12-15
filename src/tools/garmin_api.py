@@ -99,7 +99,25 @@ def _format_activity(act: dict[str, Any]) -> dict[str, Any]:
         "start_latitude": float(lat_raw) if lat_raw is not None else None,
         "start_longitude": float(lon_raw) if lon_raw is not None else None,
         "location_name": str(act.get("locationName") or "").strip(),
+        # Javi's own notes on the session ("Sentadilla 4x6…"): the most useful field for "¿qué hice?".
+        "description": str(act.get("description") or "").strip(),
     }
+
+
+MAX_HEALTH_DAYS = 31
+MAX_ACTIVITY_DAYS = 366
+_HEALTH_AVG_KEYS = (
+    "steps", "resting_hr", "body_battery_most_recent", "stress_avg", "calories_active",
+    "sleep_hours", "sleep_score", "hrv_last_night_avg",
+)
+
+
+def _clamp_days(days: Any, *, default: int, maximum: int) -> int:
+    try:
+        value = int(days) if days not in (None, "") else default
+    except (TypeError, ValueError):
+        value = default
+    return max(1, min(maximum, value))
 
 
 class GarminService:
@@ -221,33 +239,61 @@ class GarminService:
         with self._client_lock:
             self._client = None
 
-    def get_garmin_activities(self, *, limit: int = 10, sport_type: str = "") -> dict[str, Any]:
-        """List recent activities from Garmin Connect (runs, gym strength, cycling, swimming, etc.)."""
-        safe_limit = max(1, min(30, int(limit or 10)))
+    def _cutoff_day(self, days: int) -> str:
+        """First day (inclusive) of a window of `days` days ending today, in Javi's time zone."""
+        today = date.fromisoformat(_today_str(self.timezone_name))
+        return (today - timedelta(days=days - 1)).isoformat()
+
+    def get_garmin_activities(self, *, limit: int | None = None, sport_type: str = "", days: int = 0) -> dict[str, Any]:
+        """List recent activities from Garmin Connect (runs, gym strength, cycling, swimming, etc.).
+
+        `days` > 0 keeps only activities of the last N days (today included) and lets `limit`
+        go up to 200 so "este año" covers the whole period.
+        """
+        window = _clamp_days(days, default=0, maximum=MAX_ACTIVITY_DAYS) if days else 0
+        safe_limit = max(1, min(200 if window else 30, int(limit or (50 if window else 10))))
         sport_filter = _normalize_sport(sport_type)
+        cutoff = self._cutoff_day(window) if window else ""
+
+        def _in_window(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            if not cutoff:
+                return items
+            return [a for a in items if str(a.get("start_time_local") or "")[:10] >= cutoff]
 
         if self.use_mock:
-            items = [_format_activity(a) for a in self._mock_activities]
+            items = _in_window([_format_activity(a) for a in self._mock_activities])
             if sport_filter:
                 items = [a for a in items if sport_filter in str(a["sport_type"]).lower()]
-            return {
+            res = {
                 "status": "ok",
                 "source": "mock_garmin",
                 "count": len(items[:safe_limit]),
                 "activities": items[:safe_limit],
             }
+            if window:
+                res.update({"days": window, "since": cutoff})
+            return res
 
-        cache_key = f"activities:{safe_limit}:{sport_filter}"
+        cache_key = f"activities:{safe_limit}:{sport_filter}:{window}"
         hit, cached = self._cache.get(cache_key)
         if hit and cached is not None:
             return dict(cached)
 
         try:
             client = self._get_client()
-            fetch_count = safe_limit * 2 if sport_filter else safe_limit
-            raw_list = client.get_activities(0, fetch_count)
+            raw_list: Any = None
+            if window and hasattr(client, "get_activities_by_date"):
+                try:
+                    raw_list = client.get_activities_by_date(cutoff, _today_str(self.timezone_name))
+                except Exception as exc:  # noqa: BLE001 - fall back to the paged list
+                    logger.debug("Garmin get_activities_by_date failed, using get_activities: %s", exc)
+                    raw_list = None
+            if raw_list is None:
+                fetch_count = safe_limit * 2 if sport_filter else safe_limit
+                raw_list = client.get_activities(0, fetch_count)
             rows = raw_list if isinstance(raw_list, list) else []
-            formatted = [_format_activity(r) for r in rows if isinstance(r, dict)]
+            formatted = _in_window([_format_activity(r) for r in rows if isinstance(r, dict)])
+            formatted.sort(key=lambda a: str(a.get("start_time_local") or ""), reverse=True)
             if sport_filter:
                 formatted = [
                     a
@@ -260,6 +306,8 @@ class GarminService:
                 "count": len(formatted[:safe_limit]),
                 "activities": formatted[:safe_limit],
             }
+            if window:
+                res.update({"days": window, "since": cutoff})
             self._cache.set(cache_key, res, ttl_sec=self._cache_ttl_sec)
             return res
         except Exception as exc:
@@ -321,13 +369,20 @@ class GarminService:
                 return self._auth_required_payload(msg)
             return {"status": "error", "source": "garmin", "message": f"Error leyendo actividad {aid}: {msg}"}
 
-    def get_garmin_health_stats(self, *, target_date: str = "") -> dict[str, Any]:
-        """Get daily Garmin health readiness stats (steps, resting HR, Body Battery, sleep, HRV)."""
+    def get_garmin_health_stats(self, *, target_date: str = "", days: int = 1) -> dict[str, Any]:
+        """Get daily Garmin health readiness stats (steps, resting HR, Body Battery, sleep, HRV).
+
+        `days` > 1 returns one entry per day for the N days ending on `target_date` (default
+        today; max 31) plus averages, instead of a single day.
+        """
         cdate = (target_date or "").strip() or _today_str(self.timezone_name)
         try:
             date.fromisoformat(cdate)
         except ValueError:
             return {"status": "error", "message": "target_date debe tener formato AAAA-MM-DD (o vacío para hoy)."}
+        requested_days = _clamp_days(days, default=1, maximum=10_000)
+        if requested_days > 1:
+            return self._health_range(cdate, requested_days)
 
         if self.use_mock:
             return {
@@ -382,6 +437,68 @@ class GarminService:
                 return self._auth_required_payload(msg)
             return {"status": "error", "source": "garmin", "message": f"Error leyendo métricas Garmin ({cdate}): {msg}"}
 
+    def _health_range(self, end_date: str, requested_days: int) -> dict[str, Any]:
+        n_days = min(requested_days, MAX_HEALTH_DAYS)
+        end = date.fromisoformat(end_date)
+        dates = [(end - timedelta(days=i)).isoformat() for i in range(n_days - 1, -1, -1)]
+        daily: list[dict[str, Any]] = []
+        for i, d in enumerate(dates):
+            if self.use_mock:
+                # Deterministic small variations so averages/trends look like real data.
+                wobble = (i % 5) - 2
+                stats = {
+                    "steps": 9420 + wobble * 650,
+                    "resting_hr": 49 + (wobble // 2),
+                    "body_battery_most_recent": 74 + wobble * 3,
+                    "stress_avg": 26 + wobble,
+                    "calories_active": 610 + wobble * 40,
+                    "sleep_hours": round(7.6 + wobble * 0.2, 2),
+                    "sleep_score": 84 + wobble,
+                    "hrv_last_night_avg": 63 + wobble,
+                    "hrv_status": "BALANCED",
+                }
+                daily.append({"date": d, "stats": stats})
+                continue
+            cache_key = f"health:{d}"
+            hit, cached = self._cache.get(cache_key)
+            if hit and cached is not None:
+                daily.append({"date": d, "stats": dict(cached.get("stats") or {})})
+                continue
+            try:
+                res = self._fetch_health_day(self._get_client(), d)
+            except Exception as exc:  # noqa: BLE001
+                msg = str(exc)
+                if "tokens" in msg.lower() or "auth" in msg.lower() or "401" in msg:
+                    self._reset_client()
+                    return self._auth_required_payload(msg)
+                daily.append({"date": d, "stats": {}, "error": msg[:200]})
+                continue
+            if d != _today_str(self.timezone_name):
+                self._cache.set(cache_key, res, ttl_sec=self._cache_ttl_sec)
+            daily.append({"date": d, "stats": res["stats"]})
+
+        averages: dict[str, float] = {}
+        for key in _HEALTH_AVG_KEYS:
+            vals = [float(e["stats"][key]) for e in daily if isinstance(e["stats"].get(key), (int, float))]
+            if vals:
+                averages[key] = round(sum(vals) / len(vals), 2)
+        out: dict[str, Any] = {
+            "status": "ok",
+            "source": "mock_garmin" if self.use_mock else "garmin",
+            "date_from": dates[0],
+            "date_to": dates[-1],
+            "days": n_days,
+            "days_with_data": sum(1 for e in daily if _has_daily_data(e["stats"])),
+            "averages": averages,
+            "daily": daily,
+        }
+        if requested_days > n_days:
+            out["note"] = (
+                f"Se pidieron {requested_days} días; las métricas de salud se consultan como máximo "
+                f"{MAX_HEALTH_DAYS} días (del {dates[0]} al {dates[-1]}). Díselo al usuario."
+            )
+        return out
+
     def _fetch_health_day(self, client: Any, cdate: str) -> dict[str, Any]:
         """Fetch one day of Garmin health stats (raises on API errors)."""
         raw_stats = client.get_stats(cdate) or {}
@@ -427,13 +544,13 @@ class GarminService:
         return res
 
     def get_garmin_training_summary(self, *, days: int = 7) -> dict[str, Any]:
-        """Summarize training sessions, duration, distance, and calories over the last N days."""
-        safe_days = max(1, min(90, int(days or 7)))
-        acts_res = self.get_garmin_activities(limit=30)
+        """Summarize training sessions, duration, distance, and calories over the last N days (today included)."""
+        safe_days = _clamp_days(days, default=7, maximum=MAX_ACTIVITY_DAYS)
+        acts_res = self.get_garmin_activities(limit=200, days=safe_days)
         if acts_res.get("status") != "ok":
             return acts_res
 
-        cutoff = (datetime.now() - timedelta(days=safe_days)).strftime("%Y-%m-%d")
+        cutoff = self._cutoff_day(safe_days)
         by_sport: dict[str, dict[str, Any]] = {}
         total_sessions = 0
         total_min = 0.0
@@ -463,6 +580,7 @@ class GarminService:
             "status": "ok",
             "source": acts_res.get("source", "garmin"),
             "days": safe_days,
+            "since": cutoff,
             "total_sessions": total_sessions,
             "total_duration_min": round(total_min, 1),
             "total_distance_km": round(total_km, 2),
@@ -475,12 +593,22 @@ class GarminService:
         return [
             ToolSpec(
                 name="get_garmin_activities",
-                description="Lista entrenamientos recientes sincronizados en Garmin Connect (running, fuerza/gimnasio, bici, natación, Hyrox).",
+                description=(
+                    "Lista entrenamientos sincronizados en Garmin Connect (running, fuerza/gimnasio, bici, natación, Hyrox), "
+                    "con la `description` (notas que escribió Javi en la sesión). Para un periodo pasa `days`."
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
-                        "limit": {"type": "integer", "description": "Máximo de actividades (1-30, por defecto 10)."},
+                        "limit": {"type": "integer", "description": "Máximo de actividades (por defecto 10; con `days` por defecto 50, máx. 200)."},
                         "sport_type": {"type": "string", "description": "Filtro opcional (ej. running, gimnasio, cycling, hiit)."},
+                        "days": {
+                            "type": "integer",
+                            "description": (
+                                "Solo actividades de los últimos N días contando hoy: «esta semana» → 7, «este mes» → días desde "
+                                "el día 1, «este año» → días desde el 1 de enero. Máx. 366. Vacío = las últimas `limit`."
+                            ),
+                        },
                     },
                 },
                 func=self.get_garmin_activities,
@@ -499,11 +627,21 @@ class GarminService:
             ),
             ToolSpec(
                 name="get_garmin_health_stats",
-                description="Obtiene estadísticas diarias de salud y recuperación de Garmin (pasos, pulso en reposo, Body Battery, estrés, sueño y VFC/HRV).",
+                description=(
+                    "Obtiene estadísticas de salud y recuperación de Garmin (pasos, pulso en reposo, Body Battery, estrés, "
+                    "sueño y VFC/HRV): de un día o, con `days`, día a día y medias de un periodo."
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
-                        "target_date": {"type": "string", "description": "Fecha opcional AAAA-MM-DD (vacío para hoy)."}
+                        "target_date": {"type": "string", "description": "Fecha AAAA-MM-DD (vacío = hoy). Con `days`, último día del periodo."},
+                        "days": {
+                            "type": "integer",
+                            "description": (
+                                "Nº de días del periodo que termina en target_date (por defecto 1 = solo ese día). "
+                                "«esta semana» → 7, «este mes» → días desde el día 1. Máximo 31 (si piden más, se usan 31 y se avisa)."
+                            ),
+                        },
                     },
                 },
                 func=self.get_garmin_health_stats,
@@ -514,7 +652,13 @@ class GarminService:
                 parameters={
                     "type": "object",
                     "properties": {
-                        "days": {"type": "integer", "description": "Ventana en días (por defecto 7)."}
+                        "days": {
+                            "type": "integer",
+                            "description": (
+                                "Ventana en días contando hoy (por defecto 7). «esta semana» → 7, «este mes» → días desde el día 1, "
+                                "«este año» → días desde el 1 de enero (p. ej. el 15 de diciembre → 349). Máx. 366."
+                            ),
+                        }
                     },
                 },
                 func=self.get_garmin_training_summary,

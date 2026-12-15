@@ -42,7 +42,7 @@ _FORCE_ORCHESTRATOR_RE = re.compile(
 # Seguimientos cortos que dependen del turno anterior ("pregúntale", "hazlo", "¿y mañana?"): sin
 # historial no son charla, son continuar una acción. Van al orquestador completo, que ve el contexto.
 _FOLLOWUP_RE = re.compile(
-    r"^\s*[¿¡]?\s*(?:y\s+\S|preg[uú]nt[aá]le|preg[uú]nta(?:le)?\s+a|hazlo|haz\s?lo|dale|adelante|venga|sigue|contin[uú]a|"
+    r"^\s*[¿¡]?\s*(?:y\s+\S|uy\b|eran\b|me\s+equivoqu\w*|corrige\w*|no,\s|preg[uú]nt[aá]le|preg[uú]nta(?:le)?\s+a|hazlo|haz\s?lo|dale|adelante|venga|sigue|contin[uú]a|"
     r"int[eé]ntalo|otra\s+vez|rep[ií]telo|(?:s[ií]|vale|ok|okay|perfecto)[\s,.!]+(?:hazlo|dale|adelante|"
     r"p[aá]sale|preg[uú]ntale|por\s+favor|venga))",
     re.IGNORECASE,
@@ -89,7 +89,9 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(calendario|evento|eventos|reuni[oó]n|reuniones|agenda|cita|citas|disponibilidad|hueco|huecos|"
             r"gmail|correo|correos|email|emails|claudia|tiempo|clima|lluvia|pron[oó]stico|rutas?|tráfico|trafico|llegar\s+a|"
             r"mapas?|andando|caminando|a\s+pie|en\s+coche|en\s+bici(?:cleta)?|c[oó]mo\s+(?:llego|voy|ir)|"
-            r"cu[aá]nto\s+(?:se\s+)?tard[ao]|d[oó]nde\s+(?:est[aá]|estoy|queda)|cerca\s+de|ubicaci[oó]n|localizaci[oó]n)\b",
+            r"cu[aá]nto\s+(?:se\s+)?tard[ao]|d[oó]nde\s+(?:est[aá]|estoy|queda)|cerca\s+de|ubicaci[oó]n|localizaci[oó]n|"
+            # Segundo dominio que se escapaba: «¿llueve el sábado?», «bloquéame el jueves a las 7».
+            r"llov\w*|llueve|bloqu[eé]a\w*|a\s+las\s+\d+|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?)\b",
             re.IGNORECASE,
         ),
     ),
@@ -107,14 +109,15 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(garmin|strava|entreno|entrenos|entrenamiento|entrenar|gimnasio|gym|rutina|pr\b|marcas|"
             r"sue[ñn]o|hrv|body\s+battery|pasos|correr|hyrox|mat[ií]as|sentadillas?|press\s+(?:banca|militar)|"
             r"peso\s+muerto|dominadas|zancadas|repeticiones|carreras?|kil[oó]metros|km|ritmo|running|"
-            r"actividades|tiradas?)\b",
+            r"actividades|tiradas?|dorm\w*|entrenad\w*|corrid\w*)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "music",
         re.compile(
-            r"\b(spotify|canci[oó]n|canciones|m[uú]sica|playlist|playlists|artista|álbum|album|suena|sonando|sof[ií]a)\b",
+            r"\b(spotify|canci[oó]n|canciones|m[uú]sica|playlist|playlists|artista|álbum|album|suena|sonando|sof[ií]a|"
+            r"escuchar|temas|(?:busca|pon)\w*\s+algo\s+de)\b",
             re.IGNORECASE,
         ),
     ),
@@ -137,7 +140,8 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "memory",
         re.compile(
-            r"\b(recuerda\s+que|olvida\s+que|preferencia|preferencias|qu[eé]\s+sabes\s+de\s+m[ií]|maia|memoriza)\b",
+            r"\b(recuerda\s+que|olvida\s+que|preferencia|preferencias|qu[eé]\s+sabes\s+de\s+m[ií]|maia|memoriza|"
+            r"acu[eé]rdate|gu[aá]rdalo|mi\s+talla|qu[eé]\s+hice)\b",
             re.IGNORECASE,
         ),
     ),

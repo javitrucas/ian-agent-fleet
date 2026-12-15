@@ -139,7 +139,12 @@ def build_entreno_toolkit(
             "Si `previous_day` trae datos útiles puedes usarlos diciendo que son de ayer.\n"
             "5. Si el usuario planifica una salida exterior (running, Hyrox, bici), consulta el tiempo real con "
             "`check_outdoor_conditions` o `get_weather_forecast` para recomendar ropa, hidratación u horario óptimo.\n"
-            "6. Tono motivador y directo; tablas Markdown cuando compares sesiones, sueño/VFC o rutinas."
+            "6. PERIODOS (`days`): traduce el periodo a días contando desde hoy: «esta semana» → 7, «este mes» → días "
+            "transcurridos desde el día 1, «este año» → días desde el 1 de enero (hoy incluido), «últimos 3 meses» → 90. "
+            "Pásalo como `days` a `get_garmin_activities`, `get_garmin_training_summary` o `get_garmin_health_stats` "
+            "(salud: máximo 31 días; si piden más, dilo y usa 31). Nunca respondas sobre un periodo con datos de otro.\n"
+            "7. Las actividades traen `description` (las notas que escribió Javi en Garmin): úsalas cuando pregunte qué hizo.\n"
+            "8. Tono motivador y directo; tablas Markdown cuando compares sesiones, sueño/VFC o rutinas."
             f"{prefs_block}"
         )
 

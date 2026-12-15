@@ -41,6 +41,9 @@ CONFIRMATION_GATED_TOOLS: frozenset[str] = frozenset(
         "discard_engineering_task",
         # Schedules
         "delete_schedule",
+        # Obsidian (moves the note to the vault trash) and expenses sheet (edits an existing row)
+        "delete_note",
+        "correct_expense",
     }
 )
 
@@ -54,7 +57,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_repo_overview", "list_repo_files", "search_code", "read_code_file", "get_recent_updates",
         "get_git_status_and_diff", "list_available_models", "list_feature_plans", "list_git_branches",
         "get_fleet_quotas_and_telemetry", "preview_code_diff_in_chat", "run_tests", "run_frontend_build_check",
-        "list_engineering_tasks", "get_engineering_task",
+        "list_engineering_tasks", "get_engineering_task", "get_ci_runs", "get_ci_run_logs",
         # Finance
         "get_sheet_metadata", "read_expense_rows", "summarize_expenses", "compare_periods",
         "detect_anomalies_and_recurring", "forecast_month_end",
@@ -271,6 +274,14 @@ def run_cancel_hook(row: dict[str, Any] | None) -> None:
 def _summarize(tool_name: str, args: dict[str, Any]) -> str:
     if tool_name == "delete_schedule":
         return f"Borrar la tarea programada {args.get('schedule_id', '?')}"
+    if tool_name == "delete_note":
+        return f"Borrar la nota {args.get('relative_path', '?')} (se mueve a la papelera del vault)"
+    if tool_name == "correct_expense":
+        changes = ", ".join(
+            f"{k}={args[k]}" for k in ("importe", "categoria", "metodo", "concepto", "fecha_nueva") if args.get(k) not in (None, "")
+        )
+        target = f"fila {args['row_id']}" if args.get("row_id") not in (None, "") else "el último gasto que coincida"
+        return f"Corregir gasto ({target}): {changes or 'sin cambios'}"
     if tool_name == "send_email":
         return f"Enviar correo a {args.get('to', '?')} — Asunto: '{args.get('subject', '')}'"
     if tool_name == "create_activity":

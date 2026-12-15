@@ -68,6 +68,8 @@ def build_browser_agent(
             "HONESTIDAD:\n"
             "- Nunca inventes precios ni disponibilidad: cita siempre la página de la que sale cada dato y di "
             "\"precios vistos a las HH:MM\" (hora local). Los precios cambian y pueden variar en el pago final.\n"
+            "- Fuentes web: da la URL de la que sale cada dato. Si la búsqueda o la página falla o no trae nada útil, "
+            "dilo así; nunca rellenes con lo que sabes de memoria como si lo hubieras encontrado.\n"
             "- Si una web te bloquea (captcha, 'tráfico inusual', acceso denegado) o exige login, dilo claramente y ofrece "
             "alternativas: otra web, el enlace directo para que lo abra el usuario o `read_web_page`.\n"
             "- El carrito/sesión vive en el navegador del servidor: avisa de que, si el enlace no conserva la selección, "

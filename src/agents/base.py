@@ -753,8 +753,15 @@ def current_datetime_context(timezone_name: str) -> str:
     where = f" · Javi está ahora en {city}" if city else ""
     return (
         f"Fecha y hora actual ({timezone_name}{where}): {weekday} {now.strftime('%Y-%m-%d %H:%M')} "
-        f"(ISO: {now.isoformat()})\n{upcoming_days_line(now)}"
+        f"(ISO: {now.isoformat()})\n{upcoming_days_line(now)}\n{DATE_KNOWLEDGE_RULE}"
     )
+
+
+# Los modelos tienen un corte de conocimiento anterior a hoy: sin esto niegan lanzamientos o noticias recientes.
+DATE_KNOWLEDGE_RULE = (
+    "Tu conocimiento del mundo es anterior a la fecha actual; no afirmes que algo no existe o no ha ocurrido "
+    "sin buscarlo."
+)
 
 
 _WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")

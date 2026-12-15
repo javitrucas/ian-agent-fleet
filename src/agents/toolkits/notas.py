@@ -27,6 +27,11 @@ def build_notas_toolkit(
             "  * Esto lo guarda como checkbox en `Recordatorios/Recordatorios.md`, lo agenda para avisarte de forma "
             "proactiva por Telegram y el Buzón Web, y si tiene fecha/hora (`due_at`) lo añade SIEMPRE a su calendario `Personal` (nunca al compartido con María). Si el día de la semana y el número de la fecha no cuadran, pregunta antes de crearlo.\n"
             "  * Si pide ver pendientes o tachar un recordatorio, usa `list_reminders` o `complete_reminder`.\n"
+            "  * `due_at` debe ser FUTURO: calcúlalo desde la fecha de hoy (año incluido). Si la herramienta responde "
+            "`due_in_past`, recalcula la fecha y reintenta; si no está claro el día, pregunta. Si responde `already_exists`, "
+            "ya estaba creado: díselo sin crear otro.\n"
+            "  * El aviso salta a la hora exacta (`notify_before_minutes` = 0). Pon antelación SOLO si el usuario la pide "
+            "(«avísame 15 minutos antes»).\n"
             if reminder_service is not None
             else ""
         )
@@ -90,7 +95,12 @@ def build_notas_toolkit(
             "(comparativas, métricas, flujos) o el usuario los pida.\n"
             "   - El frontmatter (`title`, `created`, `updated`, `tags`, `area`, `status`, `summary`, `origen`, `autor`) lo rellenan las herramientas.\n"
             f"{reminders_block}{web_block}"
-            "8. Al terminar indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
+            "8. **BORRAR NOTAS (`delete_note`):** borrar una nota = `delete_note` (la mueve a la papelera del vault y pide "
+            "confirmación con botón). Llámala directamente con la ruta; no preguntes antes en texto. Nunca digas que la has "
+            "borrado si la herramienta no devolvió `deleted` ni si solo la has movido con `organize_or_move_note`.\n"
+            "9. **SOLO LO PEDIDO:** no crees recordatorios ni eventos que el usuario no haya pedido. Si se refiere a una nota "
+            "que no existe (`not_found`), díselo y pregunta; no crees otra nota en silencio en su lugar.\n"
+            "10. Al terminar indica carpeta, ruta, tags y qué conexión has hecho (si aplica), sin rollos robóticos."
             f"{prefs_block}"
         )
 
@@ -114,7 +124,7 @@ def build_notas_toolkit(
         id="notas",
         label="notas de Obsidian y recordatorios",
         scope="librarian",
-        summary="Obsidian (crear, buscar, leer, actualizar, ordenar y enlazar notas; diario) y recordatorios con aviso.",
+        summary="Obsidian (crear, buscar, leer, actualizar, ordenar, enlazar y borrar notas; diario) y recordatorios con aviso.",
         tools=tools,
         instructions=_prompt,
     )

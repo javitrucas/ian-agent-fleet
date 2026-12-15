@@ -14,22 +14,45 @@ from src.core.memory import PreferenceMemoryStore, is_noisy_memory
 
 logger = logging.getLogger(__name__)
 
-# Smart triggers so background memory extraction catches durable preferences, corrections & personal context
+# Smart triggers so background memory extraction catches durable preferences, corrections & personal context.
+# Deliberately NOT here: "recuérdame" (a reminder is a task, not a fact) and a bare "entreno" (a single
+# workout is an event). Both used to turn one-off reminders/workouts into invented "habits".
 _MEMORY_CUE_RE = re.compile(
     r"\b(prefiero|mejor así|mejor asi|mejor en|a partir de ahora|desde ahora|siempre que|nunca me|"
-    r"recuerda que|recuerdame|recuérdame|ten en cuenta|cuenta como|me gusta que|no me gusta|en vez de|"
+    r"recuerda que|ten en cuenta|cuenta como|me gusta que|no me gusta|en vez de|"
     r"cuando pregunte|por defecto|de manera general|olvida que|ya no vivo|ya no hago|mi objetivo|"
-    r"vivo en|entreno|suelo|me encanta|odio que|intolerancia|alergi[ao]|fricción|friccion|aprendizaje)\b",
+    r"vivo en|suelo|me encanta|odio que|intolerancia|alergi[ao]|fricción|friccion|aprendizaje)\b",
+    re.IGNORECASE,
+)
+# A routine stated explicitly by Javi ("entreno Hyrox los martes", "cada domingo hago tirada larga").
+_ROUTINE_CUE_RE = re.compile(
+    r"\b(todos los|todas las|cada|los)\s+(d[ií]as|semanas?|mañanas|tardes|noches|lunes|martes|mi[ée]rcoles|"
+    r"jueves|viernes|s[áa]bados|domingos|fines de semana)\b",
+    re.IGNORECASE,
+)
+# Requests for a reminder / task / one-off action: never a durable fact by themselves.
+_TASK_REQUEST_RE = re.compile(
+    r"\b(recu[ée]rdame|recordarme|av[íi]same|ap[úu]ntame|ap[úu]nta|ponme|pon un|crea un|añade|agenda|"
+    r"programa|recordatorio|alarma)\b",
     re.IGNORECASE,
 )
 
 
 def should_observe_turn(user_text: str) -> bool:
-    """Return True when the user's message likely contains durable preferences, corrections, or personal facts."""
+    """Return True when the user's message likely contains durable preferences, corrections, or personal facts.
+
+    Reminders, tasks and single events ("recuérdame llamar a mamá el viernes", "hoy entreno a las 19")
+    are not observed: the observer used to store them as facts/habits.
+    """
     cleaned = (user_text or "").strip()
     if is_noisy_memory(cleaned) is not None:
         return False
-    return bool(_MEMORY_CUE_RE.search(cleaned))
+    # Automatic runs (briefings, weekly reviews…) are Ian talking to himself, not Javi telling us something.
+    if cleaned.startswith("[Tarea programada"):
+        return False
+    if _MEMORY_CUE_RE.search(cleaned):
+        return True
+    return bool(_ROUTINE_CUE_RE.search(cleaned)) and not _TASK_REQUEST_RE.search(cleaned)
 
 
 _MEMORY_RULES = (
@@ -48,6 +71,13 @@ _MEMORY_RULES = (
     "3. **INVALIDATE:** Si el usuario dice que algo ya no aplica o pide olvidarlo, llama a `supersede_preference` o `invalidate_memory`.\n"
     "4. **FILTRO ANTI-RUIDO (NOOP):** NUNCA guardes saludos, confirmaciones puntuales o hechos efímeros de un solo día "
     "(ej: 'hoy como pizza', 'hola', 'ok', 'qué tiempo hace'). Si no hay aprendizaje duradero, no escribas nada.\n"
+    "   - Recordatorios, tareas, citas y eventos sueltos NO son hechos ni hábitos: 'recuérdame llamar a mi madre el "
+    "viernes' es una tarea (la gestiona la agenda), NO 'Javi tiene el hábito de llamar a su madre los viernes'; "
+    "'hoy entreno Hyrox a las 19' es un evento, NO una rutina.\n"
+    "   - Un HÁBITO o RUTINA exige evidencia repetida (varias veces en días distintos) o que Javi lo diga "
+    "explícitamente ('entreno Hyrox todos los martes'). Un solo recordatorio, entreno o evento no basta: NOOP.\n"
+    "   - El sujeto de un hecho es SIEMPRE Javi (el usuario), nunca Ian ni otro agente. No guardes lo que Ian hizo, "
+    "dijo o propuso como hecho de Javi ni como hecho de Ian.\n"
     "5. Si te preguntan qué sabes o recuerdas, usa `search_memories` y `list_active_preferences` (y `search_vault_notes` si hace falta) "
     "para responder con precisión en español cercano y claro.\n"
     "6. **MEMORIA EPISÓDICA:** Para preguntas sobre el pasado reciente ('¿qué hicimos la semana pasada?', "

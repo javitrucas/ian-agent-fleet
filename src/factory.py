@@ -188,6 +188,7 @@ def build_app_container(settings: Settings) -> AppContainer:
     schedule_service = ScheduleService(db, settings.timezone)
     graphics_service = GraphicsService()
     data_analysis_service = DataAnalysisService(db, settings.db_path.parent)
+    finance_service.data_analysis_service = data_analysis_service  # gastos → datasets de Natalia
     spotify_service = SpotifyService(
         use_mock=settings.use_mock_spotify,
         client_id=settings.spotify_client_id,
