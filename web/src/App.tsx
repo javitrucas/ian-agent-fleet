@@ -1,8 +1,14 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { MarkdownContent } from "./components/MarkdownContent";
 import {
+  Activity,
   Bell,
   Bot,
+  CalendarDays,
+  Clock,
+  NotebookPen,
+  Settings as SettingsIcon,
+  Wrench,
   HeartPulse,
   BookOpen,
   Calendar,
@@ -35,7 +41,8 @@ import { useAgentLife } from "./utils/agentLife";
 import { LiveCallController } from "./utils/liveCallAudio";
 import { BrowserStatusPill } from "./components/BrowserStatusPill";
 import { syncLocationIfGranted } from "./utils/clientLocation";
-import { usePage, useShowSubagents, type AppPage } from "./utils/route";
+import { plural } from "./utils/format";
+import { noteHref, usePage, useShowSubagents, type AppPage } from "./utils/route";
 import { ConfirmationCard } from "./components/chat/ConfirmationCard";
 import { ComposerAssistMenu, parseCommand, useComposerAssist, type ChatCommandId } from "./components/chat/ComposerAssist";
 import { ConversationSidebar } from "./components/chat/ConversationSidebar";
@@ -59,9 +66,6 @@ import type {
   LiveAgentJob,
   LiveAgentsSnapshot,
   LiveStepItem,
-  NoteDetailResponse,
-  NotesGraphResponse,
-  NotesListResponse,
   NotificationsResponse,
   PendingConfirmation,
   RuntimeSettingsResponse,
@@ -80,9 +84,7 @@ const CalendarDrawer = lazy(() =>
 const FinancesDrawer = lazy(() =>
   import("./components/FinancesDrawer").then((m) => ({ default: m.FinancesDrawer })),
 );
-const NotesDrawer = lazy(() =>
-  import("./components/NotesDrawer").then((m) => ({ default: m.NotesDrawer })),
-);
+const NotesPage = lazy(() => import("./pages/NotesPage").then((m) => ({ default: m.NotesPage })));
 const NotificationsDrawer = lazy(() =>
   import("./components/NotificationsDrawer").then((m) => ({ default: m.NotificationsDrawer })),
 );
@@ -103,34 +105,34 @@ const VisualArtifactModal = lazy(() =>
 
 const DEFAULT_WEB_SESSION_ID = "web:local";
 
-// The views menu is split by purpose: your life vs. the app/fleet itself.
+// The views menu is split by purpose: your life vs. the app/fleet itself. Notes are a page (top nav);
+// notifications live behind the bell.
 const DRAWER_MENU_GROUPS = [
   {
     id: "personal",
     label: "Personal",
     items: [
-      { id: "calendar", label: "Calendario", dot: "bg-sky-400" },
-      { id: "notes", label: "Notas", dot: "bg-amber-400" },
-      { id: "finances", label: "Finanzas", dot: "bg-emerald-400" },
-      { id: "notifications", label: "Avisos y recordatorios", dot: "bg-rose-400" },
+      { id: "calendar", label: "Calendario", icon: CalendarDays },
+      { id: "finances", label: "Finanzas", icon: Wallet },
     ],
   },
   {
     id: "app",
-    label: "App · Sistema",
+    label: "Ian por dentro",
     items: [
-      { id: "schedules", label: "Tareas programadas", dot: "bg-cyan-400" },
-      { id: "workshop", label: "Taller (Valencia)", dot: "bg-purple-400" },
-      { id: "backend", label: "Backend, trazas y costes", dot: "bg-violet-400" },
-      { id: "settings", label: "Configuración", dot: "bg-orange-400" },
+      { id: "schedules", label: "Tareas programadas", icon: Clock },
+      { id: "workshop", label: "Taller de Valencia", icon: Wrench },
+      { id: "backend", label: "Sistema y costes", icon: Activity },
+      { id: "settings", label: "Configuración", icon: SettingsIcon },
     ],
   },
 ] as const;
 
 const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "agents", label: "Agentes", icon: Bot },
+  { id: "notes", label: "Notas", icon: NotebookPen },
   { id: "life", label: "Vida", icon: HeartPulse },
+  { id: "agents", label: "Agentes", icon: Bot },
 ];
 
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
@@ -350,11 +352,6 @@ export function App() {
   const [calendarView, setCalendarView] = useState<CalendarViewMode>("month");
   const [calendarAnchor, setCalendarAnchor] = useState<Date>(() => new Date());
 
-  const [notesList, setNotesList] = useState<NotesListResponse | null>(null);
-  const [notesGraph, setNotesGraph] = useState<NotesGraphResponse | null>(null);
-  const [notesLoading, setNotesLoading] = useState(false);
-  const [activeFolder, setActiveFolder] = useState("");
-  const [selectedNote, setSelectedNote] = useState<NoteDetailResponse | null>(null);
 
   const [financesData, setFinancesData] = useState<FinancesDashboardResponse | null>(null);
   const [financesLoading, setFinancesLoading] = useState(false);
@@ -393,15 +390,10 @@ export function App() {
   calendarViewRef.current = calendarView;
   const calendarAnchorRef = useRef(calendarAnchor);
   calendarAnchorRef.current = calendarAnchor;
-  const activeFolderRef = useRef(activeFolder);
-  activeFolderRef.current = activeFolder;
   const selectedMonthRef = useRef(selectedMonth);
   selectedMonthRef.current = selectedMonth;
-  const selectedNoteRef = useRef(selectedNote);
-  selectedNoteRef.current = selectedNote;
 
   const calendarAbortRef = useRef<AbortController | null>(null);
-  const notesAbortRef = useRef<AbortController | null>(null);
   const financesAbortRef = useRef<AbortController | null>(null);
 
   const liveCallRef = useRef<LiveCallController | null>(null);
@@ -712,41 +704,11 @@ export function App() {
     }
   }, []);
 
-  const fetchNotes = useCallback(async (folder = activeFolderRef.current) => {
-    notesAbortRef.current?.abort();
-    const ctrl = new AbortController();
-    notesAbortRef.current = ctrl;
-    setNotesLoading(true);
-    try {
-      const [res, graphRes] = await Promise.all([
-        fetch(`/api/notes?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal }),
-        fetch(`/api/notes/graph?folder=${encodeURIComponent(folder)}`, { signal: ctrl.signal }),
-      ]);
-      if (graphRes.ok) {
-        setNotesGraph(await graphRes.json());
-      }
-      if (res.ok) {
-        const list: NotesListResponse = await res.json();
-        setNotesList(list);
-        if (list.notes.length > 0 && !selectedNoteRef.current) {
-          const detailRes = await fetch(`/api/notes/content?path=${encodeURIComponent(list.notes[0].path)}`, {
-            signal: ctrl.signal,
-          });
-          if (detailRes.ok) setSelectedNote(await detailRes.json());
-        }
-      }
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") {
-        // ignore
-      }
-    } finally {
-      if (notesAbortRef.current === ctrl) setNotesLoading(false);
-    }
-  }, []);
-
-  const selectNote = useCallback(async (path: string) => {
-    const res = await fetch(`/api/notes/content?path=${encodeURIComponent(path)}`);
-    if (res.ok) setSelectedNote(await res.json());
+  /** Notes are a page now (#/notas/<nota>); anything that "opens a note" navigates there. */
+  const selectNote = useCallback((path?: string) => {
+    setMenuOpen(false);
+    setOpenDrawer(null);
+    window.location.hash = path ? noteHref(path) : "#/notas";
   }, []);
 
   const fetchFinances = useCallback(async (month = selectedMonthRef.current) => {
@@ -833,13 +795,16 @@ export function App() {
 
   const toggleDrawer = (kind: Exclude<DrawerKind, null>) => {
     setMenuOpen(false);
+    if (kind === "notes") {
+      selectNote();
+      return;
+    }
     if (openDrawer === kind) {
       setOpenDrawer(null);
       return;
     }
     setOpenDrawer(kind);
     if (kind === "calendar") fetchCalendar(calendarView, calendarAnchor);
-    if (kind === "notes") fetchNotes(activeFolder);
     if (kind === "finances") fetchFinances(selectedMonth);
     if (kind === "backend") fetchBackend();
     if (kind === "settings") fetchSettings();
@@ -1012,10 +977,9 @@ export function App() {
     fetchNotifications();
     const d = openDrawerRef.current;
     if (d === "calendar") fetchCalendar();
-    if (d === "notes") fetchNotes();
     if (d === "finances") fetchFinances();
     if (d === "backend") fetchBackend();
-  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotes, fetchNotifications]);
+  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotifications]);
 
   const { streamingContent, streamingAgent, streamingArtifacts, sendStreamingMessage } = useChatStream({
     activeSessionRef,
@@ -1183,12 +1147,9 @@ export function App() {
 
   const handleOpenNote = useCallback(
     (path: string) => {
-      setMenuOpen(false);
-      setOpenDrawer("notes");
-      fetchNotes(activeFolderRef.current);
       selectNote(path);
     },
-    [fetchNotes, selectNote],
+    [selectNote],
   );
 
   const handleOpenCalendar = useCallback(() => {
@@ -1390,7 +1351,6 @@ export function App() {
     return () => {
       hangUpCall();
       calendarAbortRef.current?.abort();
-      notesAbortRef.current?.abort();
       financesAbortRef.current?.abort();
     };
   }, [hangUpCall]);
@@ -1451,7 +1411,7 @@ export function App() {
       conversations.find((c) => c.session_id === activeSessionId)?.title ||
       (activeSessionId === DEFAULT_WEB_SESSION_ID ? "Principal" : "Conversación")
     }
-    contextInfo={messages.length > 0 ? `ctx ${maxHistoryContext}` : undefined}
+    contextInfo={messages.length > 0 ? `Ian tiene en cuenta los últimos ${maxHistoryContext}` : undefined}
     canClear={messages.length > 0}
     onNew={handleCreateConversation}
     onRename={(t) => handleRenameConversation(activeSessionId, t)}
@@ -1526,7 +1486,7 @@ export function App() {
             <div className="flex-1 min-w-0 text-[13px]">{conversationMenu}</div>
           </>
         ) : (
-          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-fg">{page === "agents" ? "Agentes" : "Vida"}</h1>
+          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-fg">{page === "agents" ? "Agentes" : page === "notes" ? "Notas" : "Vida"}</h1>
         )}
         {bellButton}
       </header>
@@ -1541,11 +1501,11 @@ export function App() {
           <span translate="no" className="text-fg font-medium">
             {activeLead.name}
           </span>
-          <span className="hidden sm:inline text-[11px] tracking-normal normal-case text-fg-2">
-            · {avatarState === "idle" ? "En escena" : avatarState === "listening" ? "Escuchando" : avatarState === "working" ? "Trabajando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Aviso"}
-            {" · "}
-            {voicePolicy === "always" ? "Voz siempre" : voicePolicy === "never" ? "Solo texto" : "Audio↔Voz"}
-          </span>
+          {["working", "thinking", "speaking", "error"].includes(avatarState) && (
+            <span className="hidden sm:inline text-[11px] tracking-normal normal-case text-fg-3">
+              · {avatarState === "working" ? "Trabajando" : avatarState === "thinking" ? "Pensando" : avatarState === "speaking" ? "Hablando" : "Algo ha fallado"}
+            </span>
+          )}
         </div>
 
         <nav aria-label="Páginas" className="glass-pill rounded-full p-1 flex items-center gap-0.5">
@@ -1607,21 +1567,19 @@ export function App() {
                     <p className="px-3.5 pt-1.5 pb-1 text-[10px] uppercase tracking-[0.16em] text-fg-3">{group.label}</p>
                 {group.items.map((item) => {
                   const isActive = openDrawer === item.id;
+                  const Icon = item.icon;
                   return (
                     <button
                       key={item.id}
                       role="menuitem"
                       type="button"
                       onClick={() => toggleDrawer(item.id)}
-                      className={`pressable w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-medium tracking-wide flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
-                        isActive ? "bg-fg/10 text-fg" : "text-fg-2 hover:bg-fg/5 hover:text-fg"
+                      className={`pressable w-full text-left px-3 py-2.5 rounded-xl text-[13px] font-medium flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
+                        isActive ? "bg-accent/14 text-fg" : "text-fg-2 hover:bg-fg/[0.06] hover:text-fg"
                       }`}
                     >
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-accent" : "text-fg-3"}`} aria-hidden="true" />
                       <span>{item.label}</span>
-                      <span
-                        aria-hidden="true"
-                        className={`w-1.5 h-1.5 rounded-full ${item.dot} ${isActive ? "opacity-100" : "opacity-50"}`}
-                      />
                     </button>
                   );
                 })}
@@ -1651,6 +1609,11 @@ export function App() {
           />
         </Suspense>
       )}
+      {page === "notes" && (
+        <Suspense fallback={<div className="flex-1" />}>
+          <NotesPage />
+        </Suspense>
+      )}
       {page === "life" && (
         <Suspense fallback={<div className="flex-1" />}>
           <LifePage
@@ -1658,7 +1621,6 @@ export function App() {
               if (openDrawer !== kind) toggleDrawer(kind);
             }}
             onOpenNote={(path) => {
-              if (openDrawer !== "notes") toggleDrawer("notes");
               selectNote(path);
             }}
           />
@@ -1773,7 +1735,7 @@ export function App() {
             </div>
 
             <span className="text-[10.5px] text-fg-3 shrink-0">
-              {messages.length > 0 ? `${messages.length} msgs` : "Hilo limpio"}
+              {messages.length > 0 ? plural(messages.length, "mensaje", "mensajes") : "Conversación nueva"}
             </span>
           </div>
 
@@ -2103,7 +2065,7 @@ export function App() {
                       setAvatarState(e.target.value.trim() ? "listening" : "idle");
                     }
                   }}
-                  placeholder={isPhone ? "Escríbele a Ian…" : "Escríbele a Ian…  (@ especialista · / comandos)"}
+                  placeholder="Escríbele a Ian…"
                   className="flex-1 bg-transparent text-base md:text-sm text-fg placeholder:text-fg-3 px-1.5 sm:px-2 focus:outline-none min-w-0"
                 />
               )}
@@ -2216,24 +2178,6 @@ export function App() {
           }}
         />
 
-        <NotesDrawer
-          open={openDrawer === "notes"}
-          loading={notesLoading}
-          notesList={notesList}
-          notesGraph={notesGraph}
-          selectedNote={selectedNote}
-          activeFolder={activeFolder}
-          onSelectFolder={(f) => {
-            setActiveFolder(f);
-            setSelectedNote(null);
-            selectedNoteRef.current = null;
-            fetchNotes(f);
-          }}
-          onSelectNote={selectNote}
-          onRefresh={() => fetchNotes(activeFolder)}
-          onClose={() => setOpenDrawer(null)}
-        />
-
         <FinancesDrawer
           open={openDrawer === "finances"}
           loading={financesLoading}
@@ -2329,8 +2273,6 @@ export function App() {
             fetchNotifications();
           }}
           onOpenNote={(path) => {
-            setOpenDrawer("notes");
-            fetchNotes("");
             selectNote(path);
           }}
           onClose={() => setOpenDrawer(null)}

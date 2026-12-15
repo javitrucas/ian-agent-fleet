@@ -53,6 +53,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
   const wrapRef = useRef<HTMLDivElement>(null);
   const simRef = useRef<Simulation<GNode, GLink> | null>(null);
   const view = useRef({ x: 0, y: 0, k: 1 });
+  const userMoved = useRef(false);
   const hoverRef = useRef<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const drawRef = useRef<() => void>(() => {});
@@ -226,11 +227,29 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
     drawRef.current = draw;
 
     sim.on("tick", draw);
+    sim.on("end", () => { fit(); draw(); });
     if (!reduceMotion) sim.alpha(prev.size ? 0.25 : 0.6).restart();
 
-    const ro = new ResizeObserver(resize);
+    // Fit the whole graph into view the first time (or when the data set changes
+    // and the user has not panned/zoomed yet).
+    const fit = () => {
+      if (userMoved.current || !w || !h) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const n of data.gnodes) {
+        if (n.x == null) continue;
+        minX = Math.min(minX, n.x - n.r); maxX = Math.max(maxX, n.x + n.r);
+        minY = Math.min(minY, n.y! - n.r); maxY = Math.max(maxY, n.y! + n.r + 16);
+      }
+      if (!isFinite(minX)) return;
+      const pad = compact ? 24 : 72;
+      const k = Math.max(0.35, Math.min(compact ? 1.4 : 1.6, (w - pad * 2) / Math.max(1, maxX - minX), (h - pad * 2) / Math.max(1, maxY - minY)));
+      view.current = { k, x: -((minX + maxX) / 2) * k, y: -((minY + maxY) / 2) * k };
+    };
+    const ro = new ResizeObserver(() => { resize(); fit(); draw(); });
     ro.observe(wrap);
     resize();
+    fit();
+    draw();
 
     // ------------------------------------------------------------- interaction
     const toWorld = (cx: number, cy: number) => {
@@ -277,6 +296,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
         if (!reduceMotion) sim.alphaTarget(0.18).restart();
         else draw();
       } else {
+        userMoved.current = true;
         view.current.x = drag.vx + dx;
         view.current.y = drag.vy + dy;
         canvas.style.cursor = "grabbing";
@@ -296,6 +316,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      userMoved.current = true;
       const rect = canvas.getBoundingClientRect();
       const cx = e.clientX - rect.left - w / 2;
       const cy = e.clientY - rect.top - h / 2;
@@ -333,7 +354,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
 
   const hovered = hover ? data.gnodes.find((n) => n.id === hover) : null;
   return (
-    <div ref={wrapRef} className={`relative overflow-hidden ${className || ""}`}>
+    <div ref={wrapRef} className={`${/\b(absolute|fixed)\b/.test(className || "") ? "" : "relative"} overflow-hidden ${className || ""}`}>
       <canvas ref={canvasRef} className="block touch-none" style={{ cursor: "grab" }} aria-label="Grafo de notas: pulsa una nota para abrirla" role="img" />
       {data.gnodes.length <= 1 && (
         <p className="absolute inset-0 flex items-center justify-center text-center px-6 text-xs text-fg-3 pointer-events-none">

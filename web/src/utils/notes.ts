@@ -2,30 +2,6 @@ import type { NoteOrigin } from "../types";
 
 export const AGENT_ZONE = "_ian";
 
-export const ORIGIN_META: Record<NoteOrigin, { label: string; short: string; dot: string; chip: string; description: string }> = {
-  personal: {
-    label: "Escrita por ti",
-    short: "Tuya",
-    dot: "bg-sky-300",
-    chip: "bg-sky-400/10 border-sky-300/30 text-ink-sky",
-    description: "Texto tuyo. Los agentes solo añaden al final o dentro del bloque de Ian.",
-  },
-  pedido: {
-    label: "Pedida a un agente",
-    short: "Pedida",
-    dot: "bg-amber-300",
-    chip: "bg-amber-400/10 border-amber-300/30 text-ink-amber",
-    description: "La escribió un agente porque se lo pediste en el chat.",
-  },
-  agente: {
-    label: "Generada por Ian",
-    short: "Ian",
-    dot: "bg-violet-300",
-    chip: "bg-violet-400/10 border-violet-300/30 text-ink-indigo",
-    description: "Contenido automático (índices, resúmenes, memoria, registros). Vive en la zona de Ian.",
-  },
-};
-
 export const AGENT_NAMES: Record<string, string> = {
   orchestrator: "Ian",
   ian: "Ian",
@@ -39,6 +15,14 @@ export const AGENT_NAMES: Record<string, string> = {
   memory: "Ian",
   music: "Ian",
   trainer: "Ian",
+  aitor: "Ian",
+  maia: "Ian",
+  claudia: "Ian",
+  jaime: "Ian",
+  sofia: "Ian",
+  matias: "Ian",
+  "agente obsidian": "Ian",
+  "ian (agente)": "Ian",
   usuario: "Tú",
   yo: "Tú",
 };
@@ -105,24 +89,6 @@ export function folderColor(folder: string): string {
   let hash = 0;
   for (let i = 0; i < folder.length; i++) hash = (hash * 31 + folder.charCodeAt(i)) >>> 0;
   return PALETTE[hash % PALETTE.length];
-}
-
-/** Split note content into the user's text and Ian's managed blocks (`%% ian:<id> %%`). */
-export function splitManagedBlocks(content: string): { human: string; blocks: Record<string, string> } {
-  const blocks: Record<string, string> = {};
-  const human = (content || "").replace(
-    /\n*%% ian:([a-z0-9_-]+) %%\n([\s\S]*?)\n%% \/ian:\1 %%\n?/g,
-    (_m, id: string, inner: string) => {
-      blocks[id] = inner
-        .split("\n")
-        .filter((ln) => !/^>\s*\[!ian\]/.test(ln))
-        .map((ln) => ln.replace(/^>\s?/, ""))
-        .join("\n")
-        .trim();
-      return "\n";
-    },
-  );
-  return { human: human.trimEnd(), blocks };
 }
 
 const RTF = typeof Intl !== "undefined" ? new Intl.RelativeTimeFormat("es", { numeric: "auto" }) : null;

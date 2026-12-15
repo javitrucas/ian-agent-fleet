@@ -852,3 +852,10 @@ html.sim-notch body::after {
 }
 .note-editor .cm-properties-tag { color: var(--accent-terracotta); }
 .note-editor .cm-properties-more { color: var(--text-muted); font-size: 12px; }
+.note-editor .cm-bullet {
+  display: inline-block;
+  width: 0.9em;
+  color: var(--accent-amber);
+  font-weight: 700;
+  text-align: center;
+}

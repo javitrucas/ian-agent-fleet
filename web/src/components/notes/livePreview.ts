@@ -316,6 +316,13 @@ function buildInline(view: EditorView, h: LivePreviewHandlers): DecorationSet {
               if (node.to + 1 < line.to) decos.push(Decoration.mark({ class: "cm-task-done" }).range(node.to + 1, line.to));
             }
           }
+        } else if (name === "ListMark") {
+          const mark = state.doc.sliceString(node.from, node.to);
+          if (!isActive(node.from) && /^[-*+]$/.test(mark)) {
+            const next = state.doc.sliceString(node.to, node.to + 3);
+            if (/^ \[[ xX]\]/.test(next)) decos.push(hide.range(node.from, node.to + 1));
+            else decos.push(Decoration.replace({ widget: new BulletWidget() }).range(node.from, node.to));
+          }
         } else if (name === "HorizontalRule") {
           if (!isActive(node.from)) decos.push(Decoration.replace({ widget: new HrWidget() }).range(node.from, node.to));
         } else if (name === "URL" || name === "LinkMark") {
@@ -348,6 +355,17 @@ function buildInline(view: EditorView, h: LivePreviewHandlers): DecorationSet {
     }
   }
   return Decoration.set(decos, true);
+}
+
+class BulletWidget extends WidgetType {
+  eq() { return true; }
+  toDOM() {
+    const el = document.createElement("span");
+    el.className = "cm-bullet";
+    el.textContent = "•";
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
 }
 
 function inlinePlugin(h: LivePreviewHandlers): Extension {

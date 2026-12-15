@@ -17,6 +17,8 @@ export interface NoteEditorProps {
   tags: string[];
   readOnly?: boolean;
   autoFocus?: boolean;
+  /** Filled with the live editor (to jump to a line, focus…). */
+  viewRef?: React.MutableRefObject<EditorView | null>;
 }
 
 function completions(titles: () => string[], tags: () => string[]) {
@@ -58,7 +60,7 @@ const theme = EditorView.theme({
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--accent-amber) 22%, transparent)" },
 });
 
-export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange, onOpenLink, noteTitles, tags, readOnly, autoFocus }) => {
+export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange, onOpenLink, noteTitles, tags, readOnly, autoFocus, viewRef }) => {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const titlesRef = useRef(noteTitles);
@@ -73,8 +75,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange,
 
   useEffect(() => {
     if (!host.current) return;
+    // Start the cursor after the frontmatter so the note opens with the properties card.
+    const fmEnd = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/.exec(value);
+    const start = fmEnd ? Math.min(value.length, fmEnd[0].length) : 0;
     const state = EditorState.create({
       doc: value,
+      selection: { anchor: start },
       extensions: [
         history(),
         drawSelection(),
@@ -97,10 +103,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange,
     });
     const v = new EditorView({ state, parent: host.current });
     view.current = v;
+    if (viewRef) viewRef.current = v;
     if (autoFocus) v.focus();
     return () => {
       v.destroy();
       view.current = null;
+      if (viewRef) viewRef.current = null;
     };
     // A different note gets a fresh editor (own undo history).
     // eslint-disable-next-line react-hooks/exhaustive-deps
