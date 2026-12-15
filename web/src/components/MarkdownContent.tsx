@@ -156,8 +156,8 @@ const CALLOUT_STYLES: Record<
   },
   // Agent-managed block: visually "not your text" (dashed, violet = Ian).
   ian: {
-    border: "border-violet-400/35 border-dashed",
-    bg: "bg-violet-500/[0.06]",
+    border: "border-ian/35 border-dashed",
+    bg: "bg-ian/[0.06]",
     titleColor: "text-ink-indigo",
     label: "Ian",
     Icon: Sparkles,

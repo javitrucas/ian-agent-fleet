@@ -90,7 +90,7 @@ export const ConfirmationCard: React.FC<ConfirmationCardProps> = ({ confirmation
           type="button"
           disabled={Boolean(busy)}
           onClick={() => run("cancel")}
-          className={`${btn} bg-fg/5 border border-fg/10 text-fg-2 hover:text-fg focus-visible:ring-cyan-400/70`}
+          className={`${btn} bg-fg/5 border border-fg/10 text-fg-2 hover:text-fg focus-visible:ring-accent/70`}
         >
           {busy === "cancel" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
           Cancelar

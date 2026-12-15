@@ -17,8 +17,8 @@ const TILE: Record<SectionTint, string> = {
   sky: "bg-sky-500/15 border-sky-400/30 text-ink-sky",
   emerald: "bg-emerald-500/15 border-emerald-400/30 text-ink-emerald",
   rose: "bg-rose-500/15 border-rose-400/30 text-ink-rose",
-  indigo: "bg-violet-500/15 border-violet-400/30 text-ink-indigo",
-  cyan: "bg-cyan-500/15 border-cyan-400/30 text-ink-sky",
+  indigo: "bg-ian/15 border-ian/30 text-ink-indigo",
+  cyan: "bg-accent/15 border-accent/30 text-ink-sky",
 };
 
 export const IconTile: React.FC<{ icon: React.ComponentType<{ className?: string }>; tint?: SectionTint; size?: "sm" | "md" }> = ({

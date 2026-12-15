@@ -238,7 +238,7 @@ export const ConfirmClearButton: React.FC<ConfirmClearButtonProps> = ({
         <button
           type="button"
           onClick={() => setArmed(false)}
-          className="pressable text-[11px] px-2 py-1 rounded-lg text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+          className="pressable text-[11px] px-2 py-1 rounded-lg text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
         >
           Cancelar
         </button>

@@ -20,6 +20,7 @@ import type { LifeSeries } from "./life/LifeCharts";
 import { Button, Card as KitCard, IconButton, SectionLabel } from "../components/ui/kit";
 import { fmtDay, fmtDayTime, fmtMoney, fmtNumber, fmtTime, plural } from "../utils/format";
 import { dayKeyInZone } from "../utils/calendarRange";
+import { statusLabel as workshopStatus } from "../utils/workshop";
 import { fetchServerLocation, getClientLocation, pushLocation, type ServerLocation } from "../utils/clientLocation";
 
 const LifeCharts = lazy(() => import("./life/LifeCharts"));
@@ -439,7 +440,7 @@ export const LifePage: React.FC<LifePageProps> = ({ onOpenDrawer, onOpenNote }) 
                     <li key={t.id} className="text-sm min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-fg line-clamp-1">{t.title}</span>
-                        <TaskBadge label={t.status_label || t.status} active={!!t.active} />
+                        <TaskBadge label={workshopStatus(t)} active={!!t.active} />
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] text-fg-2">
                         {t.branch && (

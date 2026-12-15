@@ -34,6 +34,7 @@ import {
   type EngineeringTaskListResponse,
   type EngineeringTaskStatus,
 } from "../types/engineering";
+import { statusLabel } from "../utils/workshop";
 
 interface WorkshopDrawerProps {
   open: boolean;
@@ -79,31 +80,6 @@ const STATUS_STYLE: Record<string, string> = {
   merged: "bg-emerald-500/20 text-ink-emerald border-emerald-400/35",
   discarded: "bg-fg-3/10 text-fg-2 border-fg-3/20",
 };
-
-const STATUS_LABEL: Record<string, string> = {
-  queued: "En cola",
-  preparing: "Preparando",
-  coding: "Programando",
-  testing: "Ejecutando tests",
-  fixing: "Corrigiendo fallos",
-  committing: "Guardando cambios",
-  pushing: "Subiendo la rama",
-  pr_open: "PR abierta",
-  ci_running: "Esperando comprobaciones",
-  ready: "Lista para revisar",
-  ci_failed: "Comprobaciones fallidas",
-  tests_failed: "Tests fallidos",
-  needs_input: "Necesita tu respuesta",
-  error: "Error",
-  cancelled: "Cancelada",
-  merged: "Fusionada",
-  discarded: "Descartada",
-};
-
-function statusLabel(task: Pick<EngineeringTask, "status" | "status_label">): string {
-  const raw = STATUS_LABEL[task.status] || task.status_label || task.status || "—";
-  return raw.charAt(0).toUpperCase() + raw.slice(1);
-}
 
 const StatusPill: React.FC<{ task: Pick<EngineeringTask, "status" | "status_label"> }> = ({ task }) => (
   <span

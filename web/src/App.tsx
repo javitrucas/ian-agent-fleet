@@ -193,9 +193,9 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
       <div className="chat-message-item space-y-2 rounded-2xl transition-shadow duration-500" data-message-id={String(m.id)}>
         {showContextBoundary && (
           <div className="flex items-center gap-2 py-1 text-[10px] text-ink-sky uppercase tracking-wider">
-            <span className="flex-1 h-px bg-cyan-400/20" />
+            <span className="flex-1 h-px bg-accent/20" />
             <span>Contexto activo del agente (últimos {maxHistoryContext})</span>
-            <span className="flex-1 h-px bg-cyan-400/20" />
+            <span className="flex-1 h-px bg-accent/20" />
           </div>
         )}
 
@@ -209,7 +209,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
             data-agent-result-anchor={m.role === "assistant" ? "" : undefined}
             className={`${
               m.role === "user"
-                ? "max-w-[82%] bg-cyan-500/15 border border-cyan-400/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-fg"
+                ? "max-w-[82%] bg-accent/15 border border-accent/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-fg"
                 : "flex-1 min-w-0 bg-fg/[0.03] border border-fg/8 border-l-2 rounded-2xl rounded-tl-md px-4 sm:px-5 py-3.5 text-sm text-fg"
             } ${m.in_active_context ? "" : "opacity-60"}`}
             style={m.role === "assistant" ? { borderLeftColor: prof.color } : undefined}
@@ -248,7 +248,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
                     onPlayVoice(m.content, m.audio_b64!, m.audio_mime!, m.agents_used || [prof.id])
                   }
                   aria-label="Reproducir respuesta de voz"
-                  className="pressable text-[10px] text-fg-2 hover:text-ink-sky flex items-center gap-1 rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+                  className="pressable text-[10px] text-fg-2 hover:text-ink-sky flex items-center gap-1 rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                   title="Reproducir voz"
                 >
                   <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1944,7 +1944,7 @@ export function App() {
                 e.preventDefault();
                 sendTextMessage();
               }}
-              className="relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-cyan-400/45"
+              className="relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-accent/45"
             >
               {!callActive && <ComposerAssistMenu assist={composerAssist} />}
               <input
@@ -1974,7 +1974,7 @@ export function App() {
                 onClick={startLiveCall}
                 aria-label={callActive ? "Colgar llamada en vivo" : "Iniciar llamada de voz"}
                 aria-pressed={callActive}
-                className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/75 ${
+                className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/75 ${
                   callActive
                     ? "bg-rose-500/25 text-ink-rose border border-rose-400/50 animate-pulse"
                     : "text-fg-2 hover:text-ink-sky hover:bg-fg/5"
