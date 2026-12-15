@@ -18,6 +18,13 @@ que es el valor por defecto, todo funciona como antes, para poder comparar los d
 - **Reglas** (`_ian/Reglas/`): cómo quieres que trabajen los agentes.
 - **Diario** (`_ian/Diario/`): resumen de cada noche.
 - **Personas** (María y otros): fuera por ahora; quedará como opción explícita.
+- **Relaciones sugeridas** (`_ian/Sistema/Relaciones sugeridas.md`): las conexiones que propone el
+  jardinero entre notas. Antes se escribían como bloques `%% ian:enlaces %%` dentro de tus notas; ya no.
+  Si aceptas una, Ian añade un `[[enlace]]` normal a tu nota; si la descartas, desaparece.
+- **Anotaciones** (`_ian/Anotaciones/<nota>.md`): lo que un agente quiere añadir por su cuenta a una nota
+  tuya. Tu nota no se toca; solo se cambia cuando tú lo pides.
+
+Ningún agente escribe bloques gestionados dentro de tus notas. Lo que es tuyo queda tal cual lo escribes.
 
 Cada pista y cada regla es una nota. Corrige el título o el texto en Obsidian y Ian lo usa en la siguiente
 lectura. Bórrala, o pon `estado: caducada` (pistas) o `estado: sustituida` (reglas), y la olvida. SQLite solo
@@ -57,6 +64,21 @@ las notas del directorio.
 El enrutado está detrás de `RoutingPolicy.rutas(tema)`. Hoy usa una regla fija (palabras y similitud con el
 perfil de cada miembro); hay hueco para una política con credibilidad por fuente.
 
+## Ver y editar notas en la web
+
+La pestaña **Notas** (`#/notas`, una nota en `#/notas/<ruta>`) es un editor con vista previa en vivo, como
+Obsidian: títulos, listas, tareas, callouts, `[[enlaces]]` y `#etiquetas` se ven formateados y el texto se
+guarda tal cual, sin reformatear. Guarda solo, al poco de dejar de escribir. Si la nota cambió en Obsidian
+mientras la editabas, avisa y te deja elegir cuál quedarte.
+
+- Izquierda: búsqueda (también `#etiqueta`), filtro **Personales / Agénticas / Todas**, recientes,
+  carpetas y etiquetas.
+- Derecha: enlaces salientes y entrantes, lo que Ian cree que se relaciona (Enlazar / Descartar),
+  menciones sin enlace, grafo local y el índice de la nota.
+- **⌘K** abre el buscador rápido; si la nota no existe, la crea en `00_Inbox`. **[[** autocompleta notas.
+- «Obsidian» abre la misma nota en la app (vault `OBSIDIAN_VAULT_NAME`, por defecto `ian-fleet-vault`).
+- Borrar mueve la nota a `.trash/` y queda en el historial de git.
+
 ## Registro
 
 `memoria_registro` guarda solo metadatos de cada `recordar` y `guardar`:
@@ -85,6 +107,9 @@ python -m src.core.memoria_migracion --rollback <dir>/manifest.json
 4. Mueve las notas del sistema que estaban en tus carpetas (`Preferencias_Agentes`, `Ian_System_Evolution`) a `_ian/Sistema/`.
 5. Escribe el directorio.
 6. Renombra las tareas programadas que aún citan a Maia o Aitor.
+
+`--limpiar-bloques` (una sola vez) quita de tus notas los bloques `%% ian:… %%` que escribían los agentes.
+El texto de los antiguos registros pasa a `_ian/Anotaciones/`. Queda en un commit propio.
 
 `--rollback` restaura la base de datos y revierte solo los commits del proceso de memoria; nunca los tuyos.
 Para la vuelta atrás, para antes el contenedor.
