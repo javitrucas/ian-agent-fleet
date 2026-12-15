@@ -304,3 +304,24 @@ def test_antigravity_session_has_timeout() -> None:
     with pytest.raises(AntigravityTimeoutError) as exc:
         _run_coro_sync(_hangs, timeout=0.2)
     assert "timeout" in str(exc.value).lower()
+
+
+def test_antigravity_aborts_on_repeated_503() -> None:
+    import asyncio
+    import logging
+    import threading
+
+    import pytest
+
+    from src.core.antigravity_adapter import _UnavailableWatcher
+
+    w = _UnavailableWatcher(threading.get_ident())
+    rec = logging.LogRecord("root", logging.WARNING, __file__, 1,
+                            "System step error (HTTP 503): Error 503, high demand", None, None)
+    w.emit(rec)
+    w.emit(rec)
+    assert w.count == 2
+    other = logging.LogRecord("root", logging.WARNING, __file__, 1, "System step error (HTTP 503)", None, None)
+    other.thread = -1
+    w.emit(other)
+    assert w.count == 2

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import os
 import importlib.util
 import inspect
@@ -37,6 +38,27 @@ def normalize_antigravity_model_name(model_name: str) -> str:
 # Antigravity reintenta los 503 por su cuenta con esperas crecientes (minutos) y sin límite: en un turno
 # de chat eso dejaba la web colgada. Tope de tiempo por sesión; las tareas largas del Taller pasan el suyo.
 CHAT_TIMEOUT_SEC = float(os.getenv("ANTIGRAVITY_CHAT_TIMEOUT_SEC", "75") or 75)
+
+
+UNAVAILABLE_ABORT_AFTER = 2  # 503 seguidos antes de abandonar la sesión
+
+
+class AntigravityUnavailableError(RuntimeError):
+    """El modelo de Antigravity está saturado (503)."""
+
+
+class _UnavailableWatcher(logging.Handler):
+    def __init__(self, thread_id: int) -> None:
+        super().__init__(level=logging.WARNING)
+        self.thread_id = thread_id
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self.thread_id:
+            return
+        msg = record.getMessage().lower()
+        if "503" in msg and ("high demand" in msg or "unavailable" in msg or "system step error" in msg):
+            self.count += 1
 
 
 class AntigravityTimeoutError(TimeoutError):
@@ -264,4 +286,24 @@ def run_agent_via_antigravity_sdk(
             "pending_confirmations": pending_confirmations,
         }
 
-    return _run_coro_sync(_run, timeout=float(timeout_sec or CHAT_TIMEOUT_SEC))
+    async def _run_watched() -> dict[str, Any]:
+        """Corta en cuanto el SDK informa de 503 repetidos (modelo saturado) en vez de esperar al tope."""
+        watcher = _UnavailableWatcher(threading.get_ident())
+        root = logging.getLogger()
+        root.addHandler(watcher)
+        task = asyncio.ensure_future(_run())
+        try:
+            while not task.done():
+                await asyncio.sleep(0.5)
+                if watcher.count >= UNAVAILABLE_ABORT_AFTER:
+                    task.cancel()
+                    raise AntigravityUnavailableError(
+                        f"503 unavailable: {effective_model} saturado (high demand) en Antigravity"
+                    )
+            return task.result()
+        finally:
+            root.removeHandler(watcher)
+            if not task.done():
+                task.cancel()
+
+    return _run_coro_sync(_run_watched, timeout=float(timeout_sec or CHAT_TIMEOUT_SEC))
