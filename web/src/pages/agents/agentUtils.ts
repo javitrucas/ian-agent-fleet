@@ -1,4 +1,5 @@
 import type { LiveAgentJob, LiveAgentsSnapshot } from "../../types";
+import { fmtDayTime, fmtMoney, fmtRelative } from "../../utils/format";
 
 export interface FleetAgent {
   id: string;
@@ -35,21 +36,12 @@ export function groupJobsByAgent(liveJobs: LiveAgentsSnapshot): Map<string, Agen
 
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return "";
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const mins = Math.round((Date.now() - t) / 60000);
-  if (mins < 1) return "ahora";
-  if (mins < 60) return `hace ${mins} min`;
-  const h = Math.round(mins / 60);
-  if (h < 24) return `hace ${h} h`;
-  return `hace ${Math.round(h / 24)} d`;
+  return Number.isNaN(Date.parse(iso)) ? "" : fmtRelative(iso);
 }
 
 export function absTime(iso: string | null | undefined): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(Date.parse(iso)) ? iso : fmtDayTime(iso);
 }
 
 export function fmtTokens(n: number): string {
@@ -58,9 +50,9 @@ export function fmtTokens(n: number): string {
   return String(n);
 }
 
+/** "0,098 $" — model costs are in dollars. */
 export function fmtUsd(n: number): string {
-  const digits = n > 0 && n < 0.1 ? 3 : 2;
-  return `${n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
+  return fmtMoney(n, "USD").replace("US$", "$");
 }
 
 export function fmtMs(ms: number | null | undefined): string {
