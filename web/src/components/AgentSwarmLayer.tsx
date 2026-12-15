@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import type { AvatarState, LiveStepItem } from "../types";
 import { OrganicFaceSvg, ROLE_PROFILES, type AvatarRole } from "./IanFace";
+import { agentColor } from "../utils/agents";
 import { activityByAgent, ToolPropBadge } from "./AgentToolProp";
 
 /**
@@ -268,7 +269,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
             sim.tx = r.left - SIZE * 0.5 - 12;
             sim.ty = clamp(r.top + SIZE * 0.5 + di * (SIZE + 26), 60, window.innerHeight - 90);
             if (!lastAnchor.classList.contains("agent-delivered")) {
-              lastAnchor.style.setProperty("--delivered-color", ROLE_PROFILES[sp.role].color);
+              lastAnchor.style.setProperty("--delivered-color", agentColor(sp.role));
               lastAnchor.classList.add("agent-delivered");
               window.setTimeout(() => lastAnchor.classList.remove("agent-delivered"), 1800);
             }
@@ -385,7 +386,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               else threadsRef.current.delete(sp.role);
             }}
             className="agent-swarm-thread"
-            stroke={ROLE_PROFILES[sp.role].color}
+            stroke={agentColor(sp.role)}
             style={{ opacity: 0 }}
           />
         ))}
@@ -414,9 +415,9 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               className="relative w-full h-full rounded-full agent-orb-surface flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               style={
                 {
-                  border: `1.5px solid ${sp.failed ? "rgba(251,113,133,0.8)" : prof.color}`,
-                  boxShadow: `0 8px 24px ${prof.color}40, inset 0 0 14px ${prof.color}22`,
-                  "--agent-color": prof.color,
+                  border: `1.5px solid ${sp.failed ? "rgba(251,113,133,0.8)" : agentColor(sp.role)}`,
+                  boxShadow: `0 8px 24px ${agentColor(sp.role)}40, inset 0 0 14px ${agentColor(sp.role)}22`,
+                  "--agent-color": agentColor(sp.role),
                 } as React.CSSProperties
               }
             >
@@ -430,7 +431,7 @@ export const AgentSwarmLayer: React.FC<AgentSwarmLayerProps> = ({
               />
               {sp.phase === "fly" && act && (
                 <span className="pointer-events-none absolute -top-3 -right-3">
-                  <ToolPropBadge activity={act} color={prof.color} compact />
+                  <ToolPropBadge activity={act} color={agentColor(sp.role)} compact />
                 </span>
               )}
               {sp.phase !== "fly" && !sp.failed && (

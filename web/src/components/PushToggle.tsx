@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Bell, BellOff, Loader2, Send } from "lucide-react";
+import { SectionLabel } from "./ui/kit";
 
 type PushState = "loading" | "unsupported" | "needs-install" | "denied" | "off" | "on";
 
@@ -134,35 +135,37 @@ export const PushToggle: React.FC = () => {
   };
 
   const btn =
-    "pressable px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75 disabled:opacity-50";
+    "pressable px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 disabled:opacity-50";
 
   return (
     <section className="space-y-3">
-      <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-2">Notificaciones</h3>
-        <p className="text-[11px] text-fg-2 mt-0.5">{hint[state]}</p>
+      <div className="space-y-1">
+        <h3>
+          <SectionLabel icon={Bell}>Notificaciones</SectionLabel>
+        </h3>
+        <p className="text-xs text-fg-2 leading-relaxed">{hint[state]}</p>
       </div>
       {(state === "off" || state === "on") && (
         <div className="flex flex-wrap gap-2">
           {state === "off" ? (
-            <button type="button" onClick={enable} disabled={busy} className={`${btn} border border-amber-400/55 bg-amber-500/15 text-ink-amber hover:bg-amber-500/25`}>
+            <button type="button" onClick={enable} disabled={busy} className={`${btn} border border-accent/40 bg-accent/15 text-fg hover:bg-accent/25 min-h-[40px]`}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Bell className="w-4 h-4" aria-hidden="true" />}
               Activar notificaciones
             </button>
           ) : (
             <>
-              <button type="button" onClick={sendTest} disabled={busy} className={`${btn} border border-fg/10 bg-fg/[0.04] text-fg hover:text-fg`}>
+              <button type="button" onClick={sendTest} disabled={busy} className={`${btn} border border-line bg-surface text-fg min-h-[40px]`}>
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
                 Enviar prueba
               </button>
-              <button type="button" onClick={disable} disabled={busy} className={`${btn} border border-fg/10 bg-fg/[0.02] text-fg-2 hover:text-fg`}>
+              <button type="button" onClick={disable} disabled={busy} className={`${btn} border border-line text-fg-2 hover:text-fg min-h-[40px]`}>
                 <BellOff className="w-4 h-4" aria-hidden="true" /> Desactivar
               </button>
             </>
           )}
         </div>
       )}
-      {message && <p className="text-[11px] text-ink-amber/90" role="status">{message}</p>}
+      {message && <p className="text-xs text-ink-amber" role="status">{message}</p>}
     </section>
   );
 };
