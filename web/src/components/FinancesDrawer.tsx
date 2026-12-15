@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from "react";
-import { RefreshCw, TrendingUp, Wallet, X } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { Search, Wallet } from "lucide-react";
 import type { FinancesDashboardResponse, SankeyLink } from "../types";
 import { DrawerShell } from "./uiMotion";
+import { Button, Card, DrawerHeader, EmptyState, SectionLabel } from "./ui/kit";
+import { fmtDate, fmtMoney, fmtNumber, plural } from "../utils/format";
 
 interface FinancesDrawerProps {
   open: boolean;
@@ -13,157 +15,196 @@ interface FinancesDrawerProps {
   onClose: () => void;
 }
 
-const EUR_FORMATTER = new Intl.NumberFormat("es-ES", {
-  style: "currency",
-  currency: "EUR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
+const INPUT = `bg-well border border-line rounded-xl px-3 min-h-[38px] text-[13px] text-fg placeholder:text-fg-3 ${FOCUS}`;
 
-function eur(v: number): string {
-  return EUR_FORMATTER.format(v);
+const eur = (v: number) => fmtMoney(v);
+const eur0 = (v: number) => fmtMoney(v, "EUR", 0);
+
+const MONTH_FMT = new Intl.DateTimeFormat("es-ES", { month: "long" });
+
+/** "2026-12" → "Diciembre 2026" */
+function monthLabel(ym: string): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+  const [y, m] = ym.split("-").map(Number);
+  const name = MONTH_FMT.format(new Date(y, m - 1, 15));
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
 }
 
-function truncateLabel(text: string, maxLen = 18): string {
+function truncateLabel(text: string, maxLen = 16): string {
   return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
 }
 
-function formatDeltaPct(current: number, baseline: number): { text: string; positiveIsGood?: boolean; diff: number } | null {
+function deltaPct(current: number, baseline: number): { text: string; diff: number } | null {
   if (!baseline || baseline <= 0) return null;
   const pct = ((current - baseline) / baseline) * 100;
-  const sign = pct >= 0 ? "+" : "";
-  return { text: `${sign}${pct.toFixed(1)}% vs hist.`, diff: pct };
+  return { text: `${pct >= 0 ? "+" : "−"}${fmtNumber(Math.abs(pct))} % vs. media`, diff: pct };
 }
 
+/** Width of a chart's box, so SVG units ≈ CSS pixels and labels keep a readable size on a phone. */
+function useBoxWidth(min: number, max: number): [(el: HTMLDivElement | null) => void, number] {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [w, setW] = useState(max);
+  useEffect(() => {
+    if (!el) return;
+    const update = () => setW(Math.round(Math.min(max, Math.max(min, el.clientWidth || max))));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, min, max]);
+  return [setEl, w];
+}
+
+/** One warm palette shared with the Vida charts: theme variables, so both themes work. */
 const MACRO_COLORS: Record<string, string> = {
-  "Gastos Fijos": "#6366F1",
-  "Gastos Variables": "#E89B48",
-  "Inversión y Ahorro": "#10B981",
-  "Ahorro Líquido": "#22D3EE",
-  Ingresos: "#0EA5E9",
+  "Gastos Fijos": "var(--accent-terracotta)",
+  "Gastos Variables": "var(--accent-amber)",
+  "Inversión y Ahorro": "var(--ink-emerald)",
+  "Ahorro Líquido": "var(--ink-cyan)",
+  Ingresos: "var(--ink-amber)",
+};
+const FALLBACK_COLOR = "var(--text-muted)";
+
+const DeltaChip: React.FC<{ delta: { text: string; diff: number } | null; lowerIsBetter?: boolean }> = ({ delta, lowerIsBetter }) => {
+  if (!delta) return null;
+  const good = lowerIsBetter ? delta.diff <= 0 : delta.diff >= 0;
+  return (
+    <span
+      className={`text-[10.5px] font-medium px-1.5 py-0.5 rounded-md whitespace-nowrap ${
+        good ? "bg-emerald-500/12 text-ink-emerald" : "bg-rose-500/12 text-ink-rose"
+      }`}
+    >
+      {delta.text}
+    </span>
+  );
 };
 
-/** Chart 1: Crisp 3-column SVG Sankey flow (Ingresos -> Macrogrupos -> Categorías) */
+const Kpi: React.FC<{ label: string; value: string; caption: string; chip?: React.ReactNode; muted?: boolean }> = ({
+  label,
+  value,
+  caption,
+  chip,
+  muted,
+}) => (
+  <Card className="p-4 min-w-0 flex flex-col gap-1.5">
+    <SectionLabel right={chip}>{label}</SectionLabel>
+    <p className={`font-display text-xl sm:text-2xl font-semibold tabular-nums leading-tight ${muted ? "text-fg-3" : "text-fg"}`}>{value}</p>
+    <p className="text-xs text-fg-2 leading-snug">{caption}</p>
+  </Card>
+);
+
+/** Flow: income (or the month's spending) → macro groups → categories. */
 const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) => {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const { nodes, links } = data.sankey;
+  const [boxRef, boxW] = useBoxWidth(320, 560);
 
   const layout = useMemo(() => {
     if (!nodes.length || !links.length) return null;
 
-    const width = 640;
-    const height = 270;
-    const padY = 18;
+    const width = boxW;
+    const height = 280;
+    const padY = 14;
     const usableH = height - padY * 2;
-    const colX = [16, 220, 445];
-    const nodeW = 12;
+    const colX = [8, Math.round(width * 0.33), Math.round(width * 0.66)];
+    const nodeW = 10;
 
     const cols: Record<number, typeof nodes> = { 0: [], 1: [], 2: [] };
-    for (const n of nodes) {
-      (cols[n.column] || (cols[n.column] = [])).push(n);
-    }
+    for (const n of nodes) (cols[n.column] || (cols[n.column] = [])).push(n);
 
     const nodeValue = new Map<string, number>();
     for (const l of links) {
-      if (l.source === "Ingresos") {
-        nodeValue.set("Ingresos", (nodeValue.get("Ingresos") || 0) + l.value);
-        nodeValue.set(l.target, (nodeValue.get(l.target) || 0) + l.value);
-      } else {
-        nodeValue.set(l.target, (nodeValue.get(l.target) || 0) + l.value);
-      }
+      if (l.source === "Ingresos") nodeValue.set("Ingresos", (nodeValue.get("Ingresos") || 0) + l.value);
+      nodeValue.set(l.target, (nodeValue.get(l.target) || 0) + l.value);
     }
 
     const totalIncome = Math.max(1, nodeValue.get("Ingresos") || 0);
-    const maxColSum = Math.max(
-      1,
-      ...[0, 1, 2].map((c) => cols[c].reduce((acc, n) => acc + (nodeValue.get(n.id) || 0), 0)),
-    );
+    const maxColSum = Math.max(1, ...[0, 1, 2].map((c) => cols[c].reduce((acc, n) => acc + (nodeValue.get(n.id) || 0), 0)));
 
-    const nodePos = new Map<string, { x: number; y: number; h: number; color: string; val: number; label: string }>();
-
+    const nodePos = new Map<string, { x: number; y: number; h: number; color: string; val: number; label: string; column: number }>();
     for (const colIdx of [0, 1, 2]) {
       const list = cols[colIdx];
-      const gap = list.length > 1 ? 8 : 0;
-      const totalGap = gap * Math.max(0, list.length - 1);
-      const scale = (usableH - totalGap) / maxColSum;
+      const gap = list.length > 1 ? 7 : 0;
+      const scale = (usableH - gap * Math.max(0, list.length - 1)) / maxColSum;
       let curY = padY;
       for (const n of list) {
         const val = nodeValue.get(n.id) || 0;
-        const h = Math.max(8, val * scale);
+        const h = Math.max(6, val * scale);
         const color =
-          MACRO_COLORS[n.id] ||
-          MACRO_COLORS[links.find((lk) => lk.target === n.id)?.source || ""] ||
-          "#60A5FA";
-        nodePos.set(n.id, { x: colX[colIdx], y: curY, h, color, val, label: n.label });
+          MACRO_COLORS[n.id] || MACRO_COLORS[links.find((lk) => lk.target === n.id)?.source || ""] || FALLBACK_COLOR;
+        nodePos.set(n.id, { x: colX[colIdx], y: curY, h, color, val, label: n.label, column: colIdx });
         curY += h + gap;
       }
     }
 
     const sourceOffset = new Map<string, number>();
     const targetOffset = new Map<string, number>();
-
     const computedLinks = links
       .map((lk: SankeyLink, idx: number) => {
         const src = nodePos.get(lk.source);
         const tgt = nodePos.get(lk.target);
         if (!src || !tgt) return null;
-
-        const srcTotal = Math.max(1, src.val);
-        const tgtTotal = Math.max(1, tgt.val);
-        const thicknessSrc = (lk.value / srcTotal) * src.h;
-        const thicknessTgt = (lk.value / tgtTotal) * tgt.h;
-
+        const thicknessSrc = (lk.value / Math.max(1, src.val)) * src.h;
+        const thicknessTgt = (lk.value / Math.max(1, tgt.val)) * tgt.h;
         const y1Top = src.y + (sourceOffset.get(lk.source) || 0);
         const y2Top = tgt.y + (targetOffset.get(lk.target) || 0);
         sourceOffset.set(lk.source, (sourceOffset.get(lk.source) || 0) + thicknessSrc);
         targetOffset.set(lk.target, (targetOffset.get(lk.target) || 0) + thicknessTgt);
-
         const x1 = src.x + nodeW;
         const x2 = tgt.x;
         const mx = (x1 + x2) / 2;
         const y1Bot = y1Top + thicknessSrc;
         const y2Bot = y2Top + thicknessTgt;
-
         const pathD =
           `M ${x1.toFixed(1)} ${y1Top.toFixed(1)} C ${mx.toFixed(1)} ${y1Top.toFixed(1)}, ${mx.toFixed(1)} ${y2Top.toFixed(1)}, ${x2.toFixed(1)} ${y2Top.toFixed(1)} ` +
           `L ${x2.toFixed(1)} ${y2Bot.toFixed(1)} C ${mx.toFixed(1)} ${y2Bot.toFixed(1)}, ${mx.toFixed(1)} ${y1Bot.toFixed(1)}, ${x1.toFixed(1)} ${y1Bot.toFixed(1)} Z`;
-
         return {
           idx,
           lk,
           pathD,
           color: tgt.color,
+          sourceLabel: src.label,
           targetLabel: tgt.label,
-          pctOfIncome: ((lk.value / totalIncome) * 100).toFixed(1),
+          pct: fmtNumber((lk.value / totalIncome) * 100, 1),
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    return { width, height, nodeW, nodePos: Array.from(nodePos.entries()), computedLinks };
-  }, [nodes, links]);
+    // Labels never overlap: within a column each sits at least 16 units below the previous one.
+    const labelY = new Map<string, number>();
+    let bottom = height;
+    for (const colIdx of [0, 1, 2]) {
+      let prev = -Infinity;
+      for (const n of cols[colIdx]) {
+        const pos = nodePos.get(n.id);
+        if (!pos) continue;
+        const y = Math.max(pos.y + pos.h / 2, prev + 16);
+        labelY.set(n.id, y);
+        prev = y;
+        bottom = Math.max(bottom, y + 10);
+      }
+    }
 
-  if (!layout) {
-    return <p className="text-xs text-fg-2 py-8 text-center">Sin datos suficientes para el diagrama Sankey.</p>;
-  }
+    return { width, height: bottom, nodeW, nodePos: Array.from(nodePos.entries()), labelY, computedLinks };
+  }, [nodes, links, boxW]);
 
-  const activeLinkItem = activeIdx !== null ? layout.computedLinks.find((l) => l.idx === activeIdx) || null : null;
+  if (!layout) return <EmptyState title="Aún no hay movimientos este mes" />;
+
+  const active = activeIdx !== null ? layout.computedLinks.find((l) => l.idx === activeIdx) || null : null;
 
   return (
-    <div className="space-y-2">
-      <div className="min-h-[20px] flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-2">
-        <span>Flujo patrimonial (Ingresos → Macro → Categorías)</span>
-        {activeLinkItem && (
-          <span className="font-mono-tabular text-ink-amber">
-            {activeLinkItem.lk.source} → {activeLinkItem.targetLabel}: {eur(activeLinkItem.lk.value)} ({activeLinkItem.pctOfIncome}%)
-          </span>
+    <div ref={boxRef} className="space-y-2">
+      <p className="min-h-[18px] text-xs text-fg-2">
+        {active ? (
+          <>
+            {active.sourceLabel} → {active.targetLabel}: <span className="text-fg font-medium tabular-nums">{eur(active.lk.value)}</span> ({active.pct} %)
+          </>
+        ) : (
+          "Pasa el dedo o el ratón por un flujo para ver el importe."
         )}
-      </div>
-      <svg
-        viewBox={`0 0 ${layout.width} ${layout.height}`}
-        className="w-full h-60"
-        role="img"
-        aria-label="Diagrama Sankey de flujo de ingresos y gastos"
-      >
+      </p>
+      <svg viewBox={`0 0 ${layout.width} ${layout.height}`} className="w-full h-auto" role="img" aria-label="Diagrama de flujo del dinero del mes">
         {layout.computedLinks.map((item) => {
           const isSelected = activeIdx === item.idx;
           const isDimmed = activeIdx !== null && !isSelected;
@@ -171,11 +212,11 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
             <path
               key={`${item.lk.source}-${item.lk.target}`}
               d={item.pathD}
-              fill={item.color}
-              fillOpacity={isSelected ? 0.68 : isDimmed ? 0.1 : 0.34}
+              style={{ fill: item.color }}
+              fillOpacity={isSelected ? 0.6 : isDimmed ? 0.08 : 0.28}
               tabIndex={0}
               role="button"
-              aria-label={`${item.lk.source} hacia ${item.targetLabel}: ${eur(item.lk.value)} (${item.pctOfIncome}%)`}
+              aria-label={`${item.sourceLabel} hacia ${item.targetLabel}: ${eur(item.lk.value)} (${item.pct} %)`}
               className="transition-opacity duration-150 cursor-pointer focus-visible:outline-none"
               onMouseEnter={() => setActiveIdx(item.idx)}
               onMouseLeave={() => setActiveIdx(null)}
@@ -189,22 +230,23 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
                 }
               }}
             >
-              <title>{`${item.lk.source} → ${item.targetLabel}: ${eur(item.lk.value)} (${item.pctOfIncome}%)`}</title>
+              <title>{`${item.sourceLabel} → ${item.targetLabel}: ${eur(item.lk.value)} (${item.pct} %)`}</title>
             </path>
           );
         })}
         {layout.nodePos.map(([id, n]) => (
           <g key={id}>
-            <rect x={n.x} y={n.y} width={layout.nodeW} height={n.h} rx={3} fill={n.color} />
+            <rect x={n.x} y={n.y} width={layout.nodeW} height={n.h} rx={3} style={{ fill: n.color }} />
             <text
               x={n.x + layout.nodeW + 6}
-              y={n.y + n.h / 2}
+              y={layout.labelY.get(id) ?? n.y + n.h / 2}
               dominantBaseline="middle"
-              style={{ fill: "var(--chart-label)" }}
-              className="text-[12.5px] font-medium"
+              style={{ fill: "var(--chart-label)", fontSize: 12 }}
+              className="font-medium"
             >
               <title>{`${n.label} (${eur(n.val)})`}</title>
-              {truncateLabel(n.label)} ({Math.round(n.val)} €)
+              {truncateLabel(n.label, layout.width < 400 ? 11 : n.column === 2 ? 14 : 16)}
+              <tspan style={{ fill: "var(--chart-tick)" }}> {eur0(n.val)}</tspan>
             </text>
           </g>
         ))}
@@ -213,111 +255,83 @@ const SankeyChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) =>
   );
 };
 
-/** Chart 2: Cumulative Daily Spending Timeline (Days 1..31) vs Historical Average with floating SVG tooltip */
-const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) => {
+/** Cumulative spend of the month vs. the historical average, with daily spend as soft bars. */
+const CumulativeChart: React.FC<{ data: FinancesDashboardResponse }> = ({ data }) => {
   const [activeDay, setActiveDay] = useState<number | null>(null);
   const pts = data.daily_timeline;
+  const [boxRef, boxW] = useBoxWidth(320, 560);
 
   const chart = useMemo(() => {
     if (!pts.length) return null;
-
-    const width = 620;
-    const height = 240;
-    const padL = 52;
-    const padR = 16;
-    const padT = 22;
-    const padB = 28;
+    const width = boxW;
+    const height = 220;
+    const padL = 56;
+    const padR = 12;
+    const padT = 14;
+    const padB = 26;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
-
-    const maxY = Math.max(
-      100,
-      ...pts.map((p) => Math.max(p.cumulative_spend ?? 0, p.hist_avg_cumulative)),
-    );
+    const maxY = Math.max(100, ...pts.map((p) => Math.max(p.cumulative_spend ?? 0, p.hist_avg_cumulative)));
     const maxDaily = Math.max(10, ...pts.map((p) => p.daily_spend));
-
     const xForDay = (day: number) => padL + ((day - 1) / Math.max(1, pts.length - 1)) * plotW;
     const yForVal = (val: number) => padT + plotH - (val / maxY) * plotH;
-
-    const histPath = pts
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${xForDay(p.day).toFixed(1)} ${yForVal(p.hist_avg_cumulative).toFixed(1)}`)
-      .join(" ");
-
+    const histPath = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${xForDay(p.day).toFixed(1)} ${yForVal(p.hist_avg_cumulative).toFixed(1)}`).join(" ");
     const curPts = pts.filter((p) => p.cumulative_spend !== null);
-    const curPath = curPts
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${xForDay(p.day).toFixed(1)} ${yForVal(p.cumulative_spend!).toFixed(1)}`)
-      .join(" ");
-
+    const curPath = curPts.map((p, i) => `${i === 0 ? "M" : "L"} ${xForDay(p.day).toFixed(1)} ${yForVal(p.cumulative_spend!).toFixed(1)}`).join(" ");
     const areaPath =
       curPts.length > 0
         ? `${curPath} L ${xForDay(curPts[curPts.length - 1].day).toFixed(1)} ${(padT + plotH).toFixed(1)} L ${xForDay(curPts[0].day).toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
         : "";
-
     return { width, height, padL, padR, padT, plotH, maxY, maxDaily, histPath, curPts, curPath, areaPath, xForDay, yForVal };
-  }, [pts]);
+  }, [pts, boxW]);
 
-  if (!chart) {
-    return <p className="text-xs text-fg-2 py-8 text-center">Sin datos diarios.</p>;
-  }
+  if (!chart) return <EmptyState title="Sin datos diarios" />;
 
-  const hoveredPt = activeDay !== null ? pts.find((p) => p.day === activeDay) || null : null;
-  const headerPt = hoveredPt || chart.curPts[chart.curPts.length - 1] || pts[0];
+  const hovered = activeDay !== null ? pts.find((p) => p.day === activeDay) || null : null;
+  const shown = hovered || chart.curPts[chart.curPts.length - 1] || pts[0];
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-3 text-fg-2">
-          <span className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 bg-amber-400 inline-block" aria-hidden="true" /> Acumulado mes
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-3 h-0.5 border-t border-dashed border-fg-3 inline-block" aria-hidden="true" /> Media histórica
-          </span>
-        </div>
-        {headerPt && (
-          <span className="font-mono-tabular text-ink-amber">
-            Día {headerPt.day}: +{eur(headerPt.daily_spend)} · Acum:{" "}
-            {headerPt.cumulative_spend !== null ? eur(headerPt.cumulative_spend) : "—"} (Hist:{" "}
-            {eur(headerPt.hist_avg_cumulative)})
-          </span>
-        )}
+    <div ref={boxRef} className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-2">
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-0.5 rounded-full inline-block" style={{ backgroundColor: "var(--accent-amber)" }} aria-hidden="true" /> Este mes
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 border-t border-dashed border-fg-3 inline-block" aria-hidden="true" /> Media habitual
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-2 h-2.5 rounded-sm inline-block" style={{ backgroundColor: "color-mix(in srgb, var(--accent-terracotta) 45%, transparent)" }} aria-hidden="true" /> Gasto del día
+        </span>
       </div>
+      {shown && (
+        <p className="text-xs text-fg-2 min-h-[18px]">
+          Día {shown.day}: <span className="text-fg font-medium tabular-nums">{eur(shown.daily_spend)}</span> · acumulado{" "}
+          <span className="text-fg font-medium tabular-nums">{shown.cumulative_spend !== null ? eur(shown.cumulative_spend) : "—"}</span> (media{" "}
+          <span className="tabular-nums">{eur(shown.hist_avg_cumulative)}</span>)
+        </p>
+      )}
 
-      <svg
-        viewBox={`0 0 ${chart.width} ${chart.height}`}
-        className="w-full h-56"
-        role="img"
-        aria-label="Timeline acumulativo de gasto diario frente a media histórica"
-      >
+      <svg viewBox={`0 0 ${chart.width} ${chart.height}`} className="w-full h-auto" role="img" aria-label="Gasto acumulado del mes frente a la media habitual">
         <defs>
-          <linearGradient id="cumAreaWarm" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#E89B48" stopOpacity="0.3" />
-            <stop offset="100%" stopColor="#E89B48" stopOpacity="0.0" />
+          <linearGradient id="finCumArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" style={{ stopColor: "var(--accent-amber)", stopOpacity: 0.28 }} />
+            <stop offset="100%" style={{ stopColor: "var(--accent-amber)", stopOpacity: 0 }} />
           </linearGradient>
         </defs>
 
-        {/* Horizontal grid lines */}
-        {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+        {[0, 0.5, 1].map((frac) => {
           const val = chart.maxY * frac;
           const y = chart.yForVal(val);
           return (
             <g key={frac}>
-              <line x1={chart.padL} y1={y} x2={chart.width - chart.padR} y2={y} stroke="var(--chart-grid)" />
-              <text
-                x={chart.padL - 6}
-                y={y}
-                textAnchor="end"
-                dominantBaseline="middle"
-                style={{ fill: "var(--chart-tick)" }}
-                className="text-[12.5px] font-mono-tabular"
-              >
-                {Math.round(val)}€
+              <line x1={chart.padL} y1={y} x2={chart.width - chart.padR} y2={y} style={{ stroke: "var(--chart-grid)" }} />
+              <text x={chart.padL - 8} y={y} textAnchor="end" dominantBaseline="middle" style={{ fill: "var(--chart-tick)", fontSize: 12 }} className="font-mono-tabular">
+                {eur0(val)}
               </text>
             </g>
           );
         })}
 
-        {/* Subtle daily spend bars along bottom */}
         {pts.map((p) => {
           const barH = (p.daily_spend / chart.maxDaily) * (chart.plotH * 0.25);
           const x = chart.xForDay(p.day);
@@ -329,16 +343,15 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
               width={8}
               height={barH}
               rx={2}
-              fill="rgba(223, 108, 79, 0.36)"
+              style={{ fill: "color-mix(in srgb, var(--accent-terracotta) 45%, transparent)" }}
             />
           );
         })}
 
-        {chart.areaPath && <path d={chart.areaPath} fill="url(#cumAreaWarm)" />}
-        <path d={chart.histPath} fill="none" stroke="var(--chart-tick)" strokeWidth="1.5" strokeDasharray="4 4" />
-        {chart.curPath && <path d={chart.curPath} fill="none" stroke="#E89B48" strokeWidth="2.5" strokeLinecap="round" />}
+        {chart.areaPath && <path d={chart.areaPath} fill="url(#finCumArea)" />}
+        <path d={chart.histPath} fill="none" style={{ stroke: "var(--chart-tick)" }} strokeWidth="1.5" strokeDasharray="4 4" />
+        {chart.curPath && <path d={chart.curPath} fill="none" style={{ stroke: "var(--accent-amber)" }} strokeWidth="2.5" strokeLinecap="round" />}
 
-        {/* Interactive hover, focus, and click hitboxes per day */}
         {pts.map((p) => {
           const x = chart.xForDay(p.day);
           const isActive = activeDay === p.day;
@@ -356,73 +369,24 @@ const CumulativeTimelineChart: React.FC<{ data: FinancesDashboardResponse }> = (
               onClick={() => setActiveDay((prev) => (prev === p.day ? null : p.day))}
             >
               <rect x={x - 9} y={chart.padT} width={18} height={chart.plotH} fill="transparent" className="cursor-crosshair" />
-              {isActive && (
-                <line x1={x} y1={chart.padT} x2={x} y2={chart.padT + chart.plotH} stroke="rgba(232,155,72,0.45)" />
-              )}
+              {isActive && <line x1={x} y1={chart.padT} x2={x} y2={chart.padT + chart.plotH} style={{ stroke: "var(--chart-tick)" }} strokeDasharray="3 3" />}
               {isActive && p.cumulative_spend !== null && (
-                <circle cx={x} cy={chart.yForVal(p.cumulative_spend)} r={4.5} fill="#E89B48" />
+                <circle cx={x} cy={chart.yForVal(p.cumulative_spend)} r={4.5} style={{ fill: "var(--accent-amber)" }} />
               )}
-              {(p.day === 1 || p.day % 5 === 0 || p.day === pts.length) && (
-                <text
-                  x={x}
-                  y={chart.height - 8}
-                  textAnchor="middle"
-                  style={{ fill: "var(--chart-tick)" }}
-                  className="text-[12.5px] font-mono-tabular"
-                >
+              {(p.day === 1 || (p.day % 5 === 0 && pts.length - p.day >= 2) || p.day === pts.length) && (
+                <text x={x} y={chart.height - 6} textAnchor="middle" style={{ fill: "var(--chart-tick)", fontSize: 12 }} className="font-mono-tabular">
                   {p.day}
                 </text>
               )}
             </g>
           );
         })}
-
-        {/* Floating SVG tooltip pinned safely inside viewBox */}
-        {hoveredPt && (() => {
-          const px = chart.xForDay(hoveredPt.day);
-          const py =
-            hoveredPt.cumulative_spend !== null
-              ? chart.yForVal(hoveredPt.cumulative_spend)
-              : chart.yForVal(hoveredPt.hist_avg_cumulative);
-          const boxW = 148;
-          const boxH = 38;
-          const boxX = Math.max(chart.padL + 4, Math.min(chart.width - chart.padR - boxW - 4, px - boxW / 2));
-          const boxY = Math.max(4, py - boxH - 10);
-          return (
-            <g className="pointer-events-none">
-              <rect
-                x={boxX}
-                y={boxY}
-                width={boxW}
-                height={boxH}
-                rx={8}
-                fill="var(--surface-select)"
-                stroke="rgba(232,155,72,0.55)"
-                strokeWidth={1}
-              />
-              <text
-                x={boxX + 8}
-                y={boxY + 14}
-                style={{ fill: "var(--chart-label)" }}
-                className="text-[13px] font-semibold font-mono-tabular"
-              >
-                Día {hoveredPt.day} · +{eur(hoveredPt.daily_spend)}
-              </text>
-              <text
-                x={boxX + 8}
-                y={boxY + 29}
-                style={{ fill: "var(--chart-tick)" }}
-                className="text-[12.5px] font-mono-tabular"
-              >
-                {hoveredPt.cumulative_spend !== null ? eur(hoveredPt.cumulative_spend) : "—"} (Hist {eur(hoveredPt.hist_avg_cumulative)})
-              </text>
-            </g>
-          );
-        })()}
       </svg>
     </div>
   );
 };
+
+const TX_PREVIEW = 12;
 
 export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
   open,
@@ -435,422 +399,317 @@ export const FinancesDrawer: React.FC<FinancesDrawerProps> = ({
 }) => {
   const [txQuery, setTxQuery] = useState("");
   const [txCategory, setTxCategory] = useState<string>("");
+  const [showAllTx, setShowAllTx] = useState(false);
 
   const k = data?.kpis;
   const topCats = (data?.category_comparison || []).slice(0, 8);
   const maxCatVal = Math.max(1, ...topCats.map((c) => Math.max(c.month_total, c.hist_avg)));
   const monthInProgress = Boolean(k && k.elapsed_days && k.days_in_month && k.elapsed_days < k.days_in_month);
+  const hasIncome = Boolean(k && k.total_income > 0);
   // Mes en curso sin ingresos: la nómina suele llegar al final; "-100 %" asustaría sin motivo.
-  const incomeDelta =
-    k && !(monthInProgress && k.total_income <= 0) ? formatDeltaPct(k.total_income, k.hist_avg_income) : null;
-  const consumptionBaseline =
-    k && monthInProgress && k.hist_consumption_to_date ? k.hist_consumption_to_date : k?.hist_avg_consumption ?? 0;
-  const consumptionDelta = k ? formatDeltaPct(k.total_consumption, consumptionBaseline) : null;
-  const dailyDelta = k ? formatDeltaPct(k.daily_avg, k.hist_avg_daily) : null;
-  const recentTx = data?.recent_transactions || [];
-  const txCategories = useMemo(
-    () => Array.from(new Set(recentTx.map((t) => t.categoria).filter(Boolean))),
-    [recentTx],
-  );
+  const incomeDelta = k && !(monthInProgress && k.total_income <= 0) ? deltaPct(k.total_income, k.hist_avg_income) : null;
+  const consumptionBaseline = k && monthInProgress && k.hist_consumption_to_date ? k.hist_consumption_to_date : k?.hist_avg_consumption ?? 0;
+  const consumptionDelta = k ? deltaPct(k.total_consumption, consumptionBaseline) : null;
+  const dailyDelta = k ? deltaPct(k.daily_avg, k.hist_avg_daily) : null;
+  const recentTx = useMemo(() => data?.recent_transactions || [], [data]);
+  const txCategories = useMemo(() => Array.from(new Set(recentTx.map((t) => t.categoria).filter(Boolean))), [recentTx]);
   const filteredTx = useMemo(() => {
     const q = txQuery.trim().toLowerCase();
     return recentTx.filter((t) => {
       if (txCategory && t.categoria !== txCategory) return false;
       if (!q) return true;
-      return (
-        t.concepto.toLowerCase().includes(q) ||
-        t.categoria.toLowerCase().includes(q) ||
-        (t.metodo || "").toLowerCase().includes(q)
-      );
+      return t.concepto.toLowerCase().includes(q) || t.categoria.toLowerCase().includes(q) || (t.metodo || "").toLowerCase().includes(q);
     });
   }, [recentTx, txQuery, txCategory]);
   const filteredTxTotal = useMemo(
-    () =>
-      filteredTx.reduce((acc, t) => {
-        const isInc = t.tipo?.toLowerCase().includes("ingreso");
-        return acc + (isInc ? t.importe : -t.importe);
-      }, 0),
+    () => filteredTx.reduce((acc, t) => acc + (t.tipo?.toLowerCase().includes("ingreso") ? t.importe : -t.importe), 0),
     [filteredTx],
   );
+  const visibleTx = showAllTx ? filteredTx : filteredTx.slice(0, TX_PREVIEW);
+  const month = selectedMonth || data?.selected_month || "";
 
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="finances-drawer-title" maxWidthClass="max-w-5xl">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5 border-b border-fg/10">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-ink-emerald">
-            <Wallet className="w-4 h-4" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 id="finances-drawer-title" className="font-display text-lg font-semibold tracking-tight text-fg">
-              Finanzas
-            </h2>
-            <p className="text-xs text-fg-2">
-              {data?.mode === "mock" ? "Simulador" : "Google Sheets (solo lectura)"} · Periodo {data?.selected_month || "—"}
-            </p>
-          </div>
-        </div>
+      <DrawerHeader
+        id="finances-drawer-title"
+        icon={Wallet}
+        tint="emerald"
+        title="Finanzas"
+        subtitle={data?.mode === "mock" ? "Simulador" : "Google Sheets · solo lectura"}
+        onRefresh={onRefresh}
+        refreshing={loading}
+        onClose={onClose}
+        actions={
+          (data?.available_months?.length || 0) > 0 ? (
+            <select
+              aria-label="Mes"
+              value={month}
+              onChange={(e) => onChangeMonth(e.target.value)}
+              className={`bg-popover border border-line rounded-xl px-2.5 min-h-[38px] text-[13px] text-fg mr-1 ${FOCUS}`}
+            >
+              {(data?.available_months || []).map((m) => (
+                <option key={m} value={m} style={{ backgroundColor: "var(--surface-select)" }}>
+                  {monthLabel(m)}
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <select
-            aria-label="Seleccionar mes financiero"
-            value={selectedMonth || data?.selected_month || ""}
-            onChange={(e) => onChangeMonth(e.target.value)}
-            style={{ backgroundColor: "var(--surface-select)" }}
-            className="border border-fg/15 rounded-xl px-3 py-1.5 text-xs font-mono-tabular text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-          >
-            {(data?.available_months || []).map((m) => (
-              <option key={m} value={m} style={{ backgroundColor: "var(--surface-select)" }}>
-                {m}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={onRefresh}
-            aria-label="Actualizar métricas financieras"
-            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-            title="Actualizar"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar panel de finanzas"
-            className="pressable p-2 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-            title="Cerrar (Esc)"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
         {loading && !data ? (
-          <div className="space-y-4 animate-pulse" aria-live="polite" aria-label="Cargando métricas financieras…">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="space-y-3 animate-pulse" aria-live="polite" aria-label="Cargando finanzas…">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-24 rounded-2xl border border-fg/10 bg-fg/[0.03]" />
+                <div key={i} className="h-24 rounded-2xl border border-line bg-surface" />
               ))}
             </div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="h-72 rounded-2xl border border-fg/10 bg-fg/[0.03]" />
-              <div className="h-72 rounded-2xl border border-fg/10 bg-fg/[0.03]" />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div className="h-72 rounded-2xl border border-line bg-surface" />
+              <div className="h-72 rounded-2xl border border-line bg-surface" />
             </div>
           </div>
         ) : !data || !k ? (
-          <p className="text-sm text-fg-2">No hay datos financieros disponibles.</p>
+          <EmptyState icon={Wallet} title="No hay datos de finanzas" hint="Revisa la conexión con la hoja de cálculo en Ajustes." />
         ) : (
-          <div className={`space-y-6 transition-opacity duration-150 ${loading ? "opacity-65" : "opacity-100"}`}>
-            {/* KPI Summary Strip with hairline dividers and vs-history deltas */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
-                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-400/70 to-transparent" />
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-fg-2">Ingresos</p>
-                  {incomeDelta && (
-                    <span
-                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
-                        incomeDelta.diff >= 0 ? "bg-emerald-500/12 text-ink-emerald" : "bg-rose-500/12 text-ink-rose"
-                      }`}
-                    >
-                      {incomeDelta.text}
-                    </span>
-                  )}
-                </div>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-ink-amber mt-1.5">{eur(k.total_income)}</p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-fg-2 mt-1 truncate">
-                  Hist: {eur(k.hist_avg_income)}
-                </p>
-              </div>
+          <div className={`space-y-3 sm:space-y-4 transition-opacity duration-150 ${loading ? "opacity-65" : "opacity-100"}`}>
+            <h3 className="font-display text-lg font-semibold text-fg first-letter:uppercase">
+              {monthLabel(data.selected_month)}
+              {monthInProgress && k.elapsed_days ? (
+                <span className="ml-2 font-sans text-xs font-normal text-fg-3">
+                  día {k.elapsed_days} de {k.days_in_month}
+                </span>
+              ) : null}
+            </h3>
 
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
-                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-rose-400/65 to-transparent" />
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-fg-2">Consumo</p>
-                  {consumptionDelta && (
-                    <span
-                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
-                        consumptionDelta.diff <= 0
-                          ? "bg-emerald-500/12 text-ink-emerald"
-                          : "bg-rose-500/12 text-ink-rose"
-                      }`}
-                    >
-                      {consumptionDelta.text}
-                    </span>
-                  )}
-                </div>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-fg mt-1.5">
-                  {eur(k.total_consumption)}
-                </p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-fg-2 mt-1 truncate">
-                  {monthInProgress && k.hist_consumption_to_date
-                    ? `Hist. a día ${k.elapsed_days}: ${eur(k.hist_consumption_to_date)}`
-                    : `Hist: ${eur(k.hist_avg_consumption)}`}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3.5 sm:p-4 relative overflow-hidden">
-                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400/80 to-transparent" />
-                <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-ink-emerald flex items-center gap-1">
-                  <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Ahorro
-                </p>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-ink-emerald mt-1.5">
-                  {k.total_income > 0 ? `${k.savings_rate_pct.toFixed(1)}%` : "—"}
-                </p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-ink-emerald mt-1 truncate">
-                  {k.total_income > 0
-                    ? `${eur(k.net_savings)} · Inv ${eur(k.total_investment)}`
-                    : "Sin ingresos este mes todavía"}
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.025] p-3.5 sm:p-4 relative overflow-hidden">
-                <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-indigo-400/70 to-transparent" />
-                <div className="flex items-center justify-between gap-1.5">
-                  <p className="text-[10.5px] sm:text-[11px] uppercase tracking-wider text-fg-2">Gasto/día</p>
-                  {dailyDelta && (
-                    <span
-                      className={`font-mono-tabular text-[10px] px-1.5 py-0.5 rounded-full ${
-                        dailyDelta.diff <= 0
-                          ? "bg-emerald-500/12 text-ink-emerald"
-                          : "bg-rose-500/12 text-ink-rose"
-                      }`}
-                    >
-                      {dailyDelta.text}
-                    </span>
-                  )}
-                </div>
-                <p className="font-display font-mono-tabular text-xl sm:text-2xl font-semibold text-fg mt-1.5">{eur(k.daily_avg)}</p>
-                <p className="font-mono-tabular text-[10.5px] sm:text-[11px] text-fg-2 mt-1 truncate">
-                  Media hist. del mes: {eur(k.hist_avg_daily)}/día
-                </p>
-              </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <Kpi
+                label="Ingresos"
+                value={eur(k.total_income)}
+                muted={!hasIncome}
+                caption={hasIncome ? `Media: ${eur(k.hist_avg_income)}` : `Aún no han entrado este mes · media ${eur0(k.hist_avg_income)}`}
+                chip={<DeltaChip delta={incomeDelta} />}
+              />
+              <Kpi
+                label="Gasto"
+                value={eur(k.total_consumption)}
+                caption={
+                  monthInProgress && k.hist_consumption_to_date
+                    ? `A estas alturas sueles llevar ${eur0(k.hist_consumption_to_date)}`
+                    : `Media: ${eur(k.hist_avg_consumption)}`
+                }
+                chip={<DeltaChip delta={consumptionDelta} lowerIsBetter />}
+              />
+              <Kpi
+                label="Ahorro"
+                value={hasIncome ? `${fmtNumber(k.savings_rate_pct, 1)} %` : "—"}
+                muted={!hasIncome}
+                caption={
+                  hasIncome
+                    ? `${eur(k.net_savings)} ahorrados${k.total_investment ? ` · ${eur(k.total_investment)} invertidos` : ""}`
+                    : "Se calcula cuando entren los ingresos"
+                }
+              />
+              <Kpi
+                label="Por día"
+                value={eur(k.daily_avg)}
+                caption={`Lo habitual: ${eur(k.hist_avg_daily)} al día`}
+                chip={<DeltaChip delta={dailyDelta} lowerIsBetter />}
+              />
             </div>
 
-            {/* 4-Chart Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg mb-3">
-                  Diagrama Sankey (Entradas vs Salidas)
-                </h3>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+              <Card className="p-4 space-y-3 min-w-0">
+                <SectionLabel>{hasIncome ? "De dónde viene y a dónde va" : "En qué se ha ido el dinero"}</SectionLabel>
                 <SankeyChart data={data} />
-              </div>
+              </Card>
 
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg mb-3">
-                  Timeline Acumulativo Diario (Días 1–31)
-                </h3>
-                <CumulativeTimelineChart data={data} />
-              </div>
+              <Card className="p-4 space-y-3 min-w-0">
+                <SectionLabel>Gasto acumulado del mes</SectionLabel>
+                <CumulativeChart data={data} />
+              </Card>
 
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
-                    Categorías (Mes vs Media Histórica)
-                  </h3>
-                  <span className="text-[10px] text-fg-2">Sup: Mes · Inf: Hist</span>
-                </div>
-                <div className="space-y-2.5">
-                  {topCats.map((cat) => {
-                    const monthRatio = Math.min(1, Math.max(0, cat.month_total / maxCatVal));
-                    const histRatio = Math.min(1, Math.max(0, cat.hist_avg / maxCatVal));
-                    return (
-                      <div key={cat.category} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="text-fg font-medium truncate">{cat.category}</span>
-                          <span className="font-mono-tabular text-fg-2 shrink-0">
-                            {eur(cat.month_total)}{" "}
-                            <span className="text-fg-2 text-[10px]">({cat.pct_of_total}%)</span>
-                          </span>
-                        </div>
-                        <div className="space-y-1">
-                          <div
-                            className="h-1.5 rounded-full overflow-hidden"
-                            style={{ backgroundColor: "var(--chart-bar-track)" }}
-                          >
+              <Card className="p-4 space-y-3 min-w-0">
+                <SectionLabel right={<span className="text-[11px] text-fg-3">barra fina: media</span>}>Por categoría</SectionLabel>
+                {topCats.length === 0 ? (
+                  <EmptyState title="Sin gastos por categoría" />
+                ) : (
+                  <ul className="space-y-2.5">
+                    {topCats.map((cat) => {
+                      const monthRatio = Math.min(1, Math.max(0, cat.month_total / maxCatVal));
+                      const histRatio = Math.min(1, Math.max(0, cat.hist_avg / maxCatVal));
+                      return (
+                        <li key={cat.category} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="text-fg font-medium truncate">{cat.category}</span>
+                            <span className="text-fg-2 shrink-0 tabular-nums">
+                              <span className="text-fg">{eur(cat.month_total)}</span> · {fmtNumber(cat.pct_of_total, 1)} %
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "var(--chart-bar-track)" }}>
                             <div
                               className="h-full w-full rounded-full transition-transform duration-200"
                               style={{
                                 transform: `scaleX(${monthRatio})`,
                                 transformOrigin: "left center",
                                 transitionTimingFunction: "var(--ease-out)",
-                                backgroundColor: MACRO_COLORS[cat.macro_group] || "#E89B48",
+                                backgroundColor: MACRO_COLORS[cat.macro_group] || "var(--accent-amber)",
                               }}
                             />
                           </div>
-                          <div
-                            className="h-1 rounded-full overflow-hidden"
-                            style={{ backgroundColor: "var(--chart-bar-track)" }}
-                          >
+                          <div className="h-[3px] rounded-full overflow-hidden" style={{ backgroundColor: "var(--chart-bar-track)" }}>
                             <div
                               className="h-full w-full rounded-full bg-fg-3/60 transition-transform duration-200"
-                              style={{
-                                transform: `scaleX(${histRatio})`,
-                                transformOrigin: "left center",
-                                transitionTimingFunction: "var(--ease-out)",
-                              }}
+                              style={{ transform: `scaleX(${histRatio})`, transformOrigin: "left center", transitionTimingFunction: "var(--ease-out)" }}
                             />
                           </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
 
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5 flex flex-col justify-between space-y-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
-                  Ritmo Semanal y Días Sin Gasto
-                </h3>
-                <div className="space-y-4">
+              <Card className="p-4 space-y-4 min-w-0">
+                <SectionLabel>Cuándo gastas</SectionLabel>
+                <div className="space-y-3">
                   {[
-                    { bucket: data.weekly_rhythm.weekday, color: "#6366F1" },
-                    { bucket: data.weekly_rhythm.weekend, color: "#E89B48" },
-                  ].map(({ bucket, color }) => {
-                    const ratio = Math.min(1, Math.max(0, bucket.pct / 100));
-                    return (
-                      <div key={bucket.label} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="text-fg">{bucket.label}</span>
-                          <span className="font-mono-tabular text-fg-2 shrink-0">
-                            {eur(bucket.total)} · {bucket.pct}% ({bucket.count} movs)
-                          </span>
-                        </div>
-                        <div
-                          className="h-3 rounded-full overflow-hidden"
-                          style={{ backgroundColor: "var(--chart-bar-track)" }}
-                        >
-                          <div
-                            className="h-full w-full rounded-full transition-transform duration-200"
-                            style={{
-                              transform: `scaleX(${ratio})`,
-                              transformOrigin: "left center",
-                              transitionTimingFunction: "var(--ease-out)",
-                              backgroundColor: color,
-                            }}
-                          />
-                        </div>
-                        <p className="font-mono-tabular text-[11px] text-fg-2">
-                          Ticket medio: {eur(bucket.avg_ticket)}
-                        </p>
+                    { bucket: data.weekly_rhythm.weekday, color: "var(--accent-amber)" },
+                    { bucket: data.weekly_rhythm.weekend, color: "var(--accent-terracotta)" },
+                  ].map(({ bucket, color }) => (
+                    <div key={bucket.label} className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="text-fg">{bucket.label}</span>
+                        <span className="text-fg-2 shrink-0 tabular-nums">
+                          <span className="text-fg">{eur(bucket.total)}</span> · {fmtNumber(bucket.pct)} %
+                        </span>
                       </div>
-                    );
-                  })}
+                      <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: "var(--chart-bar-track)" }}>
+                        <div
+                          className="h-full w-full rounded-full transition-transform duration-200"
+                          style={{
+                            transform: `scaleX(${Math.min(1, Math.max(0, bucket.pct / 100))})`,
+                            transformOrigin: "left center",
+                            transitionTimingFunction: "var(--ease-out)",
+                            backgroundColor: color,
+                          }}
+                        />
+                      </div>
+                      <p className="text-[11px] text-fg-2">
+                        {plural(bucket.count, "movimiento", "movimientos")} · ticket medio {eur(bucket.avg_ticket)}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-fg/10">
-                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/25 p-3">
-                    <p className="text-[11px] text-ink-emerald">Días sin gasto (No-Spend)</p>
-                    <p className="font-mono-tabular text-xl font-semibold text-ink-emerald mt-0.5">
-                      {data.weekly_rhythm.no_spend_days}{" "}
-                      <span className="text-xs font-normal text-ink-emerald">
-                        / {data.weekly_rhythm.total_days} d
-                      </span>
+                <div className="grid grid-cols-2 gap-3 pt-3 border-t border-line">
+                  <div>
+                    <p className="text-xs text-fg-2">Días sin gastar</p>
+                    <p className="font-display text-xl font-semibold text-fg tabular-nums mt-0.5">
+                      {data.weekly_rhythm.no_spend_days} <span className="font-sans text-xs font-normal text-fg-3">de {data.weekly_rhythm.total_days}</span>
                     </p>
                   </div>
-                  <div className="rounded-xl bg-fg/[0.03] border border-fg/10 p-3">
-                    <p className="text-[11px] text-fg-2">Días con gasto</p>
-                    <p className="font-mono-tabular text-xl font-semibold text-fg mt-0.5">
-                      {data.weekly_rhythm.spend_days}{" "}
-                      <span className="text-xs font-normal text-fg-2">/ {data.weekly_rhythm.total_days} d</span>
+                  <div>
+                    <p className="text-xs text-fg-2">Días con gasto</p>
+                    <p className="font-display text-xl font-semibold text-fg tabular-nums mt-0.5">
+                      {data.weekly_rhythm.spend_days} <span className="font-sans text-xs font-normal text-fg-3">de {data.weekly_rhythm.total_days}</span>
                     </p>
                   </div>
                 </div>
-              </div>
+              </Card>
             </div>
 
-            {/* Recent transactions hairline ledger */}
             {recentTx.length > 0 && (
-              <div className="rounded-2xl border border-fg/10 bg-fg/[0.02] p-5 space-y-3">
+              <Card className="p-4 space-y-3 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
-                      Movimientos ({filteredTx.length}{filteredTx.length !== recentTx.length ? ` / ${recentTx.length}` : ""})
-                    </h3>
-                    <span
-                      className={`text-[11px] font-mono-tabular px-2 py-0.5 rounded-full border ${
-                        filteredTxTotal >= 0
-                          ? "border-emerald-400/30 bg-emerald-500/10 text-ink-emerald"
-                          : "border-fg/10 bg-fg/[0.03] text-fg-2"
-                      }`}
-                    >
-                      Neto: {filteredTxTotal >= 0 ? "+" : ""}
-                      {eur(filteredTxTotal)}
-                    </span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                  <SectionLabel
+                    right={
+                      <span className="text-xs text-fg-2 tabular-nums">
+                        neto {filteredTxTotal >= 0 ? "+" : ""}
+                        {eur(filteredTxTotal)}
+                      </span>
+                    }
+                  >
+                    Movimientos · {filteredTx.length}
+                    {filteredTx.length !== recentTx.length ? ` de ${recentTx.length}` : ""}
+                  </SectionLabel>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className="relative flex-1">
+                    <span className="sr-only">Buscar movimientos</span>
+                    <Search className="w-3.5 h-3.5 text-fg-3 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                     <input
                       type="search"
-                      aria-label="Filtrar movimientos por concepto o método"
                       value={txQuery}
                       onChange={(e) => setTxQuery(e.target.value)}
-                      placeholder="Buscar concepto…"
-                      className="w-full sm:w-44 bg-fg/[0.03] border border-fg/10 rounded-full px-3 py-1.5 sm:py-1 text-xs text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+                      placeholder="Buscar concepto o método…"
+                      className={`w-full pl-8 ${INPUT}`}
                     />
-                    <select
-                      aria-label="Filtrar movimientos por categoría"
-                      value={txCategory}
-                      onChange={(e) => setTxCategory(e.target.value)}
-                      style={{ backgroundColor: "var(--surface-select)" }}
-                      className="w-full sm:w-auto border border-fg/15 rounded-full px-3 py-1.5 sm:py-1 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
-                    >
-                      <option value="">Todas las categorías</option>
-                      {txCategories.map((c) => (
-                        <option key={c} value={c} style={{ backgroundColor: "var(--surface-select)" }}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  </label>
+                  <select
+                    aria-label="Filtrar por categoría"
+                    value={txCategory}
+                    onChange={(e) => setTxCategory(e.target.value)}
+                    className={`sm:w-52 bg-popover border border-line rounded-xl px-3 min-h-[38px] text-[13px] text-fg ${FOCUS}`}
+                  >
+                    <option value="">Todas las categorías</option>
+                    {txCategories.map((c) => (
+                      <option key={c} value={c} style={{ backgroundColor: "var(--surface-select)" }}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="overflow-x-auto max-h-64 overflow-y-auto">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="text-left text-fg-2 border-b border-fg/10">
-                        <th className="py-2 pr-3 font-medium">Fecha</th>
-                        <th className="py-2 pr-3 font-medium">Concepto</th>
-                        <th className="py-2 pr-3 font-medium">Categoría</th>
-                        <th className="py-2 pr-3 font-medium">Método</th>
-                        <th className="py-2 text-right font-medium">Importe</th>
+
+                <table className="w-full text-[13px]">
+                  <thead>
+                    <tr className="text-left text-xs text-fg-3 border-b border-line">
+                      <th scope="col" className="py-2 pr-3 font-medium">Fecha</th>
+                      <th scope="col" className="py-2 pr-3 font-medium">Concepto</th>
+                      <th scope="col" className="py-2 pr-3 font-medium hidden sm:table-cell">Categoría</th>
+                      <th scope="col" className="py-2 pr-3 font-medium hidden md:table-cell">Método</th>
+                      <th scope="col" className="py-2 pl-2 text-right font-medium">Importe</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTx.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-fg-2">
+                          Ningún movimiento coincide con el filtro.
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {filteredTx.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="py-6 text-center text-fg-2">
-                            No hay movimientos que coincidan con el filtro.
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredTx.map((tx, idx) => {
-                          const isIncome = tx.tipo?.toLowerCase().includes("ingreso");
-                          return (
-                            <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-fg/5 last:border-0 hover:bg-fg/[0.02]">
-                              <td className="py-2 pr-3 font-mono-tabular text-fg-2 whitespace-nowrap">{tx.fecha}</td>
-                              <td className="py-2 pr-3 text-fg max-w-[220px] truncate">{tx.concepto}</td>
-                              <td className="py-2 pr-3 whitespace-nowrap">
-                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-fg/[0.04] border border-fg/8 text-fg-2">
-                                  {tx.categoria}
-                                </span>
-                              </td>
-                              <td className="py-2 pr-3 text-fg-2 whitespace-nowrap">{tx.metodo}</td>
-                              <td
-                                className={`py-2 text-right font-mono-tabular whitespace-nowrap font-medium ${
-                                  isIncome ? "text-ink-emerald" : "text-fg"
-                                }`}
-                              >
-                                {isIncome ? "+" : ""}
-                                {eur(tx.importe)}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                    ) : (
+                      visibleTx.map((tx, idx) => {
+                        const isIncome = tx.tipo?.toLowerCase().includes("ingreso");
+                        return (
+                          <tr key={`${tx.fecha}-${tx.concepto}-${idx}`} className="border-b border-line last:border-0 align-top">
+                            <td className="py-2 pr-3 text-fg-2 whitespace-nowrap tabular-nums">{tx.fecha ? fmtDate(tx.fecha) : "—"}</td>
+                            <td className="py-2 pr-3 text-fg min-w-0">
+                              <span className="line-clamp-2 break-words">{tx.concepto}</span>
+                              <span className="sm:hidden block text-[11px] text-fg-3 mt-0.5">{tx.categoria}</span>
+                            </td>
+                            <td className="py-2 pr-3 whitespace-nowrap hidden sm:table-cell">
+                              <span className="text-[11px] px-2 py-0.5 rounded-md bg-fg/[0.05] text-fg-2">{tx.categoria}</span>
+                            </td>
+                            <td className="py-2 pr-3 text-fg-2 whitespace-nowrap hidden md:table-cell">{tx.metodo || "—"}</td>
+                            <td className={`py-2 pl-2 text-right whitespace-nowrap font-medium tabular-nums ${isIncome ? "text-ink-emerald" : "text-fg"}`}>
+                              {isIncome ? "+" : ""}
+                              {eur(tx.importe)}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+                {filteredTx.length > TX_PREVIEW && (
+                  <div className="flex justify-center">
+                    <Button size="sm" variant="ghost" onClick={() => setShowAllTx((v) => !v)}>
+                      {showAllTx ? "Ver menos" : `Ver los ${filteredTx.length}`}
+                    </Button>
+                  </div>
+                )}
+              </Card>
             )}
           </div>
         )}

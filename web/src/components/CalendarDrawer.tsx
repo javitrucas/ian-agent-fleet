@@ -1,23 +1,18 @@
 import React, { useMemo, useState } from "react";
-import {
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  MapPin,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, MapPin, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import type { CalendarEventItem, CalendarResponse } from "../types";
 import { DrawerShell } from "./uiMotion";
+import { Button, DrawerHeader, IconButton, SectionLabel, Segmented } from "./ui/kit";
+import { fmtDay } from "../utils/format";
 import {
+  eventDayRange,
+  eventTime,
   expandEventToDays,
   formatFullEventSpan,
   formatOccurrenceTime,
+  isAllDayEvent,
   toIsoDate,
+  todayInZone,
   type ExpandedCalendarOccurrence,
 } from "../utils/calendarRange";
 
@@ -48,6 +43,13 @@ interface CalendarDrawerProps {
   onAskClaudiaDelete: (ev: CalendarEventItem) => void;
 }
 
+const VIEW_OPTIONS = [
+  { id: "day", label: "Día" },
+  { id: "week", label: "Semana" },
+  { id: "month", label: "Mes" },
+  { id: "year", label: "Año" },
+] as const;
+
 const WEEKDAYS_SHORT = ["L", "M", "X", "J", "V", "S", "D"];
 const MONTHS_ES = [
   "Enero",
@@ -64,18 +66,16 @@ const MONTHS_ES = [
   "Diciembre",
 ];
 
-const FULL_DAY_FMT = new Intl.DateTimeFormat("es-ES", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-const SHORT_DAY_FMT = new Intl.DateTimeFormat("es-ES", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-});
+const FULL_DAY_FMT = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const SHORT_DAY_FMT = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "long" });
 const WEEKDAY_SHORT_FMT = new Intl.DateTimeFormat("es-ES", { weekday: "short" });
+
+const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
+const INPUT = `bg-well border border-line rounded-xl px-3 min-h-[38px] text-[13px] text-fg placeholder:text-fg-3 ${FOCUS}`;
+
+/** Month grid: lanes of event bars under each day number. */
+const LANES_DESKTOP = 3;
+const LANES_MOBILE = 3;
 
 function getMonday(d: Date): Date {
   const copy = new Date(d);
@@ -85,10 +85,58 @@ function getMonday(d: Date): Date {
   return copy;
 }
 
+/** Each calendar keeps one warm colour (theme variables, so both themes work). */
 function calendarColor(calName?: string): string {
-  if (!calName) return "#38BDF8";
-  if (calName.toLowerCase().includes("nuestra")) return "#60A5FA";
-  return "#34D399";
+  if (!calName) return "var(--accent-amber)";
+  if (calName.toLowerCase().includes("nuestr")) return "var(--accent-terracotta)";
+  return "var(--accent-amber)";
+}
+
+function tint(color: string, pct: number): string {
+  return `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+}
+
+interface WeekSegment {
+  event: CalendarEventItem;
+  col: number;
+  span: number;
+  lane: number;
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+}
+
+/** Lay out a week's events as continuous bars: one bar per event per week, packed into lanes. */
+function layoutWeek(days: string[], events: CalendarEventItem[], tz: string): WeekSegment[] {
+  const wStart = days[0];
+  const wEnd = days[days.length - 1];
+  const raw: Omit<WeekSegment, "lane">[] = [];
+  for (const ev of events) {
+    const r = eventDayRange(ev, tz);
+    if (!r || r.last < wStart || r.first > wEnd) continue;
+    const s = r.first < wStart ? wStart : r.first;
+    const e = r.last > wEnd ? wEnd : r.last;
+    const col = days.indexOf(s);
+    const endCol = days.indexOf(e);
+    if (col < 0 || endCol < 0) continue;
+    raw.push({ event: ev, col, span: endCol - col + 1, continuesBefore: r.first < wStart, continuesAfter: r.last > wEnd });
+  }
+  raw.sort(
+    (a, b) =>
+      a.col - b.col ||
+      b.span - a.span ||
+      Number(isAllDayEvent(b.event)) - Number(isAllDayEvent(a.event)) ||
+      Date.parse(a.event.start) - Date.parse(b.event.start),
+  );
+  const laneEnds: number[] = [];
+  return raw.map((seg) => {
+    let lane = laneEnds.findIndex((end) => end < seg.col);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(-1);
+    }
+    laneEnds[lane] = seg.col + seg.span - 1;
+    return { ...seg, lane };
+  });
 }
 
 export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
@@ -104,6 +152,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   onQuickCreateEvent,
   onAskClaudiaDelete,
 }) => {
+  const tz = data?.timezone || "Europe/Dublin";
   const [selectedDayIso, setSelectedDayIso] = useState<string>(() => toIsoDate(anchorDate));
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -115,29 +164,45 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  const events = useMemo(() => data?.events || [], [data]);
+
   const eventsByDay = useMemo(() => {
     const map = new Map<string, ExpandedCalendarOccurrence[]>();
-    for (const ev of data?.events || []) {
-      for (const occ of expandEventToDays(ev)) {
+    for (const ev of events) {
+      for (const occ of expandEventToDays(ev, tz)) {
         const list = map.get(occ.dayIso) || [];
         list.push(occ);
         map.set(occ.dayIso, list);
       }
     }
-    return map;
-  }, [data]);
-
-  const monthCells = useMemo(() => {
-    const first = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-    const startGrid = getMonday(first);
-    const cells: Date[] = [];
-    for (let i = 0; i < 42; i++) {
-      const c = new Date(startGrid);
-      c.setDate(startGrid.getDate() + i);
-      cells.push(c);
+    for (const list of map.values()) {
+      list.sort(
+        (a, b) => Number(isAllDayEvent(b.event)) - Number(isAllDayEvent(a.event)) || Date.parse(a.event.start) - Date.parse(b.event.start),
+      );
     }
-    return cells;
+    return map;
+  }, [events, tz]);
+
+  /** Only the weeks the month needs (4–6 rows), each a list of ISO days. */
+  const monthWeeks = useMemo(() => {
+    const first = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
+    const daysInMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0).getDate();
+    const startGrid = getMonday(first);
+    const offset = (first.getDay() + 6) % 7;
+    const weeks = Math.ceil((offset + daysInMonth) / 7);
+    return Array.from({ length: weeks }, (_, w) =>
+      Array.from({ length: 7 }, (_, i) => {
+        const c = new Date(startGrid);
+        c.setDate(startGrid.getDate() + w * 7 + i);
+        return c;
+      }),
+    );
   }, [anchorDate]);
+
+  const weekLayouts = useMemo(
+    () => monthWeeks.map((week) => layoutWeek(week.map(toIsoDate), events, tz)),
+    [monthWeeks, events, tz],
+  );
 
   const weekDays = useMemo(() => {
     const mon = getMonday(anchorDate);
@@ -148,7 +213,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
     });
   }, [anchorDate]);
 
-  const todayIso = toIsoDate(new Date());
+  const todayIso = todayInZone(tz);
 
   const stepPeriod = (delta: number) => {
     const d = new Date(anchorDate);
@@ -161,8 +226,9 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   };
 
   const goToday = () => {
-    const now = new Date();
-    setSelectedDayIso(toIsoDate(now));
+    const [y, m, d] = todayIso.split("-").map(Number);
+    const now = new Date(y, m - 1, d, 12);
+    setSelectedDayIso(todayIso);
     onChangeView(viewMode, now);
   };
 
@@ -172,12 +238,17 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
     if (viewMode === "week") {
       const wStart = weekDays[0];
       const wEnd = weekDays[6];
-      return `${wStart.getDate()} ${MONTHS_ES[wStart.getMonth()].slice(0, 3)} - ${wEnd.getDate()} ${MONTHS_ES[wEnd.getMonth()].slice(0, 3)} ${wEnd.getFullYear()}`;
+      return `${wStart.getDate()} ${MONTHS_ES[wStart.getMonth()].slice(0, 3).toLowerCase()} – ${wEnd.getDate()} ${MONTHS_ES[wEnd.getMonth()].slice(0, 3).toLowerCase()} ${wEnd.getFullYear()}`;
     }
     return capitalizeFirst(FULL_DAY_FMT.format(anchorDate));
   })();
 
   const selectedDayEvents = eventsByDay.get(selectedDayIso) || [];
+
+  const selectEvent = (ev: CalendarEventItem, dayIso: string) => {
+    setSelectedDayIso(dayIso);
+    setSelectedEvent(ev);
+  };
 
   const submitCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,112 +273,52 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
     }
   };
 
+  const zoneCity = tz.split("/").pop()?.replace(/_/g, " ") || tz;
+
   return (
     <DrawerShell open={open} onClose={onClose} labelledBy="calendar-drawer-title" maxWidthClass="max-w-5xl">
-      {/* Header */}
-      {/* Header */}
-      <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-fg/10 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-ink-sky shrink-0">
-              <CalendarIcon className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h2 id="calendar-drawer-title" className="font-display text-base sm:text-lg font-semibold text-fg truncate">
-                Calendario
-              </h2>
-              <p className="text-[11px] sm:text-xs text-fg-2 truncate">
-                {data?.mode === "mock" ? "Simulador" : "Google Calendar"} · {data?.timezone || "Europe/Dublin"}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
-              aria-expanded={showCreateForm}
-              className="pressable min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/35 text-ink-sky text-xs flex items-center gap-1 hover:bg-sky-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Nuevo</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRefresh}
-              aria-label="Actualizar calendario"
-              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-              title="Actualizar"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar calendario"
-              className="pressable min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-              title="Cerrar (Esc)"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        {/* View switcher + Navigation */}
+      <DrawerHeader
+        id="calendar-drawer-title"
+        icon={CalendarIcon}
+        tint="sky"
+        title="Calendario"
+        subtitle={`${data?.mode === "mock" ? "Simulador" : "Google Calendar"} · hora de ${zoneCity}`}
+        onRefresh={onRefresh}
+        refreshing={loading}
+        onClose={onClose}
+        actions={
+          <Button
+            variant="primary"
+            icon={Plus}
+            onClick={() => setShowCreateForm((v) => !v)}
+            aria-expanded={showCreateForm}
+            className="mr-1"
+          >
+            Nuevo
+          </Button>
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="glass-pill rounded-xl p-0.5 flex text-xs" role="group" aria-label="Vista del calendario">
-            {(
-              [
-                { id: "day", label: "Día" },
-                { id: "week", label: "Semana" },
-                { id: "month", label: "Mes" },
-                { id: "year", label: "Año" },
-              ] as const
-            ).map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                aria-pressed={viewMode === v.id}
-                onClick={() => onChangeView(v.id, anchorDate)}
-                className={`pressable min-h-[34px] px-2.5 py-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                  viewMode === v.id ? "bg-sky-500/25 text-fg font-medium" : "text-fg-2 hover:text-fg"
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-
+          <Segmented
+            label="Vista del calendario"
+            value={viewMode}
+            options={VIEW_OPTIONS}
+            onChange={(v) => onChangeView(v, anchorDate)}
+          />
           <div className="flex items-center gap-1 ml-auto">
-            <button
-              type="button"
-              onClick={goToday}
-              className="pressable glass-pill min-h-[34px] px-2.5 py-1 rounded-lg text-xs text-fg hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
+            <Button size="sm" onClick={goToday}>
               Hoy
-            </button>
-            <button
-              type="button"
-              onClick={() => stepPeriod(-1)}
-              aria-label="Periodo anterior"
-              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
+            </Button>
+            <IconButton label="Periodo anterior" onClick={() => stepPeriod(-1)}>
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <span className="text-xs font-medium text-fg min-w-[106px] sm:min-w-[130px] text-center truncate">
-              {headingLabel}
-            </span>
-            <button
-              type="button"
-              onClick={() => stepPeriod(1)}
-              aria-label="Periodo siguiente"
-              className="pressable min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
+            </IconButton>
+            <span className="text-[13px] font-medium text-fg min-w-[112px] sm:min-w-[140px] text-center truncate">{headingLabel}</span>
+            <IconButton label="Periodo siguiente" onClick={() => stepPeriod(1)}>
               <ChevronRight className="w-4 h-4" aria-hidden="true" />
-            </button>
+            </IconButton>
           </div>
         </div>
-      </div>
+      </DrawerHeader>
 
       {/* Pending confirmation banner */}
       {data?.pending_confirmation && (
@@ -317,8 +328,9 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             <span>{data.pending_confirmation.summary_text}</span>
           </div>
           <div className="flex gap-2">
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="primary"
               onClick={() =>
                 onResolveConfirmation(
                   data.pending_confirmation!.confirmation_id,
@@ -326,55 +338,52 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                   data.pending_confirmation!.action_type === "force_overlap",
                 )
               }
-              className="pressable px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-ink-emerald text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
             >
               Confirmar
-            </button>
-            <button
-              type="button"
-              onClick={() => onResolveConfirmation(data.pending_confirmation!.confirmation_id, false, false)}
-              className="pressable px-3 py-1.5 rounded-lg bg-fg/5 border border-fg/10 text-fg-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
+            </Button>
+            <Button size="sm" onClick={() => onResolveConfirmation(data.pending_confirmation!.confirmation_id, false, false)}>
               Cancelar
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
-      {/* Quick Create Event Form */}
+      {/* Quick create */}
       {showCreateForm && (
-        <form onSubmit={submitCreate} className="mx-4 sm:mx-6 mt-3 sm:mt-4 glass-pill rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-6 gap-2.5">
+        <form
+          onSubmit={submitCreate}
+          className="mx-4 sm:mx-6 mt-3 sm:mt-4 rounded-2xl border border-line bg-surface p-4 grid grid-cols-2 sm:grid-cols-6 gap-2.5"
+        >
           <input
             type="text"
             required
             aria-label="Título del evento"
             autoComplete="off"
-            placeholder={`Título del evento (${selectedDayIso})…`}
+            placeholder={`Nuevo evento · ${fmtDay(selectedDayIso)}`}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            className="sm:col-span-2 bg-fg/5 border border-fg/10 rounded-xl px-3 py-1.5 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className={`col-span-2 sm:col-span-3 ${INPUT}`}
           />
           <input
             type="time"
             aria-label="Hora de inicio"
             value={newStartTime}
             onChange={(e) => setNewStartTime(e.target.value)}
-            className="bg-fg/5 border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg font-mono-tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className={`font-mono-tabular ${INPUT}`}
           />
           <input
             type="time"
             aria-label="Hora de fin"
             value={newEndTime}
             onChange={(e) => setNewEndTime(e.target.value)}
-            className="bg-fg/5 border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg font-mono-tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className={`font-mono-tabular ${INPUT}`}
           />
           {data?.calendars && data.calendars.length > 0 && (
             <select
               aria-label="Calendario destino"
               value={newCalId || data.calendars[0].id}
               onChange={(e) => setNewCalId(e.target.value)}
-              style={{ backgroundColor: "var(--surface-select)" }}
-              className="border border-fg/10 rounded-xl px-2.5 py-1.5 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+              className={`col-span-2 sm:col-span-1 bg-popover ${INPUT.replace("bg-well ", "")}`}
             >
               {data.calendars.map((c) => (
                 <option key={c.id} value={c.id} style={{ backgroundColor: "var(--surface-select)" }}>
@@ -383,122 +392,162 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
               ))}
             </select>
           )}
-          {createError && (
-            <p role="alert" className="sm:col-span-6 text-xs text-ink-rose">
-              {createError}
-            </p>
-          )}
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="pressable flex-1 px-3 py-1.5 rounded-xl bg-sky-500/25 border border-sky-400/40 text-ink-sky text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
-              {saving ? "Guardando…" : "Crear"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm(false)}
-              className="pressable px-2.5 py-1.5 rounded-xl bg-fg/5 text-fg-2 hover:text-fg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
-              Cerrar
-            </button>
-          </div>
           <input
             type="text"
             aria-label="Descripción opcional"
             autoComplete="off"
-            placeholder="Nota o descripción opcional…"
+            placeholder="Nota o descripción (opcional)"
             value={newDesc}
             onChange={(e) => setNewDesc(e.target.value)}
-            className="sm:col-span-6 bg-fg/5 border border-fg/10 rounded-xl px-3 py-1.5 text-xs text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            className={`col-span-2 sm:col-span-4 ${INPUT}`}
           />
+          <div className="col-span-2 flex gap-2">
+            <Button type="submit" variant="primary" disabled={saving} className="flex-1">
+              {saving ? "Guardando…" : "Crear"}
+            </Button>
+            <Button variant="ghost" onClick={() => setShowCreateForm(false)}>
+              Cancelar
+            </Button>
+          </div>
+          {createError && (
+            <p role="alert" className="col-span-2 sm:col-span-6 text-xs text-ink-rose">
+              {createError}
+            </p>
+          )}
         </form>
       )}
 
-      {/* Main calendar canvas + side event/day inspector */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_250px] gap-5 min-h-0">
+      {/* Calendar + day agenda */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_260px] content-start items-start gap-4 sm:gap-5 min-h-0">
         <div className="min-w-0 flex flex-col">
           {/* MONTH VIEW */}
           {viewMode === "month" && (
-            <div className="flex flex-col">
-              <div className="grid grid-cols-7 gap-1 mb-1">
+            <div className="flex flex-col gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                 {WEEKDAYS_SHORT.map((w) => (
-                  <div key={w} className="text-[11px] font-medium text-fg-2 text-center py-1">
+                  <div key={w} className="text-[11px] font-medium text-fg-3 text-center py-0.5">
                     {w}
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                {monthCells.map((cell) => {
-                  const iso = toIsoDate(cell);
-                  const inMonth = cell.getMonth() === anchorDate.getMonth();
-                  const isToday = iso === todayIso;
-                  const isSelected = iso === selectedDayIso;
-                  const dayEvents = eventsByDay.get(iso) || [];
-
-                  return (
-                    <button
-                      key={iso}
-                      type="button"
-                      onClick={() => {
-                        setSelectedDayIso(iso);
-                        setSelectedEvent(dayEvents[0]?.event || null);
-                      }}
-                      className={`pressable min-h-[48px] sm:min-h-[74px] rounded-xl p-1 sm:p-1.5 text-center sm:text-left flex flex-col items-center sm:items-stretch justify-between sm:justify-start gap-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                        isSelected
-                          ? "border-sky-400/60 bg-sky-500/12"
-                          : isToday
-                            ? "border-cyan-400/35 bg-cyan-500/5"
-                            : "border-fg/8 bg-fg/[0.02] hover:border-fg/20"
-                      } ${inMonth ? "" : "opacity-45"}`}
-                    >
-                      <span
-                        className={`text-[11px] font-mono-tabular px-1.5 py-0.5 rounded-md w-fit ${
-                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-fg-2"
-                        }`}
-                      >
-                        {cell.getDate()}
-                      </span>
-
-                      {/* Mobile: clean event dots so 7 columns stay spacious and legible */}
-                      {dayEvents.length > 0 && (
-                        <div className="flex sm:hidden items-center justify-center gap-0.5 pb-0.5">
-                          {dayEvents.slice(0, 3).map((occ) => (
-                            <span
-                              key={`${occ.event.id}-${occ.dayIso}-dot`}
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ backgroundColor: calendarColor(occ.event.calendar_name) }}
-                            />
-                          ))}
-                          {dayEvents.length > 3 && (
-                            <span className="text-[8px] font-mono text-fg-2">+</span>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Desktop: compact event title pills */}
-                      <div className="hidden sm:block space-y-0.5 w-full overflow-hidden">
-                        {dayEvents.slice(0, 2).map((occ) => (
-                          <div
-                            key={`${occ.event.id}-${occ.dayIso}`}
-                            className="text-[10px] px-1.5 py-0.5 rounded truncate text-fg"
-                            style={{
-                              backgroundColor: `${calendarColor(occ.event.calendar_name)}24`,
-                              borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
+              {monthWeeks.map((week, wIdx) => {
+                const days = week.map(toIsoDate);
+                const segs = weekLayouts[wIdx];
+                const hiddenDesktop = days.map((_, col) =>
+                  segs.filter((s) => s.lane >= LANES_DESKTOP && s.col <= col && col < s.col + s.span).length,
+                );
+                return (
+                  <div key={days[0]} className="relative">
+                    <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                      {week.map((cell, col) => {
+                        const iso = days[col];
+                        const inMonth = cell.getMonth() === anchorDate.getMonth();
+                        const isToday = iso === todayIso;
+                        const isSelected = iso === selectedDayIso;
+                        const dayEvents = eventsByDay.get(iso) || [];
+                        return (
+                          <button
+                            key={iso}
+                            type="button"
+                            aria-label={`${capitalizeFirst(SHORT_DAY_FMT.format(cell))}${dayEvents.length ? ` · ${dayEvents.length} ${dayEvents.length === 1 ? "evento" : "eventos"}` : ""}`}
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              setSelectedDayIso(iso);
+                              setSelectedEvent(dayEvents[0]?.event || null);
                             }}
+                            className={`pressable h-[58px] sm:h-[104px] rounded-xl p-1 sm:p-1.5 flex flex-col items-center sm:items-start border ${FOCUS} ${
+                              isSelected
+                                ? "border-accent/60 bg-accent/10"
+                                : isToday
+                                  ? "border-accent/30 bg-fg/[0.03]"
+                                  : "border-line bg-fg/[0.02] hover:border-line-strong"
+                            } ${inMonth ? "" : "opacity-45"}`}
                           >
-                            {occ.totalDays > 1 ? `${occ.event.title} (${occ.dayIndex}/${occ.totalDays})` : occ.event.title}
-                          </div>
+                            <span
+                              className={`text-[11px] font-mono-tabular min-w-[22px] h-[20px] px-1 inline-flex items-center justify-center rounded-md ${
+                                isToday ? "bg-accent text-canvas font-bold" : "text-fg-2"
+                              }`}
+                            >
+                              {cell.getDate()}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Mobile: thin bars (continuous for multi-day events), day tap opens the agenda */}
+                    <div
+                      aria-hidden="true"
+                      className="sm:hidden pointer-events-none absolute inset-x-0 top-[28px] grid grid-cols-7 gap-x-1 gap-y-[3px]"
+                      style={{ gridAutoRows: "4px" }}
+                    >
+                      {segs
+                        .filter((s) => s.lane < LANES_MOBILE)
+                        .map((s) => (
+                          <span
+                            key={`m-${s.event.id}-${s.col}`}
+                            className={`${s.continuesBefore ? "" : "ml-2 rounded-l-full"} ${s.continuesAfter ? "" : "mr-2 rounded-r-full"}`}
+                            style={{
+                              gridColumn: `${s.col + 1} / span ${s.span}`,
+                              gridRow: s.lane + 1,
+                              backgroundColor: calendarColor(s.event.calendar_name),
+                            }}
+                          />
                         ))}
-                        {dayEvents.length > 2 && (
-                          <span className="text-[9px] text-fg-2 pl-1">+{dayEvents.length - 2} más</span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+
+                    {/* Desktop: one bar per event and week, spanning the days it covers */}
+                    <div
+                      className="hidden sm:grid pointer-events-none absolute inset-x-0 top-[30px] grid-cols-7 gap-x-1.5 gap-y-[2px]"
+                      style={{ gridAutoRows: "17px" }}
+                    >
+                      {segs
+                        .filter((s) => s.lane < LANES_DESKTOP)
+                        .map((s) => {
+                          const color = calendarColor(s.event.calendar_name);
+                          const timed = !isAllDayEvent(s.event) && !s.continuesBefore && s.span === 1;
+                          return (
+                            <button
+                              key={`d-${s.event.id}-${s.col}`}
+                              type="button"
+                              title={`${s.event.title} · ${formatFullEventSpan(s.event, tz)}`}
+                              onClick={() => selectEvent(s.event, days[s.col])}
+                              className={`pointer-events-auto min-w-0 flex items-center gap-1 px-1 hover:bg-fg/[0.06] text-[10.5px] leading-none text-fg text-left truncate ${FOCUS} ${
+                                s.continuesBefore ? "rounded-l-none" : "ml-1 rounded-l-md"
+                              } ${s.continuesAfter ? "rounded-r-none" : "mr-1 rounded-r-md"} ${
+                                selectedEvent?.id === s.event.id ? "ring-1 ring-accent/60" : ""
+                              }`}
+                              style={{
+                                gridColumn: `${s.col + 1} / span ${s.span}`,
+                                gridRow: s.lane + 1,
+                                // Timed events read as a dot + time (light); all-day / multi-day ones as filled bars.
+                                backgroundColor: timed ? undefined : tint(color, 26),
+                                boxShadow: timed || s.continuesBefore ? undefined : `inset 2px 0 0 ${color}`,
+                              }}
+                            >
+                              {s.continuesBefore && <span className="text-fg-3 shrink-0">←</span>}
+                              {timed && <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: color }} aria-hidden="true" />}
+                              {timed && <span className="font-mono-tabular text-fg-3 shrink-0">{eventTime(s.event.start, tz).replace(/^0/, "")}</span>}
+                              <span className="truncate">{s.event.title}</span>
+                              {s.continuesAfter && <span className="ml-auto text-fg-3 shrink-0">→</span>}
+                            </button>
+                          );
+                        })}
+                      {hiddenDesktop.map((n, col) =>
+                        n > 0 ? (
+                          <span
+                            key={`more-${col}`}
+                            className="px-1.5 text-[10px] text-fg-2 leading-[17px] truncate"
+                            style={{ gridColumn: `${col + 1} / span 1`, gridRow: LANES_DESKTOP + 1 }}
+                          >
+                            +{n} más
+                          </span>
+                        ) : null,
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -513,54 +562,53 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                 return (
                   <div
                     key={iso}
-                    className={`rounded-2xl p-2.5 border min-h-[240px] flex flex-col gap-2 transition-colors duration-150 ${
-                      isSelected
-                        ? "border-sky-400/60 bg-sky-500/10"
-                        : "border-fg/10 bg-fg/[0.02] hover:border-fg/20"
+                    className={`rounded-2xl p-2.5 border sm:min-h-[240px] flex flex-col gap-2 transition-colors duration-150 ${
+                      isSelected ? "border-accent/50 bg-accent/[0.07]" : "border-line bg-fg/[0.02] hover:border-line-strong"
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => setSelectedDayIso(iso)}
-                      className="flex items-center justify-between border-b border-fg/10 pb-1.5 w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 rounded"
+                      className={`flex items-center justify-between border-b border-line pb-1.5 w-full text-left rounded ${FOCUS}`}
                     >
-                      <span className="text-[11px] uppercase text-fg-2">
-                        {WEEKDAY_SHORT_FMT.format(day)}
-                      </span>
+                      <span className="text-[11px] text-fg-2">{WEEKDAY_SHORT_FMT.format(day)}</span>
                       <span
-                        className={`text-xs font-mono-tabular px-1.5 py-0.5 rounded ${
-                          isToday ? "bg-sky-500 text-slate-950 font-bold" : "text-fg"
-                        }`}
+                        className={`text-xs font-mono-tabular px-1.5 py-0.5 rounded ${isToday ? "bg-accent text-canvas font-bold" : "text-fg"}`}
                       >
                         {day.getDate()}
                       </span>
                     </button>
                     <div className="space-y-1.5">
                       {dayEvs.length === 0 ? (
-                        <p className="text-[10px] text-fg-2">Libre</p>
+                        <p className="text-[11px] text-fg-3">Libre</p>
                       ) : (
-                        dayEvs.map((occ) => (
-                          <button
-                            key={`${occ.event.id}-${occ.dayIso}`}
-                            type="button"
-                            onClick={() => {
-                              setSelectedDayIso(iso);
-                              setSelectedEvent(occ.event);
-                            }}
-                            className="pressable w-full text-left p-1.5 rounded-lg text-[11px] text-fg hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-                            style={{
-                              backgroundColor: `${calendarColor(occ.event.calendar_name)}22`,
-                              borderLeft: `2px solid ${calendarColor(occ.event.calendar_name)}`,
-                            }}
-                          >
-                            <div className="font-mono-tabular text-[9.5px] text-fg-2 whitespace-nowrap overflow-hidden text-ellipsis">
-                              {formatOccurrenceTime(occ).split(" - ")[0]}
-                            </div>
-                            <div className="font-medium leading-snug line-clamp-2 break-words" title={occ.event.title}>
-                              {occ.event.title}
-                            </div>
-                          </button>
-                        ))
+                        dayEvs.map((occ) => {
+                          const color = calendarColor(occ.event.calendar_name);
+                          return (
+                            <button
+                              key={`${occ.event.id}-${occ.dayIso}`}
+                              type="button"
+                              onClick={() => selectEvent(occ.event, iso)}
+                              className={`pressable w-full text-left p-1.5 rounded-lg text-[11px] text-fg hover:brightness-110 ${FOCUS}`}
+                              style={{ backgroundColor: tint(color, 16), boxShadow: `inset 2px 0 0 ${color}` }}
+                            >
+                              <div className="text-[10px] text-fg-2 truncate">
+                                {isAllDayEvent(occ.event)
+                                  ? "Todo el día"
+                                  : occ.totalDays === 1
+                                    ? eventTime(occ.event.start, tz)
+                                    : occ.isStart
+                                      ? `Desde ${eventTime(occ.event.start, tz)}`
+                                      : occ.isEnd
+                                        ? `Hasta ${eventTime(occ.event.end, tz)}`
+                                        : "Todo el día"}
+                              </div>
+                              <div className="font-medium leading-snug line-clamp-2 break-words" title={occ.event.title}>
+                                {occ.event.title}
+                              </div>
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   </div>
@@ -573,17 +621,17 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
           {viewMode === "day" && (
             <div className="space-y-2.5">
               {(eventsByDay.get(toIsoDate(anchorDate)) || []).length === 0 ? (
-                <div className="glass-pill rounded-2xl p-8 text-center text-sm text-fg-2">
-                  Sin eventos para este día. Pulsa «Nuevo» para agendar algo.
+                <div className="rounded-2xl border border-dashed border-line p-8 text-center text-sm text-fg-2">
+                  Nada en el calendario este día. Pulsa «Nuevo» para añadir algo.
                 </div>
               ) : (
                 (eventsByDay.get(toIsoDate(anchorDate)) || []).map((occ) => (
                   <button
                     key={`${occ.event.id}-${occ.dayIso}`}
                     type="button"
-                    onClick={() => setSelectedEvent(occ.event)}
-                    className={`pressable w-full text-left glass-pill rounded-2xl p-4 flex items-start justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                      selectedEvent?.id === occ.event.id ? "border-sky-400/50 bg-sky-500/10" : "hover:border-fg/20"
+                    onClick={() => selectEvent(occ.event, occ.dayIso)}
+                    className={`pressable w-full text-left rounded-2xl border p-4 flex items-start justify-between gap-3 ${FOCUS} ${
+                      selectedEvent?.id === occ.event.id ? "border-accent/50 bg-accent/10" : "border-line bg-surface hover:border-line-strong"
                     }`}
                   >
                     <div className="space-y-1 min-w-0">
@@ -595,9 +643,9 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         />
                         <span className="text-sm font-semibold text-fg truncate">{occ.event.title}</span>
                       </div>
-                      <div className="text-xs font-mono-tabular text-ink-sky flex items-center gap-1.5">
+                      <div className="text-xs text-fg-2 flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        {formatOccurrenceTime(occ)}
+                        {formatOccurrenceTime(occ, tz)}
                       </div>
                       {occ.event.location && (
                         <div className="text-xs text-fg-2 flex items-center gap-1">
@@ -605,7 +653,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                         </div>
                       )}
                     </div>
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-fg/5 text-fg-2 shrink-0">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-fg/[0.05] text-fg-2 shrink-0">
                       {occ.event.calendar_name || "Calendario"}
                     </span>
                   </button>
@@ -627,7 +675,7 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                     key={mName}
                     type="button"
                     onClick={() => onChangeView("month", new Date(y, mIdx, 1))}
-                    className="pressable glass-pill rounded-2xl p-3 text-left hover:border-sky-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                    className={`pressable rounded-2xl border border-line bg-surface p-3 text-left hover:border-accent/40 ${FOCUS}`}
                   >
                     <div className="text-xs font-semibold text-fg mb-2">{mName}</div>
                     <div className="grid grid-cols-7 gap-0.5 text-[9px] text-center">
@@ -642,11 +690,13 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
                           <span
                             key={iso}
                             className={`rounded py-0.5 font-mono-tabular ${
-                              count >= 3
-                                ? "bg-sky-500 text-white font-bold"
-                                : count > 0
-                                  ? "bg-sky-500/25 text-ink-sky font-medium"
-                                  : "text-fg-2"
+                              iso === todayIso
+                                ? "bg-accent text-canvas font-bold"
+                                : count >= 3
+                                  ? "bg-accent/45 text-fg font-semibold"
+                                  : count > 0
+                                    ? "bg-accent/20 text-fg"
+                                    : "text-fg-3"
                             }`}
                           >
                             {dayNum}
@@ -661,68 +711,51 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
           )}
         </div>
 
-        {/* Right Detail Panel: Selected Day & Selected Event */}
-        <div className="glass-pill rounded-2xl p-4 flex flex-col gap-4 h-fit">
-          <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-fg/10">
-            <div>
-              <h3 className="text-[10.5px] uppercase tracking-wider text-fg-2">Agenda del día</h3>
-              <p className="font-display text-base font-semibold text-fg mt-0.5">
-                {capitalizeFirst(SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`)))}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCreateForm(true)}
-              className="pressable shrink-0 whitespace-nowrap text-[11px] px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-ink-sky hover:bg-sky-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
-            >
-              + Añadir
-            </button>
+        {/* Selected day + selected event */}
+        <section aria-label="Eventos del día" className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3">
+          <div className="pb-2.5 border-b border-line">
+            <SectionLabel>Eventos del día</SectionLabel>
+            <p className="font-display text-base font-semibold text-fg mt-1">
+              {capitalizeFirst(SHORT_DAY_FMT.format(new Date(`${selectedDayIso}T12:00:00`)))}
+            </p>
           </div>
 
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+          <div className="space-y-2">
             {selectedDayEvents.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-fg/10 px-3 py-5 text-center">
-                <p className="text-xs text-fg-2">Día despejado · sin eventos programados.</p>
-              </div>
+              <p className="rounded-xl border border-dashed border-line px-3 py-5 text-center text-xs text-fg-2">Día despejado.</p>
             ) : (
               selectedDayEvents.map((occ) => {
                 const startMs = Date.parse(occ.event.start);
                 const endMs = Date.parse(occ.event.end);
                 const mins = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.round((endMs - startMs) / 60000) : 0;
                 const durLabel =
-                  mins > 0 && mins < 1440
+                  mins > 0 && mins < 1440 && occ.totalDays === 1
                     ? mins >= 60
-                      ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}`
-                      : `${mins}m`
+                      ? `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ""}`
+                      : `${mins} min`
                     : null;
                 return (
                   <button
                     key={`${occ.event.id}-${occ.dayIso}`}
                     type="button"
                     onClick={() => setSelectedEvent(occ.event)}
-                    className={`pressable w-full text-left rounded-xl p-2.5 border text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                      selectedEvent?.id === occ.event.id
-                        ? "border-sky-400/55 bg-sky-500/15"
-                        : "border-fg/10 bg-fg/[0.02] hover:border-fg/25"
+                    className={`pressable w-full text-left rounded-xl p-2.5 border text-xs ${FOCUS} ${
+                      selectedEvent?.id === occ.event.id ? "border-accent/55 bg-accent/10" : "border-line bg-fg/[0.02] hover:border-line-strong"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono-tabular text-[11px] text-ink-sky flex items-center gap-1.5">
+                      <span className="text-[11px] text-fg-2 flex items-center gap-1.5 min-w-0">
                         <span
                           aria-hidden="true"
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: calendarColor(occ.event.calendar_name) }}
                         />
-                        {formatOccurrenceTime(occ)}
+                        <span className="truncate">{formatOccurrenceTime(occ, tz)}</span>
                       </span>
-                      {durLabel && (
-                        <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-fg/[0.05] text-fg-2">
-                          {durLabel}
-                        </span>
-                      )}
+                      {durLabel && <span className="font-mono-tabular text-[10px] px-1.5 py-0.5 rounded bg-fg/[0.05] text-fg-2 shrink-0">{durLabel}</span>}
                     </div>
                     <div className="font-medium text-fg mt-1 leading-snug">{occ.event.title}</div>
-                    {occ.event.calendar_name && <div className="text-[10px] text-fg-2 mt-0.5">{occ.event.calendar_name}</div>}
+                    {occ.event.calendar_name && <div className="text-[10.5px] text-fg-3 mt-0.5">{occ.event.calendar_name}</div>}
                   </button>
                 );
               })
@@ -730,41 +763,51 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
           </div>
 
           {selectedEvent && (
-            <div className="border-t border-fg/10 pt-3.5 space-y-2.5">
+            <div className="border-t border-line pt-3 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="text-[10px] uppercase tracking-wider text-fg-2">Detalle del evento</span>
-                  <h4 className="text-sm font-semibold text-fg mt-0.5 leading-snug">{selectedEvent.title}</h4>
+                  <SectionLabel>Detalle</SectionLabel>
+                  <h4 className="text-sm font-semibold text-fg mt-1 leading-snug">{selectedEvent.title}</h4>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon={Trash2}
                   onClick={() => onAskClaudiaDelete(selectedEvent)}
-                  className="pressable shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-ink-rose text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
-                  title="Solicitar eliminación con confirmación"
+                  title="Pedir a Ian que lo borre (te pedirá confirmación)"
+                  className="shrink-0"
                 >
-                  <Trash2 className="w-3 h-3" aria-hidden="true" /> Borrar
-                </button>
+                  Borrar
+                </Button>
               </div>
-              <div className="rounded-xl bg-fg/[0.025] border border-fg/8 px-3 py-2 space-y-1.5 text-xs">
-                <p className="font-mono-tabular text-ink-sky flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{formatFullEventSpan(selectedEvent)} · {selectedEvent.calendar_name}</span>
+              <div className="rounded-xl bg-well border border-line px-3 py-2 space-y-1.5 text-xs">
+                <p className="text-fg flex items-start gap-1.5">
+                  <Clock className="w-3.5 h-3.5 shrink-0 mt-px text-fg-2" aria-hidden="true" />
+                  <span>{formatFullEventSpan(selectedEvent, tz)}</span>
                 </p>
+                {selectedEvent.calendar_name && (
+                  <p className="text-fg-2 flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="w-2 h-2 mx-[3px] rounded-full shrink-0"
+                      style={{ backgroundColor: calendarColor(selectedEvent.calendar_name) }}
+                    />
+                    {selectedEvent.calendar_name}
+                  </p>
+                )}
                 {selectedEvent.location && (
                   <p className="text-fg-2 flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-fg-2" aria-hidden="true" />
+                    <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>{selectedEvent.location}</span>
                   </p>
                 )}
               </div>
               {selectedEvent.description && (
-                <p className="text-xs text-fg-2 whitespace-pre-wrap leading-relaxed bg-fg/[0.02] rounded-xl p-2.5 border border-fg/8">
-                  {selectedEvent.description}
-                </p>
+                <p className="text-xs text-fg-2 whitespace-pre-wrap leading-relaxed">{selectedEvent.description}</p>
               )}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </DrawerShell>
   );

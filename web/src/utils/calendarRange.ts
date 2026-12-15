@@ -1,4 +1,11 @@
 import type { CalendarEventItem } from "../types";
+import { fmtDay, fmtTime } from "./format";
+
+/**
+ * Calendar maths. Every day bucket and every hour is computed in the calendar's timezone
+ * (`CalendarResponse.timezone`, e.g. Europe/Dublin), never the browser's and never by slicing the
+ * ISO string: an event saved as "18:00+01:00" is 17:00 in Dublin, and that is what every screen says.
+ */
 
 export interface ExpandedCalendarOccurrence {
   event: CalendarEventItem;
@@ -9,6 +16,7 @@ export interface ExpandedCalendarOccurrence {
   isEnd: boolean;
 }
 
+/** Local calendar date of a Date built from local parts (grid cells, anchors). */
 export function toIsoDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -16,52 +24,64 @@ export function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-function parseYmdAtNoon(ymd: string): Date {
-  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
-  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+/** "YYYY-MM-DD" of an instant as seen in `timeZone` (browser zone when omitted). */
+export function dayKeyInZone(d: Date, timeZone?: string): string {
+  try {
+    return d.toLocaleDateString("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  } catch {
+    return toIsoDate(d);
+  }
 }
 
-/**
- * Expand a single or multi-day event across every inclusive calendar date it spans.
- * Handles Google Calendar's exclusive `end` date for all-day events and midnight boundaries for timed events.
- */
-export function expandEventToDays(ev: CalendarEventItem): ExpandedCalendarOccurrence[] {
+/** Today's date in the calendar's timezone. */
+export function todayInZone(timeZone?: string): string {
+  return dayKeyInZone(new Date(), timeZone);
+}
+
+export function isAllDayEvent(ev: CalendarEventItem): boolean {
+  return (ev.start || "").trim().length === 10;
+}
+
+function addDays(ymd: string, n: number): string {
+  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + n));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** Inclusive first/last calendar day of an event, in the calendar's timezone. */
+export function eventDayRange(ev: CalendarEventItem, timeZone?: string): { first: string; last: string } | null {
   const startRaw = (ev.start || "").trim();
   const endRaw = (ev.end || startRaw).trim();
-  if (!startRaw) return [];
+  if (!startRaw) return null;
 
-  const isAllDay = startRaw.length === 10;
-  let firstDay: Date;
-  let lastDay: Date;
-
-  if (isAllDay) {
-    firstDay = parseYmdAtNoon(startRaw);
-    const parsedEnd = parseYmdAtNoon(endRaw);
-    // Google Calendar all-day `end` is exclusive (e.g. 2026-12-19..2026-12-22 means Dec 19, 20, 21)
-    parsedEnd.setDate(parsedEnd.getDate() - 1);
-    lastDay = parsedEnd < firstDay ? firstDay : parsedEnd;
-  } else {
-    const startDt = new Date(startRaw);
-    const endDt = new Date(endRaw);
-    if (Number.isNaN(startDt.getTime())) {
-      const fallback = startRaw.slice(0, 10);
-      return [{ event: ev, dayIso: fallback, dayIndex: 1, totalDays: 1, isStart: true, isEnd: true }];
-    }
-    firstDay = parseYmdAtNoon(toIsoDate(startDt));
-    const endMs = Number.isNaN(endDt.getTime()) ? startDt.getTime() : endDt.getTime();
-    // Subtract 1ms when end > start so ending cleanly at 00:00 doesn't bleed into the next day
-    const adjustedEnd = new Date(endMs > startDt.getTime() ? endMs - 1 : startDt.getTime());
-    lastDay = parseYmdAtNoon(toIsoDate(adjustedEnd));
-    if (lastDay < firstDay) lastDay = firstDay;
+  if (startRaw.length === 10) {
+    // Google Calendar all-day `end` is exclusive (2026-12-19..2026-12-22 means Dec 19, 20, 21).
+    const first = startRaw;
+    const last = endRaw.length >= 10 ? addDays(endRaw.slice(0, 10), -1) : first;
+    return { first, last: last < first ? first : last };
   }
 
+  const startDt = new Date(startRaw);
+  if (Number.isNaN(startDt.getTime())) {
+    const fallback = startRaw.slice(0, 10);
+    return { first: fallback, last: fallback };
+  }
+  const endDt = new Date(endRaw);
+  const endMs = Number.isNaN(endDt.getTime()) ? startDt.getTime() : endDt.getTime();
+  // 1 ms back when end > start so an event ending at 00:00 does not bleed into the next day.
+  const adjustedEnd = new Date(endMs > startDt.getTime() ? endMs - 1 : startDt.getTime());
+  const first = dayKeyInZone(startDt, timeZone);
+  const last = dayKeyInZone(adjustedEnd, timeZone);
+  return { first, last: last < first ? first : last };
+}
+
+/** Expand a single or multi-day event across every inclusive calendar date it spans. */
+export function expandEventToDays(ev: CalendarEventItem, timeZone?: string): ExpandedCalendarOccurrence[] {
+  const range = eventDayRange(ev, timeZone);
+  if (!range) return [];
   const days: string[] = [];
-  const cursor = new Date(firstDay);
   const MAX_DAYS = 366;
-  while (cursor <= lastDay && days.length < MAX_DAYS) {
-    days.push(toIsoDate(cursor));
-    cursor.setDate(cursor.getDate() + 1);
-  }
+  for (let cur = range.first; cur <= range.last && days.length < MAX_DAYS; cur = addDays(cur, 1)) days.push(cur);
 
   const total = days.length;
   return days.map((dayIso, idx) => ({
@@ -74,30 +94,37 @@ export function expandEventToDays(ev: CalendarEventItem): ExpandedCalendarOccurr
   }));
 }
 
-export function formatOccurrenceTime(occ: ExpandedCalendarOccurrence): string {
-  const { event, dayIndex, totalDays, isStart, isEnd } = occ;
-  const isAllDay = event.start.length === 10;
-
-  if (totalDays <= 1) {
-    return isAllDay ? "Todo el día" : `${event.start.slice(11, 16)} - ${event.end.slice(11, 16)}`;
-  }
-
-  const spanBadge = `Día ${dayIndex}/${totalDays}`;
-  if (isAllDay) return `Todo el día · ${spanBadge}`;
-  if (isStart) return `Desde ${event.start.slice(11, 16)} · ${spanBadge}`;
-  if (isEnd) return `Hasta ${event.end.slice(11, 16)} · ${spanBadge}`;
-  return `Todo el día · ${spanBadge}`;
+/** "17:00" in the calendar's timezone. */
+export function eventTime(iso: string, timeZone?: string): string {
+  return iso && iso.length > 10 ? fmtTime(iso, timeZone) : "";
 }
 
-export function formatFullEventSpan(ev: CalendarEventItem): string {
-  const occs = expandEventToDays(ev);
-  if (occs.length <= 1) {
-    return ev.start.length === 10 ? "Todo el día" : `${ev.start.slice(11, 16)} - ${ev.end.slice(11, 16)}`;
+/** What a day shows for one occurrence: "17:00 – 18:00", "Todo el día", "Desde 17:00 · día 1 de 28"… */
+export function formatOccurrenceTime(occ: ExpandedCalendarOccurrence, timeZone?: string): string {
+  const { event, dayIndex, totalDays, isStart, isEnd } = occ;
+  const allDay = isAllDayEvent(event);
+
+  if (totalDays <= 1) {
+    return allDay ? "Todo el día" : `${eventTime(event.start, timeZone)} – ${eventTime(event.end, timeZone)}`;
   }
-  const firstIso = occs[0].dayIso;
-  const lastIso = occs[occs.length - 1].dayIso;
-  if (ev.start.length === 10) {
-    return `${firstIso} -> ${lastIso} (${occs.length} días)`;
+
+  const span = `día ${dayIndex} de ${totalDays}`;
+  if (allDay) return `Todo el día · ${span}`;
+  if (isStart) return `Desde ${eventTime(event.start, timeZone)} · ${span}`;
+  if (isEnd) return `Hasta ${eventTime(event.end, timeZone)} · ${span}`;
+  return `Todo el día · ${span}`;
+}
+
+/** Whole span of an event for the detail card: "mar 15 dic, 17:00 → lun 11 ene, 22:00". */
+export function formatFullEventSpan(ev: CalendarEventItem, timeZone?: string): string {
+  const range = eventDayRange(ev, timeZone);
+  if (!range) return "";
+  const allDay = isAllDayEvent(ev);
+  if (range.first === range.last) {
+    const day = fmtDay(range.first);
+    return allDay ? `${day} · todo el día` : `${day} · ${eventTime(ev.start, timeZone)} – ${eventTime(ev.end, timeZone)}`;
   }
-  return `${firstIso} ${ev.start.slice(11, 16)} -> ${lastIso} ${ev.end.slice(11, 16)}`;
+  const days = expandEventToDays(ev, timeZone).length;
+  if (allDay) return `${fmtDay(range.first)} → ${fmtDay(range.last)} (${days} días)`;
+  return `${fmtDay(range.first)}, ${eventTime(ev.start, timeZone)} → ${fmtDay(range.last)}, ${eventTime(ev.end, timeZone)}`;
 }

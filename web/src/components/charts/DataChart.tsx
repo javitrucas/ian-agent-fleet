@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { Table2 } from "lucide-react";
 import { useDocumentTheme } from "../../hooks/useDocumentTheme";
@@ -6,10 +6,10 @@ import { ensureTeatroThemes } from "../artifacts/EChartsArtifact";
 import { prefersReducedMotion } from "../../utils/sanitize";
 
 /**
- * Chart colours, validated with the dataviz validator against this app's chart surfaces
- * (dark #14121a, light #faf7f0): slots 1-3 pass band / chroma / CVD (ΔE ≥ 12.6) / normal-vision
- * in both modes. Light slots 2-3 sit below 3:1 contrast, so every chart ships a table view.
- * Order is fixed: colour follows the series, never its rank.
+ * One warm palette for every app-built chart (Vida, Finanzas): the series read the theme's CSS
+ * variables at draw time (accent amber, terracotta, sand), so dark and light stay right without
+ * per-theme hex values. Order is fixed: colour follows the series, never its rank. Every chart
+ * also ships a table view, so colour is never the only way to read it.
  */
 export interface ChartPalette {
   series: [string, string, string];
@@ -21,30 +21,40 @@ export interface ChartPalette {
   inkSecondary: string;
   grid: string;
   surface: string;
+  /** Soft fill under a series (bar tracks, hover shadow). */
+  track: string;
 }
 
-const DARK: ChartPalette = {
-  series: ["#338ced", "#e76624", "#00a888"],
-  muted: "#8a8494",
-  critical: "#dc3c3d",
-  ink: "#f6f1e7",
-  inkSecondary: "#b9b0a2",
-  grid: "rgba(246, 241, 231, 0.07)",
-  surface: "#14121a",
-};
+/** Read a theme variable now (charts must re-read it when the theme changes). */
+export function cssVar(name: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
 
-const LIGHT: ChartPalette = {
-  series: ["#257de0", "#f47230", "#00b894"],
-  muted: "#8f877c",
-  critical: "#dc3c3d",
-  ink: "#1c1917",
-  inkSecondary: "#57534e",
-  grid: "rgba(28, 25, 23, 0.09)",
-  surface: "#faf7f0",
-};
+/** Current warm palette from the theme tokens. */
+export function readChartPalette(): ChartPalette {
+  return {
+    series: [
+      cssVar("--accent-amber", "#e89b48"),
+      cssVar("--accent-terracotta", "#df6c4f"),
+      cssVar("--ink-amber", "#fde68a"),
+    ],
+    muted: cssVar("--text-muted", "#8a8174"),
+    critical: cssVar("--ink-rose", "#fda4af"),
+    ink: cssVar("--chart-label", "#f6f1e7"),
+    inkSecondary: cssVar("--chart-tick", "#b9b0a2"),
+    grid: cssVar("--chart-grid", "rgba(246, 241, 231, 0.07)"),
+    surface: cssVar("--surface-select", "#18161e"),
+    track: cssVar("--chart-bar-track", "rgba(246, 241, 231, 0.08)"),
+  };
+}
 
+/** The palette for the current theme; recomputed when `<html data-theme>` changes. */
 export function useChartPalette(): ChartPalette {
-  return useDocumentTheme() === "light" ? LIGHT : DARK;
+  const theme = useDocumentTheme();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => readChartPalette(), [theme]);
 }
 
 export interface ChartTable {
@@ -101,7 +111,7 @@ export const DataChart: React.FC<DataChartProps> = ({ title, subtitle, option, t
           type="button"
           onClick={() => setShowTable((v) => !v)}
           aria-pressed={showTable}
-          className="pressable shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-2 hover:text-fg hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+          className="pressable shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-fg-2 hover:text-fg hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
         >
           <Table2 className="w-3 h-3" aria-hidden="true" />
           {showTable ? "Gráfica" : "Tabla"}
@@ -145,7 +155,7 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 
 /** "2026-12-14" → "14 dic" (from the string itself, never a shifted Date). */
 export function shortDay(iso: string): string {
-  const [, m, d] = iso.split("-").map(Number);
+  const [, m, d] = iso.slice(0, 10).split("-").map(Number);
   return `${d} ${MONTHS[(m || 1) - 1]}`;
 }
 
@@ -172,7 +182,7 @@ export function valueAxis(p: ChartPalette, formatter?: (v: number) => string): R
   return {
     type: "value",
     splitNumber: 3,
-    axisLabel: { color: p.inkSecondary, fontSize: 10, ...(formatter ? { formatter } : {}) },
+    axisLabel: { color: p.inkSecondary, fontSize: 10, formatter: formatter ?? ((v: number) => fmtNumber(v)) },
     splitLine: { lineStyle: { color: p.grid, type: "dashed" } },
   };
 }

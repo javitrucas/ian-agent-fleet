@@ -14,6 +14,8 @@ import {
   valueAxis,
   type ChartPalette,
 } from "../../components/charts/DataChart";
+import { Card, SectionLabel } from "../../components/ui/kit";
+import { fmtMoney } from "../../utils/format";
 
 export interface LifeSeries {
   now: { date: string; timezone: string };
@@ -54,19 +56,18 @@ function weekdayShort(iso: string): string {
 
 const eur = (v: number) => `${fmtNumber(v)} €`;
 
-const ChartCard: React.FC<{ title: string; icon: React.ReactNode; children: React.ReactNode; className?: string }> = ({
+const ChartCard: React.FC<{ title: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode; className?: string }> = ({
   title,
   icon,
   children,
   className = "",
 }) => (
-  <section className={`glass-pill rounded-3xl p-4 sm:p-5 flex flex-col gap-4 min-w-0 ${className}`}>
-    <h2 className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-fg-2">
-      {icon}
-      {title}
+  <Card className={`p-4 flex flex-col gap-4 min-w-0 ${className}`}>
+    <h2>
+      <SectionLabel icon={icon}>{title}</SectionLabel>
     </h2>
     {children}
-  </section>
+  </Card>
 );
 
 function categoryOption(p: ChartPalette, cats: Array<{ category: string; total_eur: number }>) {
@@ -167,7 +168,7 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
       grid: baseGrid({ top: 18 }),
       tooltip: {
         trigger: "axis",
-        axisPointer: { type: "shadow", shadowStyle: { color: "rgba(255,255,255,0.04)" } },
+        axisPointer: { type: "shadow", shadowStyle: { color: p.track } },
         formatter: (params: Array<{ dataIndex: number }>) => {
           const w = weeks[params[0]?.dataIndex ?? 0];
           if (!w) return "";
@@ -175,7 +176,7 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
             .sort((a, b) => b[1] - a[1])
             .map(([k, v]) => `${k}: ${v} min`)
             .join("<br/>");
-          return `Semana del ${shortDay(w.week_start)}<br/><b>${w.minutes} min</b> · ${w.sessions} sesiones${sports ? `<br/>${sports}` : ""}`;
+          return `Semana del ${shortDay(w.week_start)}<br/><b>${w.minutes} min</b> · ${w.sessions} ${w.sessions === 1 ? "sesión" : "sesiones"}${sports ? `<br/>${sports}` : ""}`;
         },
       },
       xAxis: dayAxis(p, weeks.map((w) => shortDay(w.week_start))),
@@ -233,9 +234,9 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
   const costOption = useMemo(
     () => ({
       grid: baseGrid(),
-      tooltip: axisTooltip(p, (v) => `${v.toLocaleString("es-ES", { maximumFractionDigits: 3 })} $`),
+      tooltip: axisTooltip(p, (v) => fmtMoney(v, "USD")),
       xAxis: dayAxis(p, usageLabels),
-      yAxis: valueAxis(p, (v) => `${v.toLocaleString("es-ES", { maximumFractionDigits: 2 })} $`),
+      yAxis: valueAxis(p, (v) => fmtMoney(v, "USD", v && Math.abs(v) < 1 ? 2 : 0)),
       series: [barSeries("Coste estimado", usage.map((d) => d.cost_usd), p.series[0], { barMaxWidth: 12 })],
     }),
     [usage, usageLabels, p],
@@ -247,19 +248,19 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
   return (
     <div className="space-y-3">
       <h2 className="font-display text-lg text-fg flex items-center gap-2">
-        <TrendingUp className="w-4 h-4 text-ink-amber" aria-hidden="true" />
+        <TrendingUp className="w-4 h-4 text-accent" aria-hidden="true" />
         Tendencias
       </h2>
-      <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start">
         {spending && (topCats.length > 0 || cumulative) && (
-          <ChartCard title="Gasto" icon={<Wallet className="w-3.5 h-3.5" aria-hidden="true" />} className="md:col-span-2 xl:col-span-1">
+          <ChartCard title="Gasto" icon={Wallet} className="md:col-span-2 xl:col-span-1">
             {topCats.length > 0 && (
               <DataChart
                 title={`Gasto por categoría · ${monthName(spending.month)}`}
                 subtitle="Sin inversión"
                 option={categoryOption(p, topCats)}
                 height={Math.max(120, topCats.length * 28 + 16)}
-                table={{ columns: ["Categoría", "€"], rows: spending.by_category.map((c) => [c.category, fmtNumber(c.total_eur, 2)]) }}
+                table={{ columns: ["Categoría", "Importe"], rows: spending.by_category.map((c) => [c.category, fmtMoney(c.total_eur)]) }}
               />
             )}
             {cumulative && (
@@ -281,7 +282,7 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
         )}
 
         {healthCharts.length > 0 && (
-          <ChartCard title="Salud · últimos 14 días" icon={<Heart className="w-3.5 h-3.5" aria-hidden="true" />}>
+          <ChartCard title="Salud · últimos 14 días" icon={Heart}>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-4">
               {healthCharts.map((c) => (
                 <DataChart
@@ -289,7 +290,7 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
                   title={c.title}
                   option={c.option}
                   height={120}
-                  table={{ columns: ["Día", c.title], rows: health.map((d, i) => [d.date, c.data[i] === null ? null : c.fmt(c.data[i] as number)]) }}
+                  table={{ columns: ["Día", c.title], rows: health.map((d, i) => [shortDay(d.date), c.data[i] === null ? null : c.fmt(c.data[i] as number)]) }}
                 />
               ))}
             </div>
@@ -297,52 +298,52 @@ export const LifeCharts: React.FC<{ series: LifeSeries }> = ({ series }) => {
         )}
 
         {weeks.some((w) => w.sessions > 0) && (
-          <ChartCard title="Entrenos por semana" icon={<Activity className="w-3.5 h-3.5" aria-hidden="true" />}>
+          <ChartCard title="Entrenos por semana" icon={Activity}>
             <DataChart
               title="Minutos de entreno por semana"
               subtitle="Últimas 8 semanas · semana que empieza el lunes"
               option={workoutsOption}
               table={{
                 columns: ["Semana", "Minutos", "Sesiones"],
-                rows: weeks.map((w) => [w.week_start, w.minutes, w.sessions]),
+                rows: weeks.map((w) => [shortDay(w.week_start), w.minutes, w.sessions]),
               }}
             />
           </ChartCard>
         )}
 
         {fc && tempOption && rainOption && (
-          <ChartCard title={`Previsión · ${fc.location}`} icon={<CloudRain className="w-3.5 h-3.5" aria-hidden="true" />}>
+          <ChartCard title={`Previsión · ${fc.location}`} icon={CloudRain}>
             <DataChart
               title="Temperatura máxima y mínima (°C)"
               option={tempOption}
               height={150}
               table={{
                 columns: ["Día", "Máx", "Mín"],
-                rows: fc.days.map((d) => [d.date, d.temp_max_c ?? null, d.temp_min_c ?? null]),
+                rows: fc.days.map((d) => [weekdayShort(d.date), d.temp_max_c ?? null, d.temp_min_c ?? null]),
               }}
             />
             <DataChart
               title="Probabilidad de lluvia (%)"
               option={rainOption}
               height={110}
-              table={{ columns: ["Día", "% lluvia"], rows: fc.days.map((d) => [d.date, d.precipitation_prob_max_pct ?? null]) }}
+              table={{ columns: ["Día", "% lluvia"], rows: fc.days.map((d) => [weekdayShort(d.date), d.precipitation_prob_max_pct ?? null]) }}
             />
           </ChartCard>
         )}
 
         {usage.length > 0 && (
-          <ChartCard title="Uso de Ian · 14 días" icon={<Bot className="w-3.5 h-3.5" aria-hidden="true" />}>
+          <ChartCard title="Uso de Ian · 14 días" icon={Bot}>
             <DataChart
               title="Turnos por día"
               option={turnsOption}
               height={130}
-              table={{ columns: ["Día", "Turnos"], rows: usage.map((d) => [d.date, d.turns]) }}
+              table={{ columns: ["Día", "Turnos"], rows: usage.map((d) => [shortDay(d.date), d.turns]) }}
             />
             <DataChart
               title="Coste estimado por día (USD)"
               option={costOption}
               height={130}
-              table={{ columns: ["Día", "Coste $"], rows: usage.map((d) => [d.date, d.cost_usd]) }}
+              table={{ columns: ["Día", "Coste"], rows: usage.map((d) => [shortDay(d.date), fmtMoney(d.cost_usd, "USD")]) }}
             />
           </ChartCard>
         )}

@@ -1446,6 +1446,8 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         return {
             **notif_data,
             "reminders": reminders,
+            # The web formats every date in the user's timezone (the calendar's), never the browser's.
+            "timezone": str(getattr(container.settings, "timezone", "") or "UTC"),
         }
 
     # --- Web Push (installed app on the iPhone) ---------------------------------------------

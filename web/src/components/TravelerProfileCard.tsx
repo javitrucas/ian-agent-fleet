@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Check, Plane, RefreshCw, ShieldCheck } from "lucide-react";
+import { Button, IconButton, SectionLabel } from "./ui/kit";
 import {
   EMPTY_TRAVELER_PROFILE,
   type TravelerProfile,
@@ -31,7 +32,7 @@ const FIELDS: FieldDef[] = [
 ];
 
 const INPUT_CLASS =
-  "w-full rounded-lg bg-fg/5 border border-fg/15 px-2.5 py-1.5 text-[11px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75";
+  "w-full rounded-xl bg-well border border-line px-3 min-h-[38px] py-2 text-[13px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
 
 /**
  * Settings card to edit Elias's traveler profile (data he may use to fill booking forms).
@@ -100,31 +101,21 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
   };
 
   return (
-    <section className="pt-5 border-t border-fg/10 space-y-3" aria-labelledby="traveler-profile-title">
+    <section className="pt-5 border-t border-line space-y-3" aria-labelledby="traveler-profile-title">
       <div className="flex items-center justify-between gap-2">
-        <h3
-          id="traveler-profile-title"
-          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-fg-2"
-        >
-          <Plane className="w-3.5 h-3.5 text-ink-amber" aria-hidden="true" />
-          <span>Perfil de viajero (Elias)</span>
+        <h3 id="traveler-profile-title" className="min-w-0 flex-1">
+          <SectionLabel icon={Plane}>Perfil de viajero (Elias)</SectionLabel>
         </h3>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          aria-label="Recargar perfil de viajero"
-          className="pressable p-1.5 rounded-lg text-fg-2 hover:text-fg hover:bg-fg/5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-        </button>
+        <IconButton label="Recargar perfil de viajero" onClick={() => void load()} disabled={loading}>
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+        </IconButton>
       </div>
 
-      <p className="text-[11px] text-fg-2 leading-relaxed">
+      <p className="text-xs text-fg-2 leading-relaxed">
         Elias usa estos datos para rellenar reservas y compras hasta el paso de pago. El pago lo haces tú.
       </p>
 
-      <div className="flex items-start gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/[0.06] px-2.5 py-2 text-[11px] text-ink-emerald">
+      <div className="flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2 text-xs text-ink-emerald">
         <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
         <span>
           Nunca se guardan datos de pago (tarjetas, IBAN) ni documentos de identidad (DNI, NIE, pasaporte). Esos los
@@ -132,9 +123,9 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {FIELDS.map((f) => (
-          <label key={f.key} className="space-y-1 text-[11px] text-fg-2">
+          <label key={f.key} className="space-y-1 text-xs text-fg-2">
             <span>{f.label}</span>
             <input
               type={f.type || "text"}
@@ -157,7 +148,7 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
         ))}
       </div>
 
-      <label className="block space-y-1 text-[11px] text-fg-2">
+      <label className="block space-y-1 text-xs text-fg-2">
         <span>Notas (preferencias: ventanilla, equipaje, cadenas hoteleras…)</span>
         <textarea
           value={profile.notes}
@@ -171,25 +162,20 @@ export function TravelerProfileCard({ authToken }: TravelerProfileCardProps) {
       </label>
 
       {error && (
-        <div role="alert" className="text-[11px] text-ink-rose">
+        <div role="alert" className="text-xs text-ink-rose">
           {error}
         </div>
       )}
 
       <div className="flex items-center justify-end gap-2">
         {saved && !error && (
-          <span className="flex items-center gap-1 text-[11px] text-ink-emerald" role="status">
+          <span className="flex items-center gap-1 text-xs text-ink-emerald" role="status">
             <Check className="w-3.5 h-3.5" aria-hidden="true" /> Guardado
           </span>
         )}
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving || loading}
-          className="pressable py-1.5 px-3 rounded-full text-xs font-medium bg-amber-500/15 text-ink-amber border border-amber-400/30 hover:bg-amber-500/25 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
-        >
+        <Button variant="primary" onClick={() => void save()} disabled={saving || loading}>
           {saving ? "Guardando…" : "Guardar perfil"}
-        </button>
+        </Button>
       </div>
     </section>
   );
