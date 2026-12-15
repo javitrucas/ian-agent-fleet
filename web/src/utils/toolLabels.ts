@@ -56,6 +56,9 @@ const TOOL_LABELS: Record<string, string> = {
   // memoria
   list_active_preferences: "repasando tus preferencias",
   search_memories: "buscando en la memoria",
+  recordar: "recordando",
+  guardar: "guardando en la memoria",
+  quien_sabe: "mirando quién sabe qué",
   save_preference: "guardando la preferencia",
   supersede_preference: "actualizando la preferencia",
   save_fact_memory: "memorizando el dato",

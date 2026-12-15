@@ -73,6 +73,7 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "vault_overview", "list_notes", "list_tags", "search_notes", "read_note", "find_semantic_candidates",
         # Memory / reminders (read)
         "list_active_preferences", "search_memories", "recall_recent_days", "list_reminders",
+        "recordar", "quien_sabe",
         # Schedules (read)
         "list_schedules",
     }
@@ -109,6 +110,7 @@ TAINT_GATED_TOOLS: frozenset[str] = frozenset(
         # Long-term memory poisoning
         "save_preference",
         "save_fact_memory",
+        "guardar",
         # Fleet configuration
         "set_agent_model",
         # Expenses sheet (append only; free otherwise to keep logging frictionless)

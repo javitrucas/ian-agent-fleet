@@ -912,6 +912,92 @@ class Database:
                 item.pop("embedding", None)
         return items
 
+    # --- Vault-backed memory (the notes are the truth; these rows are their index) ---
+
+    def semantic_memory_versions(self, fact_key_or_id: str | int) -> list[dict[str, Any]]:
+        """All versions of a fact (newest first), by key or by the id of any version."""
+        key = str(fact_key_or_id).strip()
+        with self._lock:
+            if key.isdigit():
+                row = self._conn.execute("SELECT fact_key FROM semantic_memories WHERE id = ?", (int(key),)).fetchone()
+                if row is None:
+                    return []
+                key = str(row["fact_key"])
+            rows = self._conn.execute(
+                "SELECT * FROM semantic_memories WHERE fact_key = ? ORDER BY id DESC",
+                (key.lower().replace(" ", "_"),),
+            ).fetchall()
+        items = [self._hydrate_semantic_memory(r) for r in rows]
+        for item in items:
+            item.pop("embedding", None)
+        return items
+
+    def preference_versions(self, pref_key_or_id: str | int) -> list[dict[str, Any]]:
+        """All versions of a rule (newest first), by key or by the id of any version."""
+        key = str(pref_key_or_id).strip()
+        with self._lock:
+            if key.isdigit():
+                row = self._conn.execute("SELECT pref_key FROM learned_preferences WHERE id = ?", (int(key),)).fetchone()
+                if row is None:
+                    return []
+                key = str(row["pref_key"])
+            rows = self._conn.execute(
+                "SELECT * FROM learned_preferences WHERE pref_key = ? ORDER BY id DESC",
+                (key.lower().replace(" ", "_"),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_semantic_memory_from_note(
+        self,
+        memory_id: int,
+        *,
+        summary: str,
+        details: str,
+        category: str,
+        tags: list[str],
+        confidence: float | None,
+        embedding: list[float] | None,
+        obsidian_path: str,
+    ) -> None:
+        """In-place correction made by the user in the note (not a new version)."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                UPDATE semantic_memories
+                SET summary = ?, details = ?, category = ?, tags_json = ?,
+                    confidence = COALESCE(?, confidence), obsidian_path = ?,
+                    embedding_json = CASE WHEN ? != '[]' THEN ? ELSE embedding_json END,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    summary.strip(),
+                    details.strip(),
+                    category.strip().lower() or "contexto",
+                    json.dumps(tags, ensure_ascii=False),
+                    confidence,
+                    obsidian_path,
+                    json.dumps([float(x) for x in (embedding or [])]),
+                    json.dumps([float(x) for x in (embedding or [])]),
+                    _utc_now_iso(),
+                    int(memory_id),
+                ),
+            )
+
+    def update_preference_from_note(
+        self, pref_id: int, *, scope: str, rule_text: str, reason: str, confidence: float | None
+    ) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                UPDATE learned_preferences
+                SET scope = ?, rule_text = ?, reason = CASE WHEN ? != '' THEN ? ELSE reason END,
+                    confidence = COALESCE(?, confidence), updated_at = ?
+                WHERE id = ?
+                """,
+                (scope, rule_text.strip(), reason.strip(), reason.strip(), confidence, _utc_now_iso(), int(pref_id)),
+            )
+
 
     def get_session_tts_mode(self, session_id: str) -> str | None:
         with self._lock:

@@ -2354,10 +2354,17 @@ class OrchestratorService:
 
         def _worker() -> None:
             try:
+                transactive = getattr(self.memory_store, "directory", None) is not None
+                fact_line = (
+                    "- Si de ahí se deduce algo duradero sobre Javi que NO pidió guardar -> pista con `save_fact_memory` "
+                    "(con `evidence`; o `invalidate_memory` si cambió). Si lo pidió guardar, Ian ya lo hizo: no hagas nada.\n"
+                    if transactive
+                    else "- Si expresa un hecho personal duradero, rutina, objetivo o gusto -> usa `save_fact_memory` (o `invalidate_memory` si cambió).\n"
+                )
                 task = (
                     "Analiza este intercambio reciente del usuario aplicando tu filtro anti-ruido:\n"
                     "- Si expresa una preferencia/regla de comportamiento para un agente -> usa `save_preference` (o `supersede_preference` si contradice).\n"
-                    "- Si expresa un hecho personal duradero, rutina, objetivo o gusto -> usa `save_fact_memory` (o `invalidate_memory` si cambió).\n"
+                    f"{fact_line}"
                     "- Si es algo puntual de un solo día o ruido, no guardes nada.\n\n"
                     f"Usuario: {user_text}\n"
                     f"Asistente: {assistant_reply[:500]}"

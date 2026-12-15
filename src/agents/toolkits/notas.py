@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from src.agents.toolkits import Toolkit
 from src.core.interfaces import ToolSpec
 from src.core.memory import PreferenceMemoryStore
@@ -16,6 +18,7 @@ def build_notas_toolkit(
     memory_store: PreferenceMemoryStore | None = None,
     reminder_service: ReminderNotificationService | None = None,
     gardener_service: VaultGardenerService | None = None,
+    directory: Any | None = None,
 ) -> Toolkit:
     """Obsidian vault (notes, links, tags) and unified reminders."""
 
@@ -120,11 +123,24 @@ def build_notas_toolkit(
             )
         )
 
+    memory_rule = ""
+    if directory is not None:
+        # One capture path: «recuerda/apunta que…» about Javi's life goes through `guardar`.
+        tools.extend(t for t in directory.build_tools() if t.name in {"guardar", "recordar"})
+        memory_rule = (
+            "\n11. **DATOS SUELTOS DE JAVI («apunta que…», «recuerda que…»):** usa `guardar(tipo='personal')`: decide "
+            "solo el destino (`Yo.md` para identidad; si no, la nota de su tema). Para notas con contenido propio "
+            "(recetas, ideas, lecturas) sigue usando `upsert_note`. Para buscar en todo lo que sabe la flota, `recordar`."
+        )
+
+    def _prompt_with_memory() -> str:
+        return _prompt() + memory_rule
+
     return Toolkit(
         id="notas",
         label="notas de Obsidian y recordatorios",
         scope="librarian",
         summary="Obsidian (crear, buscar, leer, actualizar, ordenar, enlazar y borrar notas; diario) y recordatorios con aviso.",
         tools=tools,
-        instructions=_prompt,
+        instructions=_prompt_with_memory,
     )
