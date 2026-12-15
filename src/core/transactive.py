@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS memoria_registro (
 CREATE INDEX IF NOT EXISTS idx_memoria_registro_fecha ON memoria_registro(created_at);
 """
 
+# Tags too generic to say what a member knows about.
+_GENERIC_TAGS = {
+    "pista", "regla", "memoria", "yo", "area", "areas", "personal", "nota", "notas", "inbox", "activo",
+    "sleep-cycle", "configuracion", "diario", "resumen", "ian", "agente", "sistema",
+}
+
 # Pistas that nobody has reinforced in this many days, with a single piece of evidence, expire.
 PISTA_EXPIRY_DAYS = 120
 
@@ -766,7 +772,7 @@ class TransactiveDirectory:
                 tag_counts: dict[str, int] = {}
                 for _rel, _mt, tags in notes:
                     for t in tags:
-                        if t not in {"pista", "regla", "memoria", "yo"}:
+                        if t not in _GENERIC_TAGS:
                             tag_counts[t] = tag_counts.get(t, 0) + 1
                 learned = [t for t, _ in sorted(tag_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:12]]
                 m.temas = learned
