@@ -351,7 +351,8 @@ def test_migration_plan_apply_and_rollback(legacy_install, tmp_path: Path) -> No
     assert (vault_path / f"{MEMBERS_DIR}/Entreno.md").is_file()
     assert {p: (vault_path / p).read_text() for p in personal_before} == personal_before
     assert not (vault_path / "02_Areas/Preferencias_Agentes.md").exists()
-    assert (vault_path / "_ian/Sistema/Preferencias_Agentes.md").is_file()
+    index = (vault_path / "_ian/Sistema/Preferencias_Agentes.md").read_text(encoding="utf-8")
+    assert "Memoria agéntica" in index and "Preferencias de los agentes" not in index  # the live index wins
 
     # Javi edits something of his own after the migration: rollback must keep it.
     (vault_path / "02_Areas/Salud.md").write_text("# Salud\n\nMío, editado después.\n", encoding="utf-8")
