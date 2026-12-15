@@ -47,6 +47,9 @@ RETIRED_AGENT_RE = re.compile(r"\b(Aitor|Maia|Claudia|Jaime|Sofía|Sofia|Matías
 CONTRADICTED_RULES: dict[str, str] = {
     "sync_reminders_to_calendar": "Los recordatorios van solo al calendario Personal, nunca al compartido.",
 }
+# System notes that ended up in Javi's folders; they belong to the agentic memory.
+SYSTEM_NOTES_TO_MOVE: tuple[str, ...] = ("02_Areas/Preferencias_Agentes.md", "02_Areas/Ian_System_Evolution.md")
+SYSTEM_NOTES_DIR = "_ian/Sistema"
 _OLD_ATOMIC_RE = re.compile(r"^- \*\*Clave:\*\* `", re.MULTILINE)
 
 
@@ -75,6 +78,10 @@ def _old_memory_notes_outside_agent_zone(vault: ObsidianVaultService) -> list[st
         if _OLD_ATOMIC_RE.search(body) and "memoria" in tags:
             out.append(rel)
     return out
+
+
+def _system_notes_to_move(vault: ObsidianVaultService) -> list[str]:
+    return [rel for rel in SYSTEM_NOTES_TO_MOVE if (vault.vault_path / rel).is_file()]
 
 
 def _stale_schedules(db: Database) -> list[dict[str, str]]:
@@ -116,6 +123,7 @@ def plan(settings: Settings) -> dict[str, Any]:
         "reglas_a_retirar": _stale_rules(db),
         "notas_antiguas_en_tus_carpetas": _old_memory_notes_outside_agent_zone(vault),
         "tareas_con_agentes_retirados": _stale_schedules(db),
+        "notas_del_sistema_a_ian": _system_notes_to_move(vault),
     }
 
 
@@ -155,6 +163,17 @@ def apply(settings: Settings, *, move_old: bool = False) -> dict[str, Any]:
         result["notas_antiguas_quitadas"] = old_notes
     else:
         result["notas_antiguas_en_tus_carpetas"] = old_notes
+
+    system_notes = _system_notes_to_move(vault)
+    if system_notes:
+        with autonomous_writer("memory"):
+            vault._git_backup_before_write("memoria: notas del sistema a _ian")
+            target = vault.vault_path / SYSTEM_NOTES_DIR
+            target.mkdir(parents=True, exist_ok=True)
+            for rel in system_notes:
+                (vault.vault_path / rel).rename(target / Path(rel).name)
+            vault._git_commit_if_dirty("memoria: mueve notas del sistema de tus carpetas a _ian/Sistema", author="memory")
+    result["notas_del_sistema_movidas"] = system_notes
 
     directory = TransactiveDirectory(db=db, vault_service=vault, memory_store=store, mode=MEMORY_MODE_TRANSACTIVE)
     store.directory = directory

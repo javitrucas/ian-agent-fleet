@@ -82,8 +82,9 @@ python -m src.core.memoria_migracion --rollback <dir>/manifest.json
 1. Copia la base de datos y apunta el commit actual del vault.
 2. Convierte reglas y hechos en notas.
 3. Retira las reglas que nombran agentes retirados o que contradicen la flota actual.
-4. Escribe el directorio.
-5. Renombra las tareas programadas que aún citan a Maia o Aitor.
+4. Mueve las notas del sistema que estaban en tus carpetas (`Preferencias_Agentes`, `Ian_System_Evolution`) a `_ian/Sistema/`.
+5. Escribe el directorio.
+6. Renombra las tareas programadas que aún citan a Maia o Aitor.
 
 `--rollback` restaura la base de datos y revierte solo los commits del proceso de memoria; nunca los tuyos.
 Para la vuelta atrás, para antes el contenedor.

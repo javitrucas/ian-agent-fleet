@@ -327,8 +327,12 @@ def test_migration_plan_apply_and_rollback(legacy_install, tmp_path: Path) -> No
     settings = Settings.from_env()
     assert settings.db_path == db_path and settings.vault_path.resolve() == vault_path.resolve()
     personal_before = {p: (vault_path / p).read_text() for p in ["02_Areas/Salud.md"]}
+    (vault_path / "02_Areas/Preferencias_Agentes.md").write_text("# Preferencias de los agentes\n", encoding="utf-8")
+    _git(vault_path, "add", "-A")
+    _git(vault_path, "commit", "-qm", "sistema")
 
     plan = mig.plan(settings)
+    assert plan["notas_del_sistema_a_ian"] == ["02_Areas/Preferencias_Agentes.md"]
     assert set(plan["hechos_a_pistas"]) == {"ciudad"} and set(plan["reglas_a_notas"]) == {"sin_correo", "protocolo"}
     assert [r["clave"] for r in plan["reglas_a_retirar"]] == ["protocolo"]
     assert plan["notas_antiguas_en_tus_carpetas"] == ["Memoria/Ciudad.md"]
@@ -346,6 +350,8 @@ def test_migration_plan_apply_and_rollback(legacy_install, tmp_path: Path) -> No
         assert conn.execute("SELECT prompt FROM agent_schedules WHERE id='s1'").fetchone()["prompt"] == "Ian enlaza las notas"
     assert (vault_path / f"{MEMBERS_DIR}/Entreno.md").is_file()
     assert {p: (vault_path / p).read_text() for p in personal_before} == personal_before
+    assert not (vault_path / "02_Areas/Preferencias_Agentes.md").exists()
+    assert (vault_path / "_ian/Sistema/Preferencias_Agentes.md").is_file()
 
     # Javi edits something of his own after the migration: rollback must keep it.
     (vault_path / "02_Areas/Salud.md").write_text("# Salud\n\nMío, editado después.\n", encoding="utf-8")
@@ -357,5 +363,6 @@ def test_migration_plan_apply_and_rollback(legacy_install, tmp_path: Path) -> No
     db = Database(db_path)
     assert {p["pref_key"] for p in db.get_active_preferences()} == {"sin_correo", "protocolo"}
     assert (vault_path / "Memoria/Ciudad.md").is_file()
+    assert (vault_path / "02_Areas/Preferencias_Agentes.md").is_file()
     assert not (vault_path / PISTAS_DIR).exists() or not any((vault_path / PISTAS_DIR).glob("*.md"))
     assert "Mío, editado después." in (vault_path / "02_Areas/Salud.md").read_text()
