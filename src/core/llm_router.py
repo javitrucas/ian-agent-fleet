@@ -575,10 +575,8 @@ class ResilientLLMRouter:
             preferred = ""
         if preferred and self.agy_quota and self.agy_quota.is_available(preferred):
             return preferred
-        if automatic or preferred:
-            if workload != "chat" and mode != "auto-cheap":
-                return "auto-smart"
-            return requested_model if automatic else "auto"
+        if preferred and not automatic:
+            return "auto" if workload == "chat" else "auto-smart"
         return requested_model
 
     def record_agy_failure(self, model: str, error: Exception) -> None:
@@ -725,9 +723,6 @@ class ResilientLLMRouter:
         thinking_budget: int | None = 0,
         on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
-        mode = model.strip().lower()
-        if tools and mode in AUTO_MODES - {"auto-cheap"}:
-            model = "auto-smart"
         candidates = self._budget_aware_candidates(model)
         if tools:
             candidates = [mid for mid in candidates if mid not in _POOL_BY_ID or _POOL_BY_ID[mid].supports_tools]

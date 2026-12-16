@@ -93,6 +93,42 @@ def test_router_preselects_healthy_model_and_skips_cooldown() -> None:
     assert by_id["gemini-3.5-flash-lite"]["status"] == "healthy"
 
 
+def test_web_calendar_question_uses_fast_model_for_tools_and_reply(tmp_path: Path) -> None:
+    from google.genai import types
+
+    calls: list[str] = []
+
+    class CalendarGemini(GoogleGenAIClient):
+        def generate(self, *, model: str, tools=None, **kwargs: Any) -> LLMTurnResult:
+            calls.append(model)
+            assert model == "gemini-3.1-flash-lite"
+            assert any(tool.name == "list_events" for tool in tools)
+            if len(calls) == 1:
+                return LLMTurnResult(
+                    text="", input_tokens=10, output_tokens=5,
+                    function_calls=[ToolCallRequest(id="calendar-test", name="list_events", args={})],
+                    raw_content=types.Content(role="model", parts=[
+                        types.Part.from_function_call(name="list_events", args={}),
+                    ]),
+                )
+            return LLMTurnResult(text="Agenda consultada.", input_tokens=10, output_tokens=5)
+
+    container = build_app_container(_make_settings(tmp_path))
+    container.orchestrator.llm_client = ResilientLLMRouter(gemini_client=CalendarGemini(api_key="test-key"))
+    try:
+        client = TestClient(create_web_app(container, static_dir=tmp_path))
+        response = client.post("/api/chat", json={
+            "session_id": "web:calendar-test", "message": "¿Qué tengo en la agenda mañana?", "speak": False,
+        })
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+        reply = next(event for event in events if event["type"] == "reply")
+        assert reply["reply"] == "Agenda consultada."
+        assert any(tool["tool"] == "list_events" and tool["status"] == "ok" for tool in reply["tools_executed"])
+        assert calls == ["gemini-3.1-flash-lite"] * 2
+    finally:
+        container.db.close()
+
+
 def test_router_auto_smart_intelligence_order_and_gemma_token_bump() -> None:
     seen_tokens: dict[str, int] = {}
 
@@ -129,6 +165,8 @@ def test_router_auto_smart_intelligence_order_and_gemma_token_bump() -> None:
 
 
 def test_router_falls_back_to_groq_with_tool_calling(monkeypatch: Any) -> None:
+    gemini_attempts: list[str] = []
+
     class _Always429Gemini(GoogleGenAIClient):
         def __init__(self) -> None:
             self._preferred_embed_model = None
@@ -136,6 +174,7 @@ def test_router_falls_back_to_groq_with_tool_calling(monkeypatch: Any) -> None:
             self._last_cooldown_error = {}
 
         def generate(self, *, model: str, **kwargs: Any) -> LLMTurnResult:
+            gemini_attempts.append(model)
             raise RuntimeError("429 RESOURCE_EXHAUSTED: Free tier quota exceeded perDay")
 
     captured_urls: list[str] = []
@@ -200,12 +239,15 @@ def test_router_falls_back_to_groq_with_tool_calling(monkeypatch: Any) -> None:
     assert len(res1.function_calls) == 1
     assert res1.function_calls[0].name == "upsert_note"
 
+    first_step_attempts = gemini_attempts.copy()
+    assert first_step_attempts[0] == "gemini-3.1-flash-lite"
     msgs.append(router.make_model_message(res1.text, res1.raw_content))
     msgs.append(router.make_tool_results_message(res1.function_calls, [{"status": "updated", "path": "Ideas/MCPs.md"}]))
     res2 = router.generate(model="auto", system_instruction="Sys", messages=msgs, tools=[tool])
     assert res2.text == "Guardado en Groq gratis."
     assert router.last_provider_used == "groq"
-    assert router.last_model_used == "groq/openai/gpt-oss-120b"
+    assert router.last_model_used == "groq/openai/gpt-oss-20b"
+    assert gemini_attempts == first_step_attempts
     assert all("api.groq.com" in u for u in captured_urls)
 
 
@@ -502,7 +544,8 @@ def test_turn_selection_skips_subscription_group_until_provider_reset(monkeypatc
     assert router.choose_turn_model("auto-smart", workload="chat") == "auto-smart"
     assert len(scheduled) == 1 and not checks
     scheduled.pop()()
-    assert router.choose_turn_model("auto", workload="tools") == "auto-smart"
+    assert router.choose_turn_model("auto", workload="tools") == "auto"
+    assert router.choose_turn_model("auto-smart", workload="tools") == "auto-smart"
     assert router.choose_turn_model("agy-cli/claude-sonnet-5-5-low", workload="tools") == "agy-cli/claude-sonnet-5-5-low"
     assert len(checks) == 1
 
