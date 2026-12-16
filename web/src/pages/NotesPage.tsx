@@ -88,7 +88,6 @@ export const NotesPage: React.FC = () => {
   const [relLoading, setRelLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [showIan, setShowIan] = useState(true);
   const [showSuggested, setShowSuggested] = useState(true);
   const viewRef = useRef<EditorView | null>(null);
   const docRef = useRef<OpenDoc | null>(null);
@@ -283,6 +282,17 @@ export const NotesPage: React.FC = () => {
     [data.notes, filter],
   );
 
+  const mapData = useMemo(() => {
+    const visiblePaths = new Set(visible.map((note) => note.path));
+    return {
+      nodes: data.nodes.filter((node) => visiblePaths.has(node.id)),
+      edges: data.edges.filter((edge) =>
+        visiblePaths.has(edge.source) && visiblePaths.has(edge.target)
+        && (showSuggested || edge.kind !== "agente"),
+      ),
+    };
+  }, [data.nodes, data.edges, visible, showSuggested]);
+
   const searchResults = useMemo(() => {
     const q = query.trim();
     if (!q) return null;
@@ -443,11 +453,8 @@ export const NotesPage: React.FC = () => {
   const map = (
     <div className="relative h-full w-full">
       <NotesGraph
-        nodes={data.nodes}
-        edges={data.edges}
-        focus={null}
-        showIan={filter !== "mias" && showIan}
-        showSuggested={showSuggested}
+        nodes={mapData.nodes}
+        edges={mapData.edges}
         highlight={highlight}
         onOpen={setPath}
         className="absolute inset-0"
@@ -456,17 +463,11 @@ export const NotesPage: React.FC = () => {
         <div className="pointer-events-auto rounded-2xl border border-line bg-popover/90 backdrop-blur px-4 py-3 shadow-lg max-w-sm">
           <p className="font-display text-lg text-fg leading-tight">Mapa de tus notas</p>
           <p className="text-xs text-fg-2 mt-0.5">
-            {plural(counts.mias, "nota personal", "notas personales")} · {plural(data.edges.filter((e) => e.kind !== "agente").length, "enlace", "enlaces")}.
+            {plural(mapData.nodes.length, "nota", "notas")} · {plural(mapData.edges.length, "enlace", "enlaces")}.
             Pasa por encima para ver sus vecinas; pulsa para abrirla.
           </p>
         </div>
         <div className="pointer-events-auto flex flex-wrap gap-1.5">
-          {filter !== "mias" && (
-            <button type="button" aria-pressed={showIan} onClick={() => setShowIan((v) => !v)}
-              className={`pressable rounded-full border px-3 py-1.5 text-xs inline-flex items-center gap-1.5 bg-popover/90 backdrop-blur ${showIan ? "border-ian/50 text-fg" : "border-line text-fg-3"}`}>
-              <span className="w-2 h-2 rounded-full bg-ian" aria-hidden="true" /> Agénticas
-            </button>
-          )}
           <button type="button" aria-pressed={showSuggested} onClick={() => setShowSuggested((v) => !v)}
             className={`pressable rounded-full border px-3 py-1.5 text-xs inline-flex items-center gap-1.5 bg-popover/90 backdrop-blur ${showSuggested ? "border-ian/50 text-fg" : "border-line text-fg-3"}`}>
             <svg width="16" height="6" aria-hidden="true"><line x1="1" y1="3" x2="15" y2="3" stroke="var(--ink-indigo)" strokeWidth="2" strokeDasharray="3 3" /></svg>
