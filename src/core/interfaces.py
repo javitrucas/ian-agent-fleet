@@ -54,6 +54,7 @@ class LLMTurnResult:
     raw_content: Any = None
     input_tokens: int = 0
     output_tokens: int = 0
+    model_used: str = ""
 
 
 @dataclass

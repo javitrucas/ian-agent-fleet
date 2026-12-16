@@ -16,7 +16,7 @@ from src.core.agent_catalog import (
     thinking_level_to_effort,
     thinking_level_to_gemini_budget,
 )
-from src.core.agy_bridge_client import check_agy_bridge_health, is_agy_cli_model, run_agent_via_agy_bridge
+from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
 from src.core.confirmations import end_turn_trust, ensure_turn_trust, guard_tools
@@ -312,8 +312,12 @@ class SpecialistAgent:
             system_prompt = f"{system_prompt}{context_snapshot_block}"
 
         active_model = self.model_name
+        actual_model = ""
+        choose_turn = getattr(self.llm_client, "choose_turn_model", None)
         chooser = getattr(self.llm_client, "choose_best_model", None)
-        if active_model.strip().lower() in {
+        if callable(choose_turn):
+            active_model = choose_turn(active_model, workload="tools")
+        elif active_model.strip().lower() in {
             "auto",
             "auto-free",
             "auto-cheap",
@@ -377,6 +381,8 @@ class SpecialistAgent:
                         db=self.db,
                         on_event=on_event,
                     )
+                if sdk_res.get("bridge_error") is not None and callable(choose_turn):
+                    self.llm_client.record_agy_failure(active_model, sdk_res["bridge_error"])
                 self.db.log_agent_run(
                     session_id=session_id,
                     turn_id=turn_id,
@@ -395,6 +401,8 @@ class SpecialistAgent:
                     output_tokens=sdk_res["output_tokens"],
                 )
             except Exception as exc:
+                if is_agy_cli_model(active_model) and callable(choose_turn):
+                    self.llm_client.record_agy_failure(active_model, exc)
                 err_low = str(exc).lower()
                 if (
                     is_agy_cli_model(active_model)
@@ -407,12 +415,7 @@ class SpecialistAgent:
                     or "timeout" in err_low
                     or isinstance(exc, TimeoutError)
                 ):
-                    active_model = (
-                        self.settings.gemini_model
-                        if not is_antigravity_model(self.settings.gemini_model)
-                        and not is_agy_cli_model(self.settings.gemini_model)
-                        else "gemini-3.1-flash-lite"
-                    ) or "gemini-3.1-flash-lite"
+                    active_model = "auto-smart" if callable(choose_turn) else "gemini-3.1-flash-lite"
                     logger.warning(
                         "Especialista %s (%s) no disponible (%s); fallback automático a %s.",
                         self.name,
@@ -462,44 +465,6 @@ class SpecialistAgent:
                 gen_kwargs.pop("on_token", None)
                 turn_res = self.llm_client.generate(**gen_kwargs)
             except Exception as exc:
-                err_low = str(exc).lower()
-                if not self.settings.use_mock_llm and any(
-                    k in err_low for k in ("503", "unavailable", "429", "resource_exhausted", "quota")
-                ):
-                    bridge = check_agy_bridge_health(
-                        self.settings.agy_bridge_url,
-                        token=self.settings.agy_bridge_token,
-                        timeout_sec=0.4,
-                    )
-                    if bridge.get("reachable") and bridge.get("agy_installed"):
-                        logger.warning(
-                            "Especialista %s (%s) en saturación API (%s); failover a agy-cli/gemini-4-hydrogen-low.",
-                            self.name,
-                            active_model,
-                            exc,
-                        )
-                        active_model = "agy-cli/gemini-4-hydrogen-low"
-                        sdk_res = run_agent_via_agy_bridge(
-                            bridge_url=self.settings.agy_bridge_url,
-                            bridge_token=self.settings.agy_bridge_token,
-                            agent_name=self.name,
-                            model_name=active_model,
-                            system_instruction=system_prompt,
-                            prompt_text=task,
-                            tools=self.tools,
-                            session_id=session_id,
-                            turn_id=turn_id,
-                            db=self.db,
-                            max_iterations=max_steps,
-                            effort="low",
-                            on_event=on_event,
-                        )
-                        total_in += sdk_res["input_tokens"]
-                        total_out += sdk_res["output_tokens"]
-                        tools_executed.extend(sdk_res["tools_executed"])
-                        pending_confirmations.extend(sdk_res["pending_confirmations"])
-                        final_text = sdk_res["reply"]
-                        break
                 if tools_executed and any(
                     t.tool_name in _MUTATING_OR_USEFUL_TOOLS or t.status in {"ok", "created", "updated", "moved", "linked"}
                     for t in tools_executed
@@ -514,7 +479,8 @@ class SpecialistAgent:
                     break
                 raise
             llm_dur_ms = int((time.perf_counter() - llm_t0) * 1000)
-            used_model_label = getattr(self.llm_client, "last_model_used", "") or active_model
+            actual_model = getattr(turn_res, "model_used", "") or getattr(self.llm_client, "last_model_used", "") or active_model
+            used_model_label = actual_model
             if tracer is not None:
                 tracer.record_span(
                     name=f"{self.name}:llm_step_{step + 1}",
@@ -723,7 +689,7 @@ class SpecialistAgent:
             session_id=session_id,
             turn_id=turn_id,
             agent_name=self.name,
-            model_name=active_model,
+            model_name=actual_model or active_model,
             input_tokens=total_in,
             output_tokens=total_out,
             summary=final_text,

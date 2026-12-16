@@ -18,6 +18,7 @@ from src.agents.toolkits.musica import build_musica_toolkit
 from src.agents.toolkits.notas import build_notas_toolkit
 from src.tools.data_analysis import DataAnalysisService
 from src.config import Settings
+from src.core.agy_bridge_client import AgyQuotaGate
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
 from src.core.background_jobs import LiveAgentTracker
@@ -110,6 +111,7 @@ def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClien
         gemini_client=gem_client,
         groq_api_key=groq_key,
         openrouter_api_key=or_key,
+        agy_quota=AgyQuotaGate(settings.agy_bridge_url, settings.agy_bridge_token),
     )
 
 
