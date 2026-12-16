@@ -15,6 +15,8 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from threading import Thread
 from typing import Any, Callable
 
 from src.core.agent_catalog import infer_effort_for_model
@@ -91,7 +93,7 @@ def fetch_agy_bridge_usage(
     now = time.monotonic()
     with _CLIENT_USAGE_LOCK:
         cached = _CLIENT_USAGE_CACHE["data"]
-        if not force_refresh and cached is not None and (now - float(_CLIENT_USAGE_CACHE["ts"])) < 20.0:
+        if not force_refresh and _CLIENT_USAGE_CACHE.get("url") == url and cached is not None and (now - float(_CLIENT_USAGE_CACHE["ts"])) < 20.0:
             return cached
 
     req_url = f"{url}/usage{'?refresh=1' if force_refresh else ''}"
@@ -104,6 +106,7 @@ def fetch_agy_bridge_usage(
             data = json.loads(resp.read().decode("utf-8"))
         if isinstance(data, dict):
             with _CLIENT_USAGE_LOCK:
+                _CLIENT_USAGE_CACHE["url"] = url
                 _CLIENT_USAGE_CACHE["ts"] = time.monotonic()
                 _CLIENT_USAGE_CACHE["data"] = data
             return data
@@ -119,6 +122,108 @@ def fetch_agy_bridge_usage(
         return {"status": "offline", "groups": [], "message": f"Puente offline: {exc}"}
 
     return {"status": "empty", "groups": []}
+
+
+class AgyQuotaGate:
+    """Preselects only subscription-backed models with confirmed quota."""
+
+    def __init__(self, bridge_url: str, token: str = "") -> None:
+        self.bridge_url = bridge_url
+        self.token = token
+        self._lock = threading.Lock()
+        self._known: dict[str, tuple[bool, float]] = {}
+        self._refreshing = False
+        self._pending_quota_failures: set[str] = set()
+
+    @staticmethod
+    def _group(model: str) -> str:
+        name = normalize_agy_cli_model(model).lower()
+        if name.startswith(("claude-", "gpt-")):
+            return "3p"
+        if name.startswith(("gemini-", "orchestrator-")):
+            return "gemini"
+        return ""
+
+    @staticmethod
+    def _active_buckets(usage: dict[str, Any], group: str) -> list[dict[str, Any]]:
+        if usage.get("status") != "ok":
+            return []
+        return [
+            bucket
+            for entry in usage.get("groups", [])
+            for bucket in entry.get("buckets", [])
+            if str(bucket.get("id", "")).startswith(group + "-")
+            and not bucket.get("disabled")
+            and isinstance(bucket.get("remaining_pct"), (int, float))
+        ]
+
+    @staticmethod
+    def _reset_after(buckets: list[dict[str, Any]], default: float) -> float:
+        next_check = default
+        for bucket in buckets:
+            try:
+                reset = datetime.fromisoformat(str(bucket.get("reset_time", "")).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if reset.tzinfo is not None:
+                next_check = max(next_check, reset.timestamp())
+        return next_check
+
+    def is_available(self, model: str) -> bool:
+        group = self._group(model)
+        if not group or not self.bridge_url:
+            return False
+        with self._lock:
+            now = time.time()
+            allowed, until = self._known.get(group, (False, 0.0))
+            if now < until:
+                return allowed
+            self._schedule_refresh_locked()
+            return False
+
+    def _schedule_refresh_locked(self) -> None:
+        if not self._refreshing:
+            self._refreshing = True
+            Thread(target=self._refresh, name="ian-agy-quota", daemon=True).start()
+
+    def _refresh(self) -> None:
+        while True:
+            with self._lock:
+                failed = self._pending_quota_failures
+                self._pending_quota_failures = set()
+            try:
+                usage = fetch_agy_bridge_usage(self.bridge_url, self.token, force_refresh=bool(failed))
+                buckets_by_group = {group: self._active_buckets(usage, group) for group in ("gemini", "3p")}
+            except Exception:
+                logger.warning("No se pudo actualizar la cuota de Antigravity.", exc_info=True)
+                buckets_by_group = {"gemini": [], "3p": []}
+            with self._lock:
+                now = time.time()
+                for group, buckets in buckets_by_group.items():
+                    _, until = self._known.get(group, (False, 0.0))
+                    exhausted = [bucket for bucket in buckets if bucket["remaining_pct"] <= 0]
+                    if group in failed:
+                        self._known[group] = (False, self._reset_after(exhausted, until))
+                    elif now >= until:
+                        next_check = self._reset_after(exhausted, now + (20 if buckets else 30))
+                        self._known[group] = (bool(buckets) and not exhausted, next_check)
+                if not self._pending_quota_failures:
+                    self._refreshing = False
+                    return
+
+    def record_failure(self, model: str, error: Exception) -> None:
+        """Invalidate the group's positive snapshot immediately."""
+        group = self._group(model)
+        if not group or not self.bridge_url:
+            return
+        exhausted = any(marker in str(error).lower() for marker in ("429", "quota", "resource_exhausted"))
+        with self._lock:
+            _, current_until = self._known.get(group, (False, 0.0))
+            retry = max(current_until, time.time() + (60 if exhausted else 30))
+            self._known[group] = (False, retry)
+            if exhausted:
+                self._pending_quota_failures.add(group)
+                self._schedule_refresh_locked()
 
 
 def call_agy_bridge_prompt(
@@ -270,6 +375,7 @@ def run_agent_via_agy_bridge(
 
     tools_guide = _format_tools_brief(tools)
     final_reply = ""
+    bridge_error: Exception | None = None
 
     for _ in range(max(1, max_iterations)):
         tool_protocol = (
@@ -295,14 +401,22 @@ def run_agent_via_agy_bridge(
             f"{history_block}"
         )
 
-        res = call_agy_bridge_prompt(
-            bridge_url=bridge_url,
-            prompt=composed_prompt,
-            model=cli_model,
-            effort=resolved_effort,
-            use_repo_cwd=False,
-            token=bridge_token,
-        )
+        try:
+            res = call_agy_bridge_prompt(
+                bridge_url=bridge_url,
+                prompt=composed_prompt,
+                model=cli_model,
+                effort=resolved_effort,
+                use_repo_cwd=False,
+                token=bridge_token,
+            )
+        except Exception as exc:
+            if not tools_executed:
+                raise
+            steps = "\n".join(f"- {entry.tool_name} ({entry.status})" for entry in tools_executed)
+            final_reply = f"El modelo se interrumpió después de estas llamadas de herramienta:\n{steps}"
+            bridge_error = exc
+            break
         total_in += int(res.get("input_tokens") or 0)
         total_out += int(res.get("output_tokens") or 0)
         raw_reply = str(res.get("reply") or "").strip()
@@ -383,4 +497,5 @@ def run_agent_via_agy_bridge(
         "output_tokens": total_out,
         "tools_executed": tools_executed,
         "pending_confirmations": pending_confirmations,
+        "bridge_error": bridge_error,
     }

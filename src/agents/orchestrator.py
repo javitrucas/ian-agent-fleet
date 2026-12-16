@@ -1393,8 +1393,14 @@ class OrchestratorService:
             used_antigravity_ok = False
             handled_fast_path = False
             active_orch_model = self.orchestrator_model
+            actual_orch_model = ""
+            choose_turn = getattr(self.llm_client, "choose_turn_model", None)
             chooser = getattr(self.llm_client, "choose_best_model", None)
-            if active_orch_model.strip().lower() in {
+            if callable(choose_turn):
+                active_orch_model = choose_turn(
+                    active_orch_model, workload="chat" if route.route_kind == "direct_chat" else "tools",
+                )
+            elif active_orch_model.strip().lower() in {
                 "auto",
                 "auto-free",
                 "auto-cheap",
@@ -1467,7 +1473,8 @@ class OrchestratorService:
                     gen_kw.pop("on_token", None)
                     turn_res = self.llm_client.generate(**gen_kw)
                 llm_dur = int((time.perf_counter() - llm_start / 1000.0) if False else (time.perf_counter() - llm_t0) * 1000)
-                used_m = getattr(self.llm_client, "last_model_used", "") or active_orch_model
+                used_m = getattr(turn_res, "model_used", "") or getattr(self.llm_client, "last_model_used", "") or active_orch_model
+                actual_orch_model = used_m
                 tracer.record_span(
                     name="orchestrator:direct_chat",
                     kind="llm",
@@ -1629,6 +1636,9 @@ class OrchestratorService:
                     else cleaned_text
                 )
                 orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
+                agy_chat = route.route_kind == "direct_chat" and is_agy_cli_model(active_orch_model)
+                bridge_start = tracer.start_offset_ms()
+                bridge_t0 = time.perf_counter()
                 try:
                     if is_agy_cli_model(active_orch_model):
                         sdk_res = run_agent_via_agy_bridge(
@@ -1636,9 +1646,9 @@ class OrchestratorService:
                             bridge_token=self.settings.agy_bridge_token,
                             agent_name="orchestrator",
                             model_name=active_orch_model,
-                            system_instruction=cached_orch_prompt,
+                            system_instruction=f"{cached_orch_prompt}\n\n{_DIRECT_CHAT_GUARD}" if agy_chat else cached_orch_prompt,
                             prompt_text=prompt_text,
-                            tools=delegation_tools,
+                            tools=[] if agy_chat else delegation_tools,
                             session_id=session_id,
                             turn_id=turn_id,
                             db=self.db,
@@ -1661,11 +1671,39 @@ class OrchestratorService:
                             db=self.db,
                             on_event=on_event,
                         )
+                    if sdk_res.get("bridge_error") is not None and callable(choose_turn):
+                        self.llm_client.record_agy_failure(active_orch_model, sdk_res["bridge_error"])
                     orch_in += sdk_res["input_tokens"]
                     orch_out += sdk_res["output_tokens"]
                     final_reply = sdk_res["reply"]
-                    used_antigravity_ok = True
+                    collected_tools.extend(sdk_res.get("tools_executed", []))
+                    collected_confirmations.extend(sdk_res.get("pending_confirmations", []))
+                    actual_orch_model = active_orch_model
+                    tracer.record_span(
+                        name="orchestrator:external_turn",
+                        kind="llm",
+                        agent="orchestrator",
+                        start_ms=bridge_start,
+                        duration_ms=int((time.perf_counter() - bridge_t0) * 1000),
+                        tokens_in=sdk_res["input_tokens"],
+                        tokens_out=sdk_res["output_tokens"],
+                        model=active_orch_model,
+                        status="ok" if sdk_res.get("bridge_error") is None else "partial",
+                        detail="direct_chat" if agy_chat else "external_tools",
+                    )
+                    if agy_chat and (
+                        _ESCALATE_MARKER in final_reply
+                        or _CLAIMED_ACTION_RE.search(final_reply)
+                        or _PROMISE_RE.search(final_reply)
+                    ):
+                        tracer.route_kind = "multi_agent"
+                        active_orch_model = "auto-smart"
+                        final_reply = ""
+                    else:
+                        used_antigravity_ok = True
                 except Exception as exc:
+                    if is_agy_cli_model(active_orch_model) and callable(choose_turn):
+                        self.llm_client.record_agy_failure(active_orch_model, exc)
                     err_low = str(exc).lower()
                     if (
                         is_agy_cli_model(active_orch_model)
@@ -1679,11 +1717,9 @@ class OrchestratorService:
                         or isinstance(exc, TimeoutError)
                     ):
                         fallback_m = (
-                            self.settings.gemini_model
-                            if not is_antigravity_model(self.settings.gemini_model)
-                            and not is_agy_cli_model(self.settings.gemini_model)
-                            else "gemini-flash-lite-latest"
-                        ) or "gemini-flash-lite-latest"
+                            ("auto" if route.route_kind == "direct_chat" else "auto-smart")
+                            if callable(choose_turn) else "gemini-3.1-flash-lite"
+                        )
                         logger.warning(
                             "Orquestador (%s) no disponible (%s); cambiando automáticamente a %s.",
                             active_orch_model,
@@ -1756,50 +1792,6 @@ class OrchestratorService:
                             gen_kwargs.pop("on_token", None)
                             turn_res = self.llm_client.generate(**gen_kwargs)
                     except Exception as exc:
-                        err_low = str(exc).lower()
-                        if not self.settings.use_mock_llm and any(
-                            k in err_low for k in ("503", "unavailable", "429", "resource_exhausted", "quota")
-                        ):
-                            bridge = check_agy_bridge_health(
-                                self.settings.agy_bridge_url,
-                                token=self.settings.agy_bridge_token,
-                                timeout_sec=0.4,
-                            )
-                            if bridge.get("reachable") and bridge.get("agy_installed"):
-                                logger.warning(
-                                    "Orquestador (%s) saturado en API (%s); failover a agy-cli/gemini-4-hydrogen-low.",
-                                    active_orch_model,
-                                    exc,
-                                )
-                                active_orch_model = "agy-cli/gemini-4-hydrogen-low"
-                                hist_lines = [
-                                    f"{'Usuario' if m['role'] == 'user' else 'Ian'}: {m['content']}"
-                                    for m in history[:-1]
-                                ]
-                                fb_prompt = (
-                                    ("HISTORIAL RECIENTE:\n" + "\n".join(hist_lines) + "\n\nPETICIÓN ACTUAL:\n" + cleaned_text)
-                                    if hist_lines
-                                    else cleaned_text
-                                )
-                                sdk_res = run_agent_via_agy_bridge(
-                                    bridge_url=self.settings.agy_bridge_url,
-                                    bridge_token=self.settings.agy_bridge_token,
-                                    agent_name="orchestrator",
-                                    model_name=active_orch_model,
-                                    system_instruction=cached_orch_prompt,
-                                    prompt_text=fb_prompt,
-                                    tools=delegation_tools,
-                                    session_id=session_id,
-                                    turn_id=turn_id,
-                                    db=self.db,
-                                    max_iterations=orch_max_steps,
-                                    effort="low",
-                                    on_event=on_event,
-                                )
-                                orch_in += sdk_res["input_tokens"]
-                                orch_out += sdk_res["output_tokens"]
-                                final_reply = sdk_res["reply"]
-                                break
                         if collected_tools:
                             logger.warning(
                                 "Orquestador falló tras ejecutar %d tools (%s); devolviendo resumen de acciones.",
@@ -1810,7 +1802,8 @@ class OrchestratorService:
                             break
                         raise
                     llm_dur = int((time.perf_counter() - llm_t0) * 1000)
-                    used_m = getattr(self.llm_client, "last_model_used", "") or active_orch_model
+                    used_m = getattr(turn_res, "model_used", "") or getattr(self.llm_client, "last_model_used", "") or active_orch_model
+                    actual_orch_model = used_m
                     tracer.record_span(
                         name=f"orchestrator:llm_step_{step_idx + 1}",
                         kind="llm",
@@ -2161,7 +2154,7 @@ class OrchestratorService:
             session_id=session_id,
             turn_id=turn_id,
             agent_name="orchestrator",
-            model_name=active_orch_model,
+            model_name=actual_orch_model or active_orch_model,
             input_tokens=orch_in,
             output_tokens=orch_out,
             summary=final_reply,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -84,22 +85,23 @@ MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
     "auto-smart": (0.0, 0.0),
     "gemini-flash-lite-latest": (0.075, 0.30),
     "gemini-flash-latest": (0.15, 0.60),
-    "gemini-3.5-flash-lite": (0.075, 0.30),
+    "gemini-3.5-flash-lite": (0.30, 2.50),
     "gemini-3.1-flash-lite-preview": (0.075, 0.30),
     "gemma-4-31b-it": (0.0, 0.0),
     "gemma-4-26b-a4b-it": (0.0, 0.0),
     "gemini-3.6-flash": (0.15, 0.60),
     "gemini-3.7-flash": (0.15, 0.60),
-    "gemini-3.8-flash": (0.15, 0.60),
+    "gemini-3.8-flash": (0.75, 3.75),
     "gemini-4-carbon": (0.20, 0.80),
     "gemini-4-neon": (0.30, 1.50),
     "gemini-3.5-flash": (0.20, 1.20),
-    "gemini-3.1-flash-lite": (0.075, 0.30),
-    "groq/llama-3.3-70b-versatile": (0.0, 0.0),
-    "groq/qwen/qwen3-32b": (0.0, 0.0),
-    "openrouter/meta-llama/llama-3.3-70b-instruct:free": (0.0, 0.0),
-    "openrouter/google/gemma-3-27b-it:free": (0.0, 0.0),
-    "openrouter/google/gemini-2.5-flash-lite": (0.075, 0.30),
+    "gemini-3.1-flash-lite": (0.25, 1.50),
+    "groq/openai/gpt-oss-120b": (0.0, 0.0),
+    "groq/openai/gpt-oss-20b": (0.0, 0.0),
+    "groq/qwen/qwen3.8-27b": (0.0, 0.0),
+    "openrouter/google/gemma-4-31b-it:free": (0.0, 0.0),
+    "openrouter/google/gemma-4-26b-a4b-it:free": (0.0, 0.0),
+    "openrouter/google/gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-3-flash-preview": (0.20, 1.20),
     "gemini-3.1-pro-preview": (1.25, 10.00),
     "gemini-3.1-pro-preview-customtools": (1.25, 10.00),
@@ -144,8 +146,8 @@ _ALL_AGY_GEMINI_MODELS: list[dict[str, str]] = [
 ]
 
 _ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
-    {"id": "auto", "label": "Auto Equilibrado ($0 rápido primero · Recomendado)", "provider": "auto"},
-    {"id": "auto-smart", "label": "Auto Máxima Inteligencia ($0 más listo primero · Ian/Valencia)", "provider": "auto"},
+    {"id": "auto", "label": "Auto equilibrado · chat rápido y reserva según cuota", "provider": "auto"},
+    {"id": "auto-smart", "label": "Auto calidad · prioriza razonamiento y herramientas", "provider": "auto"},
     {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Alta cuota · ~1.3s · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-flash-lite-preview", "label": "Gemini 3.1 Flash Lite Preview (~0.9s · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-flash-lite-latest", "label": "Gemini Flash-Lite Latest (Ultra rápido · ~400ms · AI Studio)", "provider": "api_studio"},
@@ -154,17 +156,17 @@ _ALL_API_DIRECT_MODELS: list[dict[str, str]] = [
     {"id": "gemini-3.8-flash", "label": "Gemini 3.8 Flash (Inteligente · 20/día Free Tier)", "provider": "api_studio"},
     {"id": "gemma-4-31b-it", "label": "Gemma 4 31B IT (Gratis cuota alta · ~11s · AI Studio)", "provider": "api_studio"},
     {"id": "gemma-4-26b-a4b-it", "label": "Gemma 4 26B A4B (Gratis MoE · AI Studio)", "provider": "api_studio"},
-    {"id": "groq/llama-3.3-70b-versatile", "label": "Groq · Llama 3.3 70B (~1.000/día Gratis · <300ms)", "provider": "groq"},
-    {"id": "groq/qwen/qwen3-32b", "label": "Groq · Qwen3 32B (Gratis con Tool Calling)", "provider": "groq"},
-    {"id": "openrouter/meta-llama/llama-3.3-70b-instruct:free", "label": "OpenRouter · Llama 3.3 70B (:free · $0)", "provider": "openrouter"},
-    {"id": "openrouter/google/gemma-3-27b-it:free", "label": "OpenRouter · Gemma 3 27B (:free · $0)", "provider": "openrouter"},
-    {"id": "openrouter/google/gemini-2.5-flash-lite", "label": "OpenRouter · Gemini 2.5 Flash-Lite (~$0.075/1M)", "provider": "openrouter"},
+    {"id": "groq/openai/gpt-oss-120b", "label": "Groq · GPT-OSS 120B (Free)", "provider": "groq"},
+    {"id": "groq/openai/gpt-oss-20b", "label": "Groq · GPT-OSS 20B (Free)", "provider": "groq"},
+    {"id": "groq/qwen/qwen3.8-27b", "label": "Groq · Qwen 3.8 27B (Free)", "provider": "groq"},
+    {"id": "openrouter/google/gemma-4-31b-it:free", "label": "OpenRouter · Gemma 4 31B (:free · $0)", "provider": "openrouter"},
+    {"id": "openrouter/google/gemma-4-26b-a4b-it:free", "label": "OpenRouter · Gemma 4 26B (:free · $0)", "provider": "openrouter"},
+    {"id": "openrouter/google/gemini-2.5-flash-lite", "label": "OpenRouter · Gemini 2.5 Flash-Lite (de pago)", "provider": "openrouter"},
     {"id": "gemini-3-flash-preview", "label": "Gemini 3 Flash Preview (Equilibrado · 20/día Free Tier)", "provider": "api_studio"},
     {"id": "gemini-3.1-flash-lite", "label": "Gemini 3.1 Flash Lite (Fallback · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview", "label": "Gemini 3.1 Pro Preview (Planificación · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-3.1-pro-preview-customtools", "label": "Gemini 3.1 Pro CustomTools (Código · AI Studio)", "provider": "api_studio"},
     {"id": "gemini-pro-latest", "label": "Gemini Pro Latest (AI Studio)", "provider": "api_studio"},
-    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen (AI Studio SDK · 20/día Free Tier)", "provider": "api_studio"},
 ]
 
 _DIRECT_BY_ID: dict[str, dict[str, str]] = {m["id"]: m for m in _ALL_API_DIRECT_MODELS}
@@ -181,10 +183,10 @@ AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
     _DIRECT_BY_ID["gemini-3.8-flash"],
     _DIRECT_BY_ID["gemma-4-31b-it"],
     _DIRECT_BY_ID["gemma-4-26b-a4b-it"],
-    _DIRECT_BY_ID["groq/llama-3.3-70b-versatile"],
-    _DIRECT_BY_ID["groq/qwen/qwen3-32b"],
-    _DIRECT_BY_ID["openrouter/meta-llama/llama-3.3-70b-instruct:free"],
-    _DIRECT_BY_ID["openrouter/google/gemma-3-27b-it:free"],
+    _DIRECT_BY_ID["groq/openai/gpt-oss-120b"],
+    _DIRECT_BY_ID["groq/openai/gpt-oss-20b"],
+    _DIRECT_BY_ID["openrouter/google/gemma-4-31b-it:free"],
+    _DIRECT_BY_ID["openrouter/google/gemma-4-26b-a4b-it:free"],
     _DIRECT_BY_ID["openrouter/google/gemini-2.5-flash-lite"],
     _DIRECT_BY_ID["gemini-3-flash-preview"],
     *_ALL_AGY_GEMINI_MODELS,
@@ -203,10 +205,10 @@ AVAILABLE_GEMINI_MODELS: list[dict[str, str]] = [
             "gemini-3.8-flash",
             "gemma-4-31b-it",
             "gemma-4-26b-a4b-it",
-            "groq/llama-3.3-70b-versatile",
-            "groq/qwen/qwen3-32b",
-            "openrouter/meta-llama/llama-3.3-70b-instruct:free",
-            "openrouter/google/gemma-3-27b-it:free",
+            "groq/openai/gpt-oss-120b",
+            "groq/openai/gpt-oss-20b",
+            "openrouter/google/gemma-4-31b-it:free",
+            "openrouter/google/gemma-4-26b-a4b-it:free",
             "openrouter/google/gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
         }
@@ -222,7 +224,7 @@ AVAILABLE_ENGINEER_SDK_MODELS: list[dict[str, str]] = [
         for m in _ALL_AGY_GEMINI_MODELS
         if m["id"] not in {"agy-cli/gemini-4-hydrogen-high", "agy-cli/gemini-4-hydrogen-xhigh", "agy-cli/gemini-4-hydrogen-low"}
     ],
-    _DIRECT_BY_ID["gemini-4-hydrogen"],
+    {"id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen · SDK heredado", "provider": "api_studio"},
     _DIRECT_BY_ID["gemini-3.1-pro-preview-customtools"],
     _DIRECT_BY_ID["gemini-3.1-pro-preview"],
     _DIRECT_BY_ID["gemini-3-flash-preview"],
@@ -349,8 +351,12 @@ _MODEL_SHORTHAND_ALIASES: dict[str, str] = {
     "free": "auto",
     "gemma": "gemma-4-31b-it",
     "gemma-4": "gemma-4-31b-it",
-    "groq": "groq/llama-3.3-70b-versatile",
-    "openrouter": "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+    "groq": "groq/openai/gpt-oss-120b",
+    "groq/llama-3.3-70b-versatile": "groq/openai/gpt-oss-120b",
+    "groq/qwen/qwen3-32b": "groq/openai/gpt-oss-20b",
+    "openrouter": "openrouter/google/gemma-4-31b-it:free",
+    "openrouter/meta-llama/llama-3.3-70b-instruct:free": "openrouter/google/gemma-4-31b-it:free",
+    "openrouter/google/gemma-3-27b-it:free": "openrouter/google/gemma-4-26b-a4b-it:free",
     "carbon": "agy-cli/gemini-4-carbon-low",
     "neon": "agy-cli/gemini-4-neon-medium",
     "hydrogen-low": "agy-cli/gemini-4-hydrogen-low",
@@ -365,7 +371,7 @@ _MODEL_SHORTHAND_ALIASES: dict[str, str] = {
 
 
 def resolve_model_alias(raw_model: str) -> str:
-    """Normalize shorthand names cleanly using only Gemini-family models."""
+    """Normalize stored model IDs and provider shorthand."""
     clean = (raw_model or "").strip()
     if not clean:
         return ""
@@ -389,6 +395,8 @@ def get_agent_profile(agent_name: str | None) -> AgentProfile:
 def estimate_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> float:
     clean = (model_name or "").replace("models/", "").strip().lower()
     in_rate, out_rate = MODEL_PRICING_PER_1M_USD.get(clean, (0.10, 0.40))
+    if clean == "gemini-3.8-flash" and date.today() >= date(2027, 1, 1):
+        in_rate, out_rate = 1.50, 7.50
     cost = (max(0, input_tokens) / 1_000_000.0) * in_rate + (max(0, output_tokens) / 1_000_000.0) * out_rate
     return round(cost, 6)
 

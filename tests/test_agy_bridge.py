@@ -287,3 +287,72 @@ def test_latency_fixes_role_user_and_background_delegation(tmp_path: Path) -> No
         assert snap["recent"][0]["status"] == "done"
     finally:
         container.db.close()
+
+
+def test_orchestrator_does_not_send_turns_to_exhausted_bridge(monkeypatch, tmp_path: Path) -> None:
+    from src.core.agy_bridge_client import AgyQuotaGate
+    from src.core.interfaces import LLMTurnResult
+    from src.core.llm_gemini import GoogleGenAIClient
+    from src.core.llm_router import ResilientLLMRouter
+
+    class FakeGemini(GoogleGenAIClient):
+        def __init__(self) -> None:
+            self.models: list[str] = []
+
+        def generate(self, *, model: str, **kwargs) -> LLMTurnResult:
+            self.models.append(model)
+            return LLMTurnResult(text="¡Hola! ¿En qué te ayudo?")
+
+    checks = []
+    started = threading.Event()
+    release = threading.Event()
+    workers = []
+
+    def make_worker(**kwargs):
+        worker = threading.Thread(**kwargs)
+        workers.append(worker)
+        return worker
+
+    monkeypatch.setattr("src.core.agy_bridge_client.Thread", make_worker)
+    bridge_generations = []
+
+    def exhausted(*args, **kwargs):
+        checks.append(True)
+        started.set()
+        assert release.wait(5), "El turno debe terminar sin esperar a /usage"
+        return {"status": "ok", "groups": [{"buckets": [
+            {"id": "gemini-weekly", "remaining_pct": 0, "reset_time": "2099-01-01T00:00:00Z"},
+        ]}]}
+
+    def unexpected_generation(**kwargs):
+        bridge_generations.append(kwargs)
+        raise AssertionError("El puente agotado no debe recibir ninguna generación")
+
+    monkeypatch.setattr("src.core.agy_bridge_client.fetch_agy_bridge_usage", exhausted)
+    monkeypatch.setattr("src.agents.orchestrator.run_agent_via_agy_bridge", unexpected_generation)
+
+    container = build_app_container(_make_settings(tmp_path))
+    try:
+        gemini = FakeGemini()
+        ian = container.orchestrator
+        ian.settings = replace(ian.settings, use_mock_llm=False)
+        ian.orchestrator_model = "auto"
+        ian.llm_client = ResilientLLMRouter(gemini_client=gemini, agy_quota=AgyQuotaGate("https://bridge.test"))
+
+        for session in ("web:chat-1", "web:chat-2"):
+            result = ian.handle_user_message(session, "hola")
+            assert "ayudo" in result.reply
+            assert started.wait(1)
+        release.set()
+        workers[0].join(2)
+        assert not workers[0].is_alive()
+        result = ian.handle_user_message("web:chat-3", "hola")
+        assert "ayudo" in result.reply
+        assert gemini.models == ["gemini-3.1-flash-lite"] * 3
+        assert len(checks) == 1
+        assert bridge_generations == []
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(2)
+        container.db.close()

@@ -581,7 +581,8 @@ class BuiltinCoderEngine:
 class BridgeCoderEngine:
     """Antigravity SDK / agy-cli bridge engine, using the same scoped worktree tools."""
 
-    def __init__(self, kind: str, *, db: Any, settings: Any) -> None:
+    def __init__(self, kind: str, *, db: Any, settings: Any, agy_quota: Any = None) -> None:
+        self.agy_quota = agy_quota
         self.name = kind  # "agy" | "antigravity"
         self.db = db
         self.settings = settings
@@ -606,6 +607,8 @@ class BridgeCoderEngine:
                 max_iterations=ctx.max_steps,
                 effort="high",
             )
+            if res.get("bridge_error") is not None and self.agy_quota is not None:
+                self.agy_quota.record_failure(ctx.model, res["bridge_error"])
         else:
             from src.core.antigravity_adapter import run_agent_via_antigravity_sdk
 
@@ -1821,7 +1824,9 @@ class EngineeringTaskService:
         if name in self._engines:
             return self._engines[name]
         if name in {"agy", "antigravity"}:
-            return BridgeCoderEngine(name, db=self.db, settings=self.settings)
+            return BridgeCoderEngine(
+                name, db=self.db, settings=self.settings, agy_quota=getattr(self.llm_client, "agy_quota", None),
+            )
         return BuiltinCoderEngine(self.llm_client, db=self.db, settings=self.settings)
 
     def _fallback_model(self) -> str:
@@ -2119,6 +2124,11 @@ class EngineeringTaskService:
             max_steps=self._max_steps(), worktree=wt, cancel_check=cancel_check, on_step=on_step,
             finish_state=finish_state,
         )
+        quota = getattr(self.llm_client, "agy_quota", None)
+        if engine_name == "agy" and quota is not None and not quota.is_available(ctx.model):
+            self._event(tid, "engine", "Antigravity sin cuota confirmada. Uso el motor integrado.")
+            engine_name = "builtin"
+            ctx.model = "auto-smart"
         engine = self._engine(engine_name)
         try:
             outcome = engine.run(ctx)
@@ -2127,6 +2137,8 @@ class EngineeringTaskService:
         except Exception as exc:  # noqa: BLE001
             if engine_name == "builtin":
                 raise
+            if engine_name == "agy" and quota is not None:
+                quota.record_failure(ctx.model, exc)
             self._event(tid, "engine", f"Motor {engine_name} falló ({self.redact(str(exc))[:200]}); sigo con el motor integrado.")
             ctx.model = self._fallback_model()
             ctx.finish_state.clear()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import urllib.error
 import urllib.request
 import uuid
@@ -161,7 +162,15 @@ class OpenAICompatClient:
         self.base_url = base_url.rstrip("/")
         self.timeout_sec = float(timeout_sec)
         self.extra_headers = dict(extra_headers or {})
-        self.last_rate_headers: dict[str, str] = {}
+        self._request_state = threading.local()
+
+    @property
+    def last_rate_headers(self) -> dict[str, str]:
+        return getattr(self._request_state, "rate_headers", {})
+
+    @last_rate_headers.setter
+    def last_rate_headers(self, headers: dict[str, str]) -> None:
+        self._request_state.rate_headers = headers
 
     def make_user_message(self, text: str) -> dict[str, Any]:
         return {"role": "user", "content": text}

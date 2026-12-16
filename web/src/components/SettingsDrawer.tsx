@@ -781,7 +781,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-fg/10">
                       <div className="space-y-1">
                         <label className="text-[11px] text-fg-2 flex items-center justify-between">
-                          <span>Clave de Groq (gratis, 1.000–14.000/día)</span>
+                          <span>Clave de Groq (plan Free)</span>
                           <span className="text-[11px] text-fg-2">
                             {settings.groq_configured ? `✓ ${settings.groq_key_hint}` : "No configurada"}
                           </span>

@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from google.genai import types
 
+from src.core.agy_bridge_client import AgyQuotaGate, is_agy_cli_model, normalize_agy_cli_model
 from src.core.stt import TranscriptionError
 from src.core.interfaces import LLMTurnResult, ToolCallRequest, ToolSpec
 from src.core.llm_gemini import GoogleGenAIClient
@@ -42,7 +43,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.1 Flash-Lite",
         "free",
-        "AI Studio Free (~500 RPD · ~1.3s)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=7,
         latency_tier="fast",
@@ -52,7 +53,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.1 Flash-Lite Preview",
         "free",
-        "AI Studio Free (~500 RPD · ~0.9s)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=7,
         latency_tier="fast",
@@ -62,7 +63,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini Flash-Lite Latest",
         "free",
-        "AI Studio Free (~15 RPM · ~400ms)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=7,
         latency_tier="fast",
@@ -72,59 +73,39 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.5 Flash-Lite",
         "free",
-        "AI Studio Free (cuota separada · estable)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=7,
         latency_tier="fast",
     ),
-    # Tier 2: External Free Tier Providers (1,000 - 14,400 RPD, <350ms) when keys are configured
+    # Tier 2: External Free Tier Providers when keys are configured
     ModelPoolSpec(
-        "groq/llama-3.3-70b-versatile",
+        "groq/openai/gpt-oss-120b",
         "groq",
-        "Groq · Llama 3.3 70B",
+        "Groq · GPT-OSS 120B",
         "free",
-        "Groq Free Tier (~1.000 RPD · <300ms)",
+        "Groq Free (cuota según cuenta)",
         cost_rank=0,
         intelligence_rank=8,
         latency_tier="fast",
     ),
     ModelPoolSpec(
-        "groq/qwen/qwen3-32b",
+        "groq/openai/gpt-oss-20b",
         "groq",
-        "Groq · Qwen3 32B",
+        "Groq · GPT-OSS 20B",
         "free",
-        "Groq Free Tier (~1.000 RPD · tool calling)",
+        "Groq Free (cuota según cuenta)",
         cost_rank=0,
         intelligence_rank=8,
         latency_tier="fast",
     ),
-    ModelPoolSpec(
-        "openrouter/meta-llama/llama-3.3-70b-instruct:free",
-        "openrouter",
-        "OpenRouter · Llama 3.3 70B (:free)",
-        "free",
-        "OpenRouter Free ($0)",
-        cost_rank=0,
-        intelligence_rank=8,
-        latency_tier="medium",
-    ),
-    ModelPoolSpec(
-        "openrouter/google/gemma-3-27b-it:free",
-        "openrouter",
-        "OpenRouter · Gemma 3 27B (:free)",
-        "free",
-        "OpenRouter Free ($0)",
-        cost_rank=0,
-        intelligence_rank=6,
-        latency_tier="medium",
-    ),
-    # Tier 3: Higher-intelligence Gemini Flash / 4.x models (20 RPD free each = +180 smart calls/day)
+    # Higher-capability Gemini Flash models. Actual quota is set by the project.
     ModelPoolSpec(
         "gemini-flash-latest",
         "google",
         "Gemini Flash Latest",
         "free",
-        "AI Studio Free (inteligente · 20 RPD)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=9,
         latency_tier="fast",
@@ -134,9 +115,9 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.8 Flash",
         "free",
-        "AI Studio Free (inteligente · 20 RPD)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
-        intelligence_rank=9,
+        intelligence_rank=10,
         latency_tier="fast",
     ),
     ModelPoolSpec(
@@ -144,7 +125,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.7 Flash",
         "free",
-        "AI Studio Free (inteligente · 20 RPD)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=8,
         latency_tier="fast",
@@ -154,7 +135,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.6 Flash",
         "free",
-        "AI Studio Free (inteligente · 20 RPD)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=8,
         latency_tier="fast",
@@ -164,7 +145,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3.5 Flash",
         "free",
-        "AI Studio Free (límite ~20 RPD)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=8,
         latency_tier="fast",
@@ -174,40 +155,18 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemini 3 Flash Preview",
         "free",
-        "AI Studio Free (límite 20 RPD)",
+        "AI Studio (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=8,
         latency_tier="fast",
     ),
     ModelPoolSpec(
-        "gemini-4-carbon",
-        "google",
-        "Gemini 4 Carbon",
+        "groq/qwen/qwen3.8-27b",
+        "groq",
+        "Groq · Qwen 3.8 27B",
         "free",
-        "AI Studio Free (Gemini 4 · 20 RPD)",
-        cost_rank=0,
-        intelligence_rank=9,
-        latency_tier="fast",
-    ),
-    ModelPoolSpec(
-        "gemini-4-neon",
-        "google",
-        "Gemini 4 Neon",
-        "free",
-        "AI Studio Free (Gemini 4 · 20 RPD)",
-        cost_rank=0,
-        intelligence_rank=9,
-        latency_tier="medium",
-    ),
-    ModelPoolSpec(
-        "gemini-4-hydrogen",
-        "google",
-        "Gemini 4 Hydrogen",
-        "free",
-        "AI Studio Free (razonamiento · cuota corta)",
-        cost_rank=0,
-        intelligence_rank=10,
-        latency_tier="medium",
+        "Groq Free (cuota según cuenta)",
+        intelligence_rank=8,
     ),
     # Tier 4: High-quota free Gemma 4 fallback (slower 8-14s due to built-in reasoning thoughts)
     ModelPoolSpec(
@@ -215,7 +174,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemma 4 31B IT",
         "free",
-        "AI Studio Free Gemma (~14.4k RPD · ~11s)",
+        "AI Studio Gemma (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=7,
         latency_tier="slow",
@@ -225,10 +184,28 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "google",
         "Gemma 4 26B A4B",
         "free",
-        "AI Studio Free Gemma MoE (~14.4k RPD)",
+        "AI Studio Gemma (cuota según proyecto)",
         cost_rank=0,
         intelligence_rank=6,
         latency_tier="slow",
+    ),
+    ModelPoolSpec(
+        "openrouter/google/gemma-4-26b-a4b-it:free",
+        "openrouter",
+        "OpenRouter · Gemma 4 26B (:free)",
+        "free",
+        "OpenRouter Free (cuota compartida)",
+        intelligence_rank=6,
+        latency_tier="medium",
+    ),
+    ModelPoolSpec(
+        "openrouter/google/gemma-4-31b-it:free",
+        "openrouter",
+        "OpenRouter · Gemma 4 31B (:free)",
+        "free",
+        "OpenRouter Free (cuota compartida)",
+        intelligence_rank=7,
+        latency_tier="medium",
     ),
     # Tier 5: Ultra-cheap paid OpenRouter fallback only if all $0 pools fail
     ModelPoolSpec(
@@ -236,7 +213,7 @@ MODEL_POOL_SPECS: tuple[ModelPoolSpec, ...] = (
         "openrouter",
         "OpenRouter · Gemini 2.5 Flash-Lite",
         "cheap",
-        "OpenRouter Ultra-Barato (~$0.075/1M)",
+        "OpenRouter (de pago, opt-in)",
         cost_rank=1,
         intelligence_rank=8,
         latency_tier="fast",
@@ -320,8 +297,10 @@ class ResilientLLMRouter:
         gemini_client: GoogleGenAIClient | None = None,
         groq_api_key: str = "",
         openrouter_api_key: str = "",
+        agy_quota: AgyQuotaGate | None = None,
     ) -> None:
         self.gemini_client = gemini_client
+        self.agy_quota = agy_quota
         self._lock = threading.Lock()
         self._states: dict[str, _ModelRuntimeState] = {}
         self.last_model_used: str = ""
@@ -346,6 +325,7 @@ class ResilientLLMRouter:
                         provider_name="groq",
                         api_key=clean_groq,
                         base_url="https://api.groq.com/openai/v1",
+                        extra_headers={"User-Agent": "Ian-Agent-Fleet/1.0"},
                     )
                     if clean_groq
                     else None
@@ -396,17 +376,28 @@ class ResilientLLMRouter:
             st.successes_today = 0
             st.errors_429_today = 0
             st.errors_503_today = 0
-            if st.status == "daily_exhausted":
-                st.status = "healthy"
-                st.cooldown_until = 0.0
-                st.last_error = ""
         cur = now if now is not None else time.monotonic()
         if st.cooldown_until > 0 and cur >= st.cooldown_until and st.status != "retired_404":
             st.status = "healthy"
             st.cooldown_until = 0.0
         return st
 
-    def _record_success(self, model_id: str, provider: str, latency_ms: int) -> None:
+    @staticmethod
+    def _remaining_reset(headers: dict[str, str], resource: str) -> float:
+        if headers.get(f"x-ratelimit-remaining-{resource}") != "0":
+            return 0.0
+        value = headers.get(f"x-ratelimit-reset-{resource}", "").strip()
+        if not re.fullmatch(r"(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+", value):
+            return 0.0
+        seconds = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
+        return sum(
+            float(num) * seconds[unit]
+            for num, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|s|m|h|d)", value)
+        )
+
+    def _record_success(
+        self, model_id: str, provider: str, latency_ms: int, rate_headers: dict[str, str] | None = None,
+    ) -> None:
         with self._lock:
             now = time.monotonic()
             st = self._get_state(model_id, now)
@@ -418,6 +409,11 @@ class ResilientLLMRouter:
             st.calls_today += 1
             st.successes_today += 1
             st.consecutive_503 = 0
+            requests_reset = self._remaining_reset(rate_headers or {}, "requests")
+            tokens_reset = self._remaining_reset(rate_headers or {}, "tokens")
+            if max(requests_reset, tokens_reset) > 0:
+                st.status = "daily_exhausted" if requests_reset >= tokens_reset else "rpm_cooldown"
+                st.cooldown_until = now + max(requests_reset, tokens_reset)
             self.last_model_used = model_id
             self.last_provider_used = provider
 
@@ -441,7 +437,7 @@ class ResilientLLMRouter:
             ) or (parsed_delay is not None and parsed_delay >= 300.0)
             if is_daily:
                 new_status = "daily_exhausted"
-                cooldown = min(21600.0, max(3600.0, parsed_delay or 3600.0))
+                cooldown = max(1.0, float(retry_hint or parsed_delay or 3600.0))
             else:
                 new_status = "rpm_cooldown"
                 raw_wait = retry_hint if retry_hint is not None else parsed_delay
@@ -489,6 +485,11 @@ class ResilientLLMRouter:
             specs.sort(key=lambda s: (s.cost_rank, -s.intelligence_rank, 1 if s.latency_tier == "slow" else 0))
 
         base_order = [spec.id for spec in specs]
+        if is_auto and not is_smart:
+            small = "groq/openai/gpt-oss-20b"
+            large = "groq/openai/gpt-oss-120b"
+            base_order.remove(small)
+            base_order.insert(base_order.index(large), small)
         if not is_auto and req_clean:
             if req_clean in base_order:
                 base_order.remove(req_clean)
@@ -496,40 +497,12 @@ class ResilientLLMRouter:
 
         now = time.monotonic()
         healthy: list[str] = []
-        overloaded: list[tuple[float, str]] = []
-        rpm_cooling: list[tuple[float, str]] = []
         with self._lock:
-            for mid in base_order:
-                provider = self._provider_for_model(mid)
-                if not self._is_provider_configured(provider):
-                    continue
-                st = self._get_state(mid, now)
-                if st.status == "retired_404":
-                    continue
-                if st.status == "daily_exhausted":
-                    continue
-                if st.status == "healthy":
-                    healthy.append(mid)
-                elif st.status == "overloaded_503":
-                    overloaded.append((max(0.0, st.cooldown_until - now), mid))
-                elif st.status == "rpm_cooldown":
-                    rpm_cooling.append((max(0.0, st.cooldown_until - now), mid))
-
-        # Keep explicit non-auto model first ONLY if it wasn't retired/daily_exhausted/in cooldown.
-        overloaded.sort(key=lambda x: x[0])
-        rpm_cooling.sort(key=lambda x: x[0])
-        result = list(healthy)
-        # Include short-cooldown models at the end as last-resort recovery candidates
-        for wait_s, mid in rpm_cooling:
-            if wait_s <= 8.0:
-                result.append(mid)
-        if not result:
-            for _, mid in overloaded:
-                result.append(mid)
-            for _, mid in rpm_cooling:
-                if mid not in result:
-                    result.append(mid)
-        return result
+            return [
+                mid for mid in base_order
+                if self._is_provider_configured(self._provider_for_model(mid))
+                and self._get_state(mid, now).status == "healthy"
+            ]
 
     def _free_only(self) -> bool:
         fn = self.budget_exceeded_fn
@@ -547,13 +520,16 @@ class ResilientLLMRouter:
         spec = next((s for s in MODEL_POOL_SPECS if s.id == clean), None)
         if spec is not None:
             return spec.tier != "free"
-        return clean.startswith("openrouter/") and not clean.endswith(":free")
+        return clean.startswith(("gemini-3.1-pro", "gemini-pro-latest")) or (
+            clean.startswith("openrouter/") and not clean.endswith(":free")
+        )
 
     def _budget_aware_candidates(self, requested_model: str) -> list[str]:
-        if not self._free_only():
-            return self._ordered_candidates(requested_model)
-        req = "auto" if self._is_paid_model(requested_model) else requested_model
-        return self._ordered_candidates(req, include_paid=False)
+        mode = requested_model.strip().lower()
+        paid = self._is_paid_model(requested_model)
+        include_paid = (mode == "auto-cheap" or paid) and not self._free_only()
+        req = "auto" if paid and not include_paid else requested_model
+        return self._ordered_candidates(req, include_paid=include_paid)
 
     def choose_best_model(self, requested_model: str = "auto") -> str:
         """Select the healthiest free/cheap model available right now before starting."""
@@ -562,6 +538,28 @@ class ResilientLLMRouter:
             return cands[0]
         low = (requested_model or "").lower()
         return "gemini-3.1-flash-lite" if (low in AUTO_MODES or low in AUTO_SMART_MODES) else requested_model
+
+    def choose_turn_model(self, requested_model: str, *, workload: str) -> str:
+        """Select the execution path at the start of a user turn."""
+        mode = requested_model.strip().lower()
+        automatic = mode in AUTO_MODES or mode in AUTO_SMART_MODES
+        if is_agy_cli_model(requested_model):
+            preferred = requested_model if normalize_agy_cli_model(requested_model) else "agy-cli/gemini-4-hydrogen-low"
+        elif automatic and workload == "chat":
+            preferred = "agy-cli/gemini-4-neon-medium" if mode in AUTO_SMART_MODES else "agy-cli/gemini-4-hydrogen-low"
+        else:
+            preferred = ""
+        if preferred and self.agy_quota and self.agy_quota.is_available(preferred):
+            return preferred
+        if automatic or preferred:
+            if workload != "chat" and mode != "auto-cheap":
+                return "auto-smart"
+            return requested_model if automatic else "auto"
+        return requested_model
+
+    def record_agy_failure(self, model: str, error: Exception) -> None:
+        if self.agy_quota is not None:
+            self.agy_quota.record_failure(model, error)
 
     def is_under_quota_pressure(self) -> bool:
         """Return True when primary fast/free models are actively throttled or exhausted."""
@@ -703,25 +701,21 @@ class ResilientLLMRouter:
         thinking_budget: int | None = 0,
         on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
+        mode = model.strip().lower()
+        if tools and mode in AUTO_MODES - {"auto-cheap"}:
+            model = "auto-smart"
         candidates = self._budget_aware_candidates(model)
+        if tools:
+            candidates = [mid for mid in candidates if mid not in _POOL_BY_ID or _POOL_BY_ID[mid].supports_tools]
         if not candidates:
-            raise RuntimeError("No hay ningún proveedor LLM configurado (revisa GEMINI_API_KEY, GROQ_API_KEY u OPENROUTER_API_KEY).")
-
-        # If every candidate is currently in short RPM cooldown, sleep up to 6s once instead of failing immediately.
-        now = time.monotonic()
-        with self._lock:
-            first_st = self._get_state(candidates[0], now)
-            if first_st.status == "rpm_cooldown" and 0 < (first_st.cooldown_until - now) <= 7.0:
-                wait_s = min(6.0, max(0.5, first_st.cooldown_until - now + 0.2))
-            else:
-                wait_s = 0.0
-        if wait_s > 0:
-            logger.info("Esperando %.1fs por cooldown RPM antes de llamar a %s.", wait_s, candidates[0])
-            time.sleep(wait_s)
+            raise RuntimeError("No hay modelos LLM disponibles con la cuota y la configuración actuales.")
 
         last_exc: Exception | None = None
         attempted_errors: list[str] = []
         for target_model in candidates:
+            with self._lock:
+                if self._get_state(target_model).status != "healthy":
+                    continue
             provider = self._provider_for_model(target_model)
             # Gemma 4 models emit built-in hidden reasoning tokens; bump budget so visible reply isn't empty.
             eff_max_tokens = max(max_output_tokens, 2048) if target_model.startswith("gemma-4") else max_output_tokens
@@ -775,10 +769,17 @@ class ResilientLLMRouter:
                     continue
 
                 latency_ms = int((time.perf_counter() - t0) * 1000)
-                self._record_success(target_model, provider, latency_ms)
+                headers = self.groq_client.last_rate_headers if provider == "groq" and self.groq_client else {}
+                self._record_success(target_model, provider, latency_ms, headers)
+                res.model_used = target_model
                 return res
             except ProviderHTTPError as exc:
                 last_exc = exc
+                if not emitted_any and (
+                    exc.status_code == 413 or "context_length_exceeded" in str(exc).lower()
+                ):
+                    attempted_errors.append(f"{target_model}=request_too_large")
+                    continue
                 kind, _ = self._record_failure(target_model, exc)
                 if kind == "fatal" or emitted_any:
                     raise

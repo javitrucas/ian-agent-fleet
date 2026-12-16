@@ -240,6 +240,7 @@ def _parse_agy_usage(stdout_text: str) -> dict[str, Any]:
                     "name": str(b.get("name") or ""),
                     "window": str(b.get("window") or ""),
                     "remaining_pct": rem_pct,
+                    "disabled": b.get("disabled") is True,
                     "used_pct": round(max(0.0, 100.0 - rem_pct), 1),
                     "reset_time": str(b.get("reset_time") or ""),
                     "description": str(b.get("description") or ""),

@@ -111,7 +111,7 @@ def test_router_auto_smart_intelligence_order_and_gemma_token_bump() -> None:
 
     router = ResilientLLMRouter(gemini_client=_FakeGemini())
     smart_first = router.choose_best_model("auto-smart")
-    assert smart_first == "gemini-4-hydrogen"
+    assert smart_first == "gemini-3.8-flash"
 
     res = router.generate(
         model="auto-smart",
@@ -205,7 +205,7 @@ def test_router_falls_back_to_groq_with_tool_calling(monkeypatch: Any) -> None:
     res2 = router.generate(model="auto", system_instruction="Sys", messages=msgs, tools=[tool])
     assert res2.text == "Guardado en Groq gratis."
     assert router.last_provider_used == "groq"
-    assert router.last_model_used == "groq/llama-3.3-70b-versatile"
+    assert router.last_model_used == "groq/openai/gpt-oss-120b"
     assert all("api.groq.com" in u for u in captured_urls)
 
 
@@ -458,9 +458,88 @@ def test_media_calls_never_send_router_mode_as_gemini_model() -> None:
 
     gem = _MediaGemini()
     router = ResilientLLMRouter(gemini_client=gem)
-    for mode in ("auto", "AUTO-SMART", "", "groq/llama-3.3-70b-versatile"):
+    for mode in ("auto", "AUTO-SMART", "", "groq/openai/gpt-oss-120b"):
         assert router.transcribe_audio(audio_bytes=b"x", mime_type="audio/webm", model=mode) == "hola"
         router.analyze_image(image_bytes=b"x", model=mode)
     assert all(m.startswith("gemini") for m in gem.models), gem.models
     router.transcribe_audio(audio_bytes=b"x", model="gemini-3.5-flash")
     assert gem.models[-1] == "gemini-3.5-flash"
+
+
+def test_turn_selection_skips_subscription_group_until_provider_reset(monkeypatch: Any) -> None:
+    from datetime import datetime, timezone
+
+    from src.core.agy_bridge_client import AgyQuotaGate
+
+    now = [1_800_000_000.0]
+    checks = []
+    scheduled = []
+
+    class DeferredThread:
+        def __init__(self, *, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            scheduled.append(self.target)
+
+    monkeypatch.setattr("src.core.agy_bridge_client.Thread", DeferredThread)
+    remaining = [0]
+    reset = datetime.fromtimestamp(now[0] + 900, tz=timezone.utc).isoformat()
+
+    def usage(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        checks.append(True)
+        return {"status": "ok", "groups": [{"buckets": [
+            {"id": "gemini-weekly", "remaining_pct": remaining[0], "reset_time": reset},
+            {"id": "gemini-5h", "remaining_pct": 0, "disabled": True},
+            {"id": "3p-weekly", "remaining_pct": 10},
+        ]}]}
+
+    monkeypatch.setattr("src.core.agy_bridge_client.time.time", lambda: now[0])
+    monkeypatch.setattr("src.core.agy_bridge_client.fetch_agy_bridge_usage", usage)
+    router = ResilientLLMRouter(gemini_client=None, agy_quota=AgyQuotaGate("https://bridge.test"))
+
+    assert router.choose_turn_model("auto", workload="chat") == "auto"
+    assert router.choose_turn_model("auto-smart", workload="chat") == "auto-smart"
+    assert len(scheduled) == 1 and not checks
+    scheduled.pop()()
+    assert router.choose_turn_model("auto", workload="tools") == "auto-smart"
+    assert router.choose_turn_model("agy-cli/claude-sonnet-5-5-low", workload="tools") == "agy-cli/claude-sonnet-5-5-low"
+    assert len(checks) == 1
+
+    now[0] += 901
+    remaining[0] = 100
+    assert router.choose_turn_model("auto", workload="chat") == "auto"
+    assert len(scheduled) == 1
+    scheduled.pop()()
+    assert router.choose_turn_model("auto", workload="chat") == "agy-cli/gemini-4-hydrogen-low"
+    assert router.choose_turn_model("auto-smart", workload="chat") == "agy-cli/gemini-4-neon-medium"
+    assert len(checks) == 2
+
+    router.record_agy_failure("agy-cli/gemini-4-hydrogen-low", TimeoutError())
+    assert router.choose_turn_model("auto", workload="chat") == "auto"
+    assert router.choose_turn_model("auto-smart", workload="chat") == "auto-smart"
+    assert len(checks) == 2
+
+
+def test_paid_fallback_requires_explicit_mode() -> None:
+    router = ResilientLLMRouter(gemini_client=None, openrouter_api_key="test-key")
+    paid = "openrouter/google/gemini-2.5-flash-lite"
+    assert paid not in router._budget_aware_candidates("auto")
+    assert paid not in router._budget_aware_candidates("auto-smart")
+    assert paid in router._budget_aware_candidates("auto-cheap")
+    router.budget_exceeded_fn = lambda: True
+    assert paid not in router._budget_aware_candidates("auto-cheap")
+
+
+def test_groq_skips_model_when_last_success_consumed_quota(monkeypatch: Any) -> None:
+    time_now = [1000.0]
+    monkeypatch.setattr("src.core.llm_router.time.monotonic", lambda: time_now[0])
+    router = ResilientLLMRouter(gemini_client=None, groq_api_key="test-key")
+    primary = "groq/openai/gpt-oss-20b"
+    router._record_success(primary, "groq", 10, {
+        "x-ratelimit-remaining-requests": "0",
+        "x-ratelimit-reset-requests": "1h2m3s",
+    })
+    assert router.choose_best_model("auto") == "groq/openai/gpt-oss-120b"
+    time_now[0] += 3724
+    assert router.choose_best_model("auto") == primary
