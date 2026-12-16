@@ -111,6 +111,8 @@ def build_otlp_payload(trace: dict[str, Any], *, reply: str = "", service_name: 
         _attr("langfuse.trace.metadata.route", trace.get("route") or ""),
         _attr("langfuse.trace.metadata.turn_id", trace.get("turn_id") or ""),
     ]
+    if trace.get("call_id"):
+        common.append(_attr("langfuse.trace.metadata.call_id", trace["call_id"]))
     status_error = str(trace.get("status") or "ok") != "ok"
     failed_spans = [sp for sp in (trace.get("spans") or []) if _is_failed(sp.get("status"))]
     root_level_attrs: list[dict[str, Any]] = []

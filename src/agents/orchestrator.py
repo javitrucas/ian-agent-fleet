@@ -1269,6 +1269,8 @@ class OrchestratorService:
         session_id: str,
         user_text: str,
         on_event: Callable[[dict[str, Any]], None] | None = None,
+        *,
+        allow_confirmation: bool = True,
     ) -> AgentExecutionResult:
         """Process a user message end-to-end and return structured agent response."""
         cleaned_text = user_text.strip()
@@ -1280,6 +1282,10 @@ class OrchestratorService:
         # Check if user is directly confirming, forcing overlap, or cancelling the active pending confirmation
         pending = self.db.get_latest_pending_confirmation(session_id)
         if pending is not None:
+            if not allow_confirmation and any(
+                pattern.match(cleaned_text) for pattern in (_FORCE_OVERLAP_RE, _CONFIRM_RE, _CANCEL_RE)
+            ):
+                return AgentExecutionResult(reply="Revisa y confirma la acción en el chat.")
             if _FORCE_OVERLAP_RE.match(cleaned_text):
                 return self.resolve_confirmation(
                     session_id=session_id, confirmation_id=int(pending["id"]), approve=True, allow_overlap=True

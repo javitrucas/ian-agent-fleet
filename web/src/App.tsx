@@ -43,6 +43,8 @@ import { BrowserStatusPill } from "./components/BrowserStatusPill";
 import { syncLocationIfGranted } from "./utils/clientLocation";
 import { plural } from "./utils/format";
 import { noteHref, usePage, useShowSubagents, type AppPage } from "./utils/route";
+import { LiveCallScreen } from "./components/chat/LiveCallScreen";
+import { VoiceNoteRecorder } from "./components/chat/VoiceNoteRecorder";
 import { ConfirmationCard } from "./components/chat/ConfirmationCard";
 import { ComposerAssistMenu, parseCommand, useComposerAssist, type ChatCommandId } from "./components/chat/ComposerAssist";
 import { ConversationSidebar } from "./components/chat/ConversationSidebar";
@@ -400,6 +402,7 @@ export function App() {
   const callStartingRef = useRef(false);
   const callBusySendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [livePanelOpen, setLivePanelOpen] = useState(false);
   const [pendingMediaFile, setPendingMediaFile] = useState<File | null>(null);
 
   // Presence states for animated dropdown and backdrop
@@ -1173,7 +1176,7 @@ export function App() {
       setActiveAgents(["orchestrator"]);
 
       try {
-        const ext = blob.type.includes("wav") ? "wav" : "webm";
+        const ext = blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : "webm";
         const form = new FormData();
         form.append("audio", blob, `call_turn.${ext}`);
         form.append("session_id", activeSessionRef.current);
@@ -1464,6 +1467,23 @@ export function App() {
       searchFocusToken={searchFocusToken}
     />
   );
+
+  if (livePanelOpen) {
+    const leaveCall = () => {
+      setLivePanelOpen(false);
+      const sid = activeSessionRef.current;
+      void fetchChatHistory(sid);
+      void fetch(`/api/confirmations?session_id=${encodeURIComponent(sid)}`)
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => {
+          if (activeSessionRef.current === sid && Array.isArray(data?.pending)) setPendingConfs(data.pending);
+        })
+        .catch(() => undefined);
+    };
+    return <LiveCallScreen sessionId={activeSessionRef.current} onHangup={leaveCall}
+      onSendNote={(audio) => { setLivePanelOpen(false); void submitAudioBlob(audio); }}
+      onFallback={() => { leaveCall(); void startLiveCall(); }} />;
+  }
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden flex flex-col">
@@ -1969,9 +1989,10 @@ export function App() {
                   <Paperclip className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
+              {!callActive && !livePanelOpen && <VoiceNoteRecorder onSend={submitAudioBlob} />}
               <button
                 type="button"
-                onClick={startLiveCall}
+                onClick={callActive ? hangUpCall : () => { stopAudioPlayback(false); setLivePanelOpen(true); }}
                 aria-label={callActive ? "Colgar llamada en vivo" : "Iniciar llamada de voz"}
                 aria-pressed={callActive}
                 className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/75 ${

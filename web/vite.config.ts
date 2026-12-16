@@ -12,6 +12,13 @@ export default defineConfig({
   server: {
     port: Number(process.env.PORT || 5173),
     proxy: {
+      "/api/voice/live": {
+        target: process.env.IAN_LIVE_TARGET || apiTarget,
+        ws: true,
+        configure: (proxy) => {
+          if (token) proxy.on("proxyReqWs", (req) => req.setHeader("Authorization", `Bearer ${token}`));
+        },
+      },
       "/api": {
         target: apiTarget,
         changeOrigin: true,
