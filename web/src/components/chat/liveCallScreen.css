@@ -1,0 +1,29 @@
+.live-call-stage {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 36%, var(--stage-glow, #28202a), #100f14 65%);
+  color: #f6f1e7;
+  text-align: center;
+}
+.live-call-top { display: flex; align-items: center; gap: .55rem; font-size: .85rem; color: #d7cabe; }
+.live-call-portrait { display: grid; justify-items: center; gap: .35rem; min-width: 0; animation: live-call-enter 240ms var(--ease-out, ease-out) both; }
+.live-call-face { display: block; width: min(64vw, 40dvh, 360px); height: auto; }
+.live-call-portrait h1 { font-family: var(--font-display, Georgia, serif); font-size: clamp(2rem, 6vw, 3.4rem); line-height: 1.04; margin: .2rem 0; font-weight: 500; }
+.live-call-portrait p { color: #ddd0c2; }
+.live-call-credit { font-size: .85rem; }
+.live-call-bottom { display: grid; justify-items: center; gap: .85rem; width: min(100%, 38rem); }
+.live-call-caption { max-width: 46ch; max-height: 5.5em; overflow-y: auto; font-size: .9rem; color: #ddd0c2; overflow-wrap: anywhere; }
+.live-call-controls { display: flex; gap: 1rem; }
+.live-call-control { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 999px; background: #2f2934; color: #f6f1e7; border: 1px solid #6b5b69; }
+.live-call-control[aria-pressed=true] { background: #f6f1e7; color: #100f14; }
+.live-call-hangup { background: #a72d43; border-color: #bf5063; }
+.live-call-control:disabled { opacity: .48; }
+.live-call-action { padding: .5rem .85rem; border: 1px solid #827169; border-radius: .8rem; }
+.live-call-stage button:focus-visible { outline: 2px solid #f1b673; outline-offset: 4px; }
+@keyframes live-call-enter { from { opacity: .65; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .live-call-portrait { animation: none; } }

@@ -356,6 +356,9 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     )
     dist_dir = static_dir or (Path.cwd() / "web" / "dist")
     install_mcp(app, container)
+    from src.interfaces.live_voice import install_live_voice
+
+    install_live_voice(app, container)
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:

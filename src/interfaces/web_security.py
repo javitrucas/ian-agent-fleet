@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 logger = logging.getLogger(__name__)
@@ -68,12 +68,25 @@ def _json(detail: str, status_code: int) -> JSONResponse:
     return JSONResponse({"detail": detail}, status_code=status_code, media_type="application/json; charset=utf-8")
 
 
-def _token_ok(request: Request, token: str) -> bool:
+def _token_ok(request: Request | WebSocket, token: str) -> bool:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer ") and hmac.compare_digest(auth[7:].strip(), token):
         return True
     cookie = request.cookies.get(SESSION_COOKIE, "")
     return bool(cookie) and hmac.compare_digest(cookie, token)
+
+
+def websocket_authorized(socket: WebSocket, *, token: str, allowed_hosts_raw: str) -> bool:
+    host = socket.headers.get("host", "").lower()
+    try:
+        origin = urlsplit(socket.headers.get("origin", ""))
+    except ValueError:
+        return False
+    return (
+        host_allowed(_host_only(host), parse_allowed_hosts(allowed_hosts_raw))
+        and origin.scheme in {"http", "https"} and origin.netloc.lower() == host
+        and (not token or _token_ok(socket, token))
+    )
 
 
 WEB_AUTH_DISABLED_VALUES = {"off", "disabled", "none", "false"}
