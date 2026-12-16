@@ -241,11 +241,32 @@ class _ModelRuntimeState:
     consecutive_503: int = 0
 
 
-def _ensure_portable_to_gemini_messages(messages: list[Any]) -> list[Any]:
+# Documented Gemini marker for tool history imported from a model without signatures.
+_IMPORTED_TOOL_SIGNATURE = b"skip_thought_signature_validator"
+
+
+def _missing_gemini_tool_signature(exc: Exception) -> bool:
+    message = str(exc).casefold()
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    return (
+        (code == 400 or "400" in message or "invalid_argument" in message)
+        and "thought_signature" in message and "missing" in message
+    )
+
+
+def _ensure_portable_to_gemini_messages(
+    messages: list[Any], *, bridge_unsigned_native: bool = False,
+) -> list[Any]:
     """Convert any dict/portable message history back to `types.Content` for Google GenAI."""
     converted: list[Any] = []
     for msg in messages:
         if isinstance(msg, types.Content):
+            if bridge_unsigned_native and msg.role == "model":
+                parts = list(msg.parts or [])
+                first_call = next((i for i, part in enumerate(parts) if part.function_call), None)
+                if first_call is not None and not parts[first_call].thought_signature:
+                    parts[first_call] = parts[first_call].model_copy(update={"thought_signature": _IMPORTED_TOOL_SIGNATURE})
+                    msg = msg.model_copy(update={"parts": parts})
             converted.append(msg)
             continue
         if isinstance(msg, dict) and "_gemini_calls" in msg:
@@ -270,7 +291,7 @@ def _ensure_portable_to_gemini_messages(messages: list[Any]) -> list[Any]:
             text_val = str(msg.get("content") or msg.get("text") or "").strip()
             if text_val:
                 parts.append(types.Part.from_text(text=text_val))
-            for tc in msg.get("tool_calls") or []:
+            for index, tc in enumerate(msg.get("tool_calls") or []):
                 fn = tc.get("function") or {}
                 raw_args = fn.get("arguments") or "{}"
                 try:
@@ -279,7 +300,10 @@ def _ensure_portable_to_gemini_messages(messages: list[Any]) -> list[Any]:
                     args_obj = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
                 except Exception:
                     args_obj = {}
-                parts.append(types.Part.from_function_call(name=str(fn.get("name") or ""), args=args_obj))
+                part = types.Part.from_function_call(name=str(fn.get("name") or ""), args=args_obj)
+                if index == 0:
+                    part.thought_signature = _IMPORTED_TOOL_SIGNATURE
+                parts.append(part)
             if not parts:
                 parts.append(types.Part.from_text(text="."))
             converted.append(types.Content(role=role, parts=parts))
@@ -551,10 +575,8 @@ class ResilientLLMRouter:
             preferred = ""
         if preferred and self.agy_quota and self.agy_quota.is_available(preferred):
             return preferred
-        if automatic or preferred:
-            if workload != "chat" and mode != "auto-cheap":
-                return "auto-smart"
-            return requested_model if automatic else "auto"
+        if preferred and not automatic:
+            return "auto" if workload == "chat" else "auto-smart"
         return requested_model
 
     def record_agy_failure(self, model: str, error: Exception) -> None:
@@ -701,9 +723,6 @@ class ResilientLLMRouter:
         thinking_budget: int | None = 0,
         on_token: Callable[[str], None] | None = None,
     ) -> LLMTurnResult:
-        mode = model.strip().lower()
-        if tools and mode in AUTO_MODES - {"auto-cheap"}:
-            model = "auto-smart"
         candidates = self._budget_aware_candidates(model)
         if tools:
             candidates = [mid for mid in candidates if mid not in _POOL_BY_ID or _POOL_BY_ID[mid].supports_tools]
@@ -733,16 +752,24 @@ class ResilientLLMRouter:
                 if provider == "google":
                     assert self.gemini_client is not None
                     gem_msgs = _ensure_portable_to_gemini_messages(messages)
-                    res = self.gemini_client.generate(
-                        model=target_model,
-                        system_instruction=system_instruction,
-                        messages=gem_msgs,
-                        tools=tools,
-                        max_output_tokens=eff_max_tokens,
-                        thinking_budget=thinking_budget,
-                        single_model_attempt=True,
-                        on_token=cb,
-                    )
+                    google_args = {
+                        "model": target_model,
+                        "system_instruction": system_instruction,
+                        "tools": tools,
+                        "max_output_tokens": eff_max_tokens,
+                        "thinking_budget": thinking_budget,
+                        "single_model_attempt": True,
+                        "on_token": cb,
+                    }
+                    try:
+                        res = self.gemini_client.generate(messages=gem_msgs, **google_args)
+                    except Exception as exc:
+                        if emitted_any or not _missing_gemini_tool_signature(exc):
+                            raise
+                        compatible = _ensure_portable_to_gemini_messages(messages, bridge_unsigned_native=True)
+                        if compatible == gem_msgs:
+                            raise
+                        res = self.gemini_client.generate(messages=compatible, **google_args)
                 elif provider == "groq":
                     assert self.groq_client is not None
                     res = self.groq_client.generate(

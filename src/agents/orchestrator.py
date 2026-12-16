@@ -64,6 +64,7 @@ from src.core.interfaces import (
 )
 from src.core.memory import PreferenceMemoryStore
 from src.core.llm_mock import MockLLMClient
+from src.core.llm_router import AUTO_MODES, AUTO_SMART_MODES
 from src.core.parallel import run_parallel_sync
 from src.core.tracing import TurnTracer
 from src.core.vault_provenance import vault_author_var, vault_origin_var
@@ -1637,6 +1638,10 @@ class OrchestratorService:
                 )
                 orch_thinking = resolve_agent_thinking_level(self.db, "orchestrator")
                 agy_chat = route.route_kind == "direct_chat" and is_agy_cli_model(active_orch_model)
+                configured_model = self.orchestrator_model
+                chat_fallback = (
+                    configured_model if configured_model.strip().lower() in AUTO_MODES | AUTO_SMART_MODES else "auto"
+                )
                 bridge_start = tracer.start_offset_ms()
                 bridge_t0 = time.perf_counter()
                 try:
@@ -1697,7 +1702,7 @@ class OrchestratorService:
                         or _PROMISE_RE.search(final_reply)
                     ):
                         tracer.route_kind = "multi_agent"
-                        active_orch_model = "auto-smart"
+                        active_orch_model = chat_fallback
                         final_reply = ""
                     else:
                         used_antigravity_ok = True
@@ -1717,7 +1722,7 @@ class OrchestratorService:
                         or isinstance(exc, TimeoutError)
                     ):
                         fallback_m = (
-                            ("auto" if route.route_kind == "direct_chat" else "auto-smart")
+                            (chat_fallback if route.route_kind == "direct_chat" else "auto-smart")
                             if callable(choose_turn) else "gemini-3.1-flash-lite"
                         )
                         logger.warning(
