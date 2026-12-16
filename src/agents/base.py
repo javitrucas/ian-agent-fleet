@@ -127,33 +127,34 @@ def summarize_delegation(tools: list[ToolExecutionRecord], pending: list[Any]) -
 
 
 def format_graceful_tool_recovery(tools: list[ToolExecutionRecord], exc: Exception) -> str:
-    """Summarize already-executed tools when a post-tool LLM synthesis step hits 429/503."""
+    """Summarize only user-facing tool activity when final synthesis fails."""
     lines: list[str] = []
+    successful = False
     for rec in tools:
-        if rec.tool_name.startswith("delegate_to_"):
+        if rec.tool_name.startswith("delegate_to_") or rec.tool_name == "cargar_herramientas":
             continue
-        marker = "✅" if rec.status in {"ok", "created", "updated", "moved", "linked"} else "⚠️"
-        detail = ""
+        ok = rec.status in {"ok", "created", "updated", "moved", "linked"}
+        successful |= ok
+        marker = "✅" if ok else "⚠️"
+        detail = rec.status
         try:
             parsed = json.loads(rec.result_preview)
             if isinstance(parsed, dict):
                 path = parsed.get("path") or parsed.get("new_path") or parsed.get("obsidian_path")
-                st = parsed.get("status")
-                msg = parsed.get("message")
-                pieces = [str(p) for p in (st, path, msg) if p]
-                detail = " — ".join(pieces)
-        except Exception:
-            detail = rec.result_preview[:120]
-        if not detail:
-            detail = rec.status
-        lines.append(f"- {marker} `{rec.tool_name}`: {detail}")
+                detail = " — ".join(str(p) for p in (parsed.get("status"), path, parsed.get("message")) if p) or detail
+        except (ValueError, TypeError):
+            pass
+        lines.append(f"- {marker} `{rec.tool_name}`: {detail[:180]}")
 
-    summary_block = "\n".join(lines[:6])
-    err_short = str(exc).splitlines()[0][:180]
-    return (
-        "Las acciones principales **sí llegaron a ejecutarse**, aunque el modelo se quedó sin cuota "
-        f"al redactar el cierre (`{err_short}`):\n\n{summary_block}"
-    )
+    if not lines:
+        return "No pude completar tu petición después de preparar las herramientas. No tengo un resultado que confirmar."
+
+    code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    message = str(exc).casefold()
+    exhausted = code == 429 or "429" in message or "resource_exhausted" in message
+    reason = "El modelo agotó su cuota al redactar la respuesta." if exhausted else "El modelo no pudo redactar la respuesta final."
+    progress = "Estas acciones **sí llegaron a ejecutarse**:" if successful else "Esto es lo que ocurrió al intentar la petición:"
+    return f"{reason} {progress}\n\n" + "\n".join(lines[:6])
 
 
 def resolve_max_tool_iterations(db: Database, settings: Settings) -> int:

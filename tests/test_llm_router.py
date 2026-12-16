@@ -543,3 +543,65 @@ def test_groq_skips_model_when_last_success_consumed_quota(monkeypatch: Any) -> 
     assert router.choose_best_model("auto") == "groq/openai/gpt-oss-120b"
     time_now[0] += 3724
     assert router.choose_best_model("auto") == primary
+
+
+def test_foreign_tool_history_keeps_results_and_supplies_gemini_compatibility_signature():
+    from google.genai import types
+    from src.core.llm_router import _ensure_portable_to_gemini_messages
+
+    native = types.Content(role="model", parts=[
+        types.Part(function_call=types.FunctionCall(name="native", args={}), thought_signature=b"native-signature"),
+    ])
+    history = _ensure_portable_to_gemini_messages([
+        native,
+        {"role": "assistant", "tool_calls": [
+            {"function": {"name": "lookup", "arguments": "{}"}},
+            {"function": {"name": "catalogue", "arguments": "{}"}},
+        ]},
+        {"_tool_result": {"name": "lookup", "result": {"found": True}}},
+        {"_tool_result": {"name": "catalogue", "result": {"count": 2}}},
+    ])
+    assert history[0] is native
+    assert history[0].parts[0].thought_signature == b"native-signature"
+    assert history[1].parts[0].thought_signature == b"skip_thought_signature_validator"
+    assert history[1].parts[1].thought_signature is None
+    assert history[2].parts[0].function_response.response == {"found": True}
+    assert history[3].parts[0].function_response.response == {"count": 2}
+
+
+def test_gemini_retries_unsigned_native_tool_history_without_running_tools():
+    from google.genai import types
+
+    class FakeGemini(GoogleGenAIClient):
+        models: list[str] = []
+
+        def __init__(self) -> None:
+            pass
+
+        def generate(self, *, model: str, messages: list[Any], **kwargs: Any) -> LLMTurnResult:
+            self.models.append(model)
+            if not messages[0].parts[0].thought_signature:
+                raise RuntimeError("400 INVALID_ARGUMENT: Function call is missing a thought_signature")
+            assert messages[1].parts[0].function_response.response == {"color": "azul"}
+            return LLMTurnResult(text="azul")
+
+    client = FakeGemini()
+    router = ResilientLLMRouter(gemini_client=client)
+    native = types.Content(role="model", parts=[types.Part.from_function_call(name="lookup", args={})])
+    result = router.generate(model="gemini-3.1-flash-lite", system_instruction="Resume", messages=[
+        native, {"_tool_result": {"name": "lookup", "result": {"color": "azul"}}},
+    ])
+    assert result.text == "azul"
+    assert client.models == ["gemini-3.1-flash-lite"] * 2
+    assert native.parts[0].thought_signature is None
+
+
+def test_recovery_does_not_claim_quota_or_success_after_only_loading_tools():
+    from src.agents.base import format_graceful_tool_recovery
+    from src.core.interfaces import ToolExecutionRecord
+
+    error = RuntimeError("400 INVALID_ARGUMENT: Function call is missing a thought_signature")
+    setup = ToolExecutionRecord("orchestrator", "cargar_herramientas", {}, '{"reglas":"internas', "ok")
+    reply = format_graceful_tool_recovery([setup], error)
+    assert "No pude completar" in reply
+    assert all(text not in reply for text in ("cuota", "cargar_herramientas", "reglas", "thought_signature"))
