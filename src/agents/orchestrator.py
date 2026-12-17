@@ -847,7 +847,9 @@ class OrchestratorService:
                 "available_thinking_levels": THINKING_LEVEL_OPTIONS,
             }
 
-        def _set_agent_model(agent_id: str, model_id: str = "", thinking_level: str = "") -> dict[str, Any]:
+        def _set_agent_model(
+            agent_id: str, model_id: str = "", thinking_level: str = "", confirmed: bool = False
+        ) -> dict[str, Any]:
             norm_target = _AGENT_NAME_ALIASES.get((agent_id or "").strip().lower())
             if not norm_target:
                 return {
@@ -859,6 +861,19 @@ class OrchestratorService:
             resolved_thinking = normalize_thinking_level(thinking_level) if has_thinking else ""
             if not resolved_model and not has_thinking:
                 return {"status": "error", "message": "Indica model_id y/o thinking_level."}
+            if not confirmed:
+                # Gated: cambia la configuración persistente de la flota, así que siempre
+                # pide la aprobación del usuario (no solo tras leer contenido externo).
+                return {
+                    "status": "confirmation_required",
+                    "target": norm_target,
+                    **({"model": resolved_model} if resolved_model else {}),
+                    **({"thinking_level": resolved_thinking} if has_thinking else {}),
+                    "message": (
+                        "Cambiar el modelo de la flota requiere la confirmación del usuario. "
+                        "Dile qué agente(s) y qué modelo/thinking cambiarían; AÚN NO se ha cambiado nada."
+                    ),
+                }
 
             saved = self.db.get_runtime_settings()
             agent_map = dict(saved.get("agent_models") or {}) if isinstance(saved.get("agent_models"), dict) else {}
@@ -1045,6 +1060,7 @@ class OrchestratorService:
                                     "type": "string",
                                     "description": "Nivel de pensamiento opcional: `auto`, `none`, `low`, `medium`, `high`, `xhigh`, `max`.",
                                 },
+                                "confirmed": {"type": "boolean", "description": "Lo gestiona el sistema; no lo uses."},
                             },
                             "required": ["agent_id"],
                         },

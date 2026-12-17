@@ -236,14 +236,26 @@ def test_thinking_levels_gemini_only_catalog_and_control_tools(monkeypatch, tmp_
         assert "get_fleet_models_and_quotas" in tools
         assert "lanzar_subagentes" in tools
 
-        upd = tools["set_agent_model"].func(
-            agent_id="natalia",
-            model_id="agy-cli/gemini-4-hydrogen-high",
-            thinking_level="high",
+        from src.tools.calendar_api import current_session_var
+
+        # set_agent_model está bajo confirmación: la llamada del modelo solo crea la solicitud.
+        tok = current_session_var.set("web:ctrl")
+        try:
+            pending = tools["set_agent_model"].func(
+                agent_id="natalia",
+                model_id="agy-cli/gemini-4-hydrogen-high",
+                thinking_level="high",
+            )
+        finally:
+            current_session_var.reset(tok)
+        assert pending["status"] == "confirmation_required"
+        before = container.db.get_runtime_settings()
+        assert (before.get("agent_models") or {}).get("graphics") != "agy-cli/gemini-4-hydrogen-high"
+
+        out = container.orchestrator.resolve_confirmation(
+            session_id="web:ctrl", confirmation_id=pending["confirmation_id"], approve=True
         )
-        assert upd["status"] == "ok"
-        assert upd["model"] == "agy-cli/gemini-4-hydrogen-high"
-        assert upd["thinking_level"] == "high"
+        assert out.reply.startswith("✅"), out.reply
 
         fleet = tools["get_fleet_models_and_quotas"].func(refresh_usage=False)
         assert fleet["active_agent_models"]["graphics"] == "agy-cli/gemini-4-hydrogen-high"

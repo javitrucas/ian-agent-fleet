@@ -41,6 +41,8 @@ CONFIRMATION_GATED_TOOLS: frozenset[str] = frozenset(
         "discard_engineering_task",
         # Schedules
         "delete_schedule",
+        # Fleet configuration (persistent; `agent_id="all"` can change every agent at once)
+        "set_agent_model",
         # Obsidian (moves the note to the vault trash) and expenses sheet (edits an existing row)
         "delete_note",
         "correct_expense",
@@ -111,8 +113,6 @@ TAINT_GATED_TOOLS: frozenset[str] = frozenset(
         "save_preference",
         "save_fact_memory",
         "guardar",
-        # Fleet configuration
-        "set_agent_model",
         # Expenses sheet (append only; free otherwise to keep logging frictionless)
         "add_expense",
     }
@@ -129,6 +129,8 @@ class TurnTrust:
     """Mutable per-turn trust state, shared by reference with child agents and threads."""
 
     untrusted_sources: set[str] = field(default_factory=set)
+    # Vault notes read during this turn (relative paths); `replace_body` needs the note read first.
+    notes_read: set[str] = field(default_factory=set)
 
     @property
     def tainted(self) -> bool:
@@ -157,6 +159,19 @@ def end_turn_trust(token: contextvars.Token | None) -> None:
 
 def current_turn_trust() -> TurnTrust | None:
     return _turn_trust_var.get()
+
+
+def mark_note_read(rel_path: str) -> None:
+    """Record that the current turn read a note (no-op outside a turn scope)."""
+    trust = _turn_trust_var.get()
+    if trust is not None:
+        trust.notes_read.add(rel_path)
+
+
+def note_read_this_turn(rel_path: str) -> bool | None:
+    """True/False inside a turn scope; None when no scope is active (direct service calls)."""
+    trust = _turn_trust_var.get()
+    return None if trust is None else rel_path in trust.notes_read
 
 
 def is_untrusted_source(tool_name: str) -> bool:
@@ -284,6 +299,12 @@ def _summarize(tool_name: str, args: dict[str, Any]) -> str:
         )
         target = f"fila {args['row_id']}" if args.get("row_id") not in (None, "") else "el último gasto que coincida"
         return f"Corregir gasto ({target}): {changes or 'sin cambios'}"
+    if tool_name == "set_agent_model":
+        parts = [f"modelo={args['model_id']}"] if args.get("model_id") else []
+        if args.get("thinking_level"):
+            parts.append(f"thinking={args['thinking_level']}")
+        scope = "TODOS los agentes de la flota" if str(args.get("agent_id", "")).strip().lower() == "all" else f"el agente {args.get('agent_id', '?')}"
+        return f"Cambiar {scope}: {', '.join(parts) or 'sin cambios'}"
     if tool_name == "send_email":
         return f"Enviar correo a {args.get('to', '?')} — Asunto: '{args.get('subject', '')}'"
     if tool_name == "create_activity":
