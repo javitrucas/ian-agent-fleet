@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from src.core.tool_args import check_tool_args
 from src.config import Settings
 from src.core.agent_catalog import (
     resolve_agent_thinking_level,
@@ -563,7 +564,7 @@ class SpecialistAgent:
                         tok_origin = vault_origin_var.set(origin_now)
                         tok_author = vault_author_var.set(self.name)
                         try:
-                            raw_res = tool_obj.func(**c_obj.args)
+                            raw_res = check_tool_args(tool_obj, c_obj.args) or tool_obj.func(**c_obj.args)
                             pl = raw_res if isinstance(raw_res, dict) else {"result": raw_res}
                             st = str(pl.get("status", "ok"))
                         except Exception as exc:

@@ -167,6 +167,10 @@ _CAL_EVENT_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_BUDGET_WORD_RE = re.compile(r"\bpresupuestos?\b", re.IGNORECASE)
+_NOTE_ITEM_VERB_RE = re.compile(r"\b(borra\w*|elimina\w*|mueve\w*|mover|renombra\w*|archiva\w*|duplica\w*)\b", re.IGNORECASE)
+_FINANCE_PATTERN = _DOMAIN_PATTERNS[3][1]
+
 _CLASSIFIER_SYSTEM = (
     "Clasifica el turno del usuario en UNA sola línea JSON: "
     '{"route":"direct_chat|single_agent|multi_agent","agent":"orchestrator|librarian|calendar|finance|graphics|engineer|memory|music|trainer|browser"}.\n'
@@ -237,6 +241,13 @@ class FastPathRouter:
             return True
         return "calendar" in matched and bool(_CAL_EDIT_RE.search(text))
 
+    @staticmethod
+    def _finance_word_is_note_title(text: str) -> bool:
+        if not _BUDGET_WORD_RE.search(text) or not _NOTE_ITEM_VERB_RE.search(text):
+            return False
+        # Si queda otra palabra financiera real (gasto, euros, ingresos…), sí es de finanzas.
+        return not _FINANCE_PATTERN.search(_BUDGET_WORD_RE.sub(" ", text))
+
     def classify_deterministic(self, text: str) -> RouteDecision | None:
         clean = (text or "").strip()
         if not clean:
@@ -282,6 +293,13 @@ class FastPathRouter:
             matched = [d for d in matched if d != "trainer"]
             if "calendar" not in matched and "calendar" in self.available_specialists:
                 matched.append("calendar")
+
+        # «Borra Presupuesto» / «mueve la nota Presupuesto»: las herramientas de finanzas no borran ni mueven
+        # nada, así que si «presupuesto» es lo único financiero y el verbo borra/mueve algo, es una NOTA.
+        if "finance" in matched and "librarian" in self.available_specialists and self._finance_word_is_note_title(clean):
+            matched = [d for d in matched if d != "finance"]
+            if "librarian" not in matched:
+                matched.append("librarian")
 
         # Charts about finances/calendar/workouts require data fetch + Natalia
         if "graphics" in matched and any(d in matched for d in ("finance", "calendar", "trainer")):
