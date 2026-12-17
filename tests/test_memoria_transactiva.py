@@ -377,3 +377,31 @@ def test_migration_plan_apply_and_rollback(legacy_install, tmp_path: Path) -> No
     assert (vault_path / "02_Areas/Preferencias_Agentes.md").is_file()
     assert not (vault_path / PISTAS_DIR).exists() or not any((vault_path / PISTAS_DIR).glob("*.md"))
     assert "Mío, editado después." in (vault_path / "02_Areas/Salud.md").read_text()
+
+
+def test_routing_embeds_profiles_in_parallel_and_keeps_the_same_ranking() -> None:
+    """Arranque en frío: ~12 embeddings por turno. En serie eran ≈16 s con red; en paralelo, lo que tarde uno."""
+    import threading
+    import time
+
+    from src.core.embeddings import local_semantic_vector
+    from src.core.transactive import MEMBERS, FixedRoutingPolicy, Member
+
+    members = [Member(spec=spec) for spec in MEMBERS]
+    calls: list[str] = []
+    lock = threading.Lock()
+
+    def slow_embed(text: str) -> list[float]:
+        time.sleep(0.15)
+        with lock:
+            calls.append(text)
+        return local_semantic_vector(text)
+
+    started = time.monotonic()
+    ranked = FixedRoutingPolicy(slow_embed).rutas("cuánto he gastado este mes en el súper", members)
+    elapsed = time.monotonic() - started
+
+    assert len(calls) == len(members) + 1  # la consulta + un perfil por miembro
+    assert elapsed < 0.15 * (len(members) + 1) / 2, f"embeddings en serie: {elapsed:.2f}s"
+    reference = FixedRoutingPolicy(local_semantic_vector).rutas("cuánto he gastado este mes en el súper", members)
+    assert [m.id for m, _ in ranked] == [m.id for m, _ in reference]
