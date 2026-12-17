@@ -285,6 +285,42 @@ def _build_mock_expenses() -> list[dict[str, Any]]:
     ]
 
 
+_ISO_DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_REINTEGRO_RE = re.compile(r"reintegr|devoluci|reembols|abono\s+de", re.IGNORECASE)
+
+
+def _row_text_matches(row: dict[str, Any], texto: str) -> bool:
+    """Case/accent-insensitive match of `texto` in concepto, notas or categoría. `a|b` = cualquiera."""
+    options = [fold(o).strip() for o in (texto or "").split("|") if fold(o).strip()]
+    if not options:
+        return True
+    haystack = " ".join(fold(row.get(k)) for k in ("concepto", "notas", "categoria"))
+    return any(o in haystack for o in options)
+
+
+def _is_reintegro(row: dict[str, Any]) -> bool:
+    """Una devolución (reintegro/reembolso) no es un ingreso real: reduce un gasto ya hecho."""
+    if fold(row.get("tipo")) in {"reintegro", "devolucion"}:
+        return True
+    if fold(row.get("tipo")) != "ingreso":
+        return False
+    return bool(_REINTEGRO_RE.search(fold(row.get("concepto")) + " " + fold(row.get("categoria"))))
+
+
+def _validate_range(desde: str, hasta: str) -> str | None:
+    for label, value in (("desde", desde), ("hasta", hasta)):
+        if value and not _ISO_DAY_RE.fullmatch(value):
+            return f"`{label}` debe ser una fecha AAAA-MM-DD (recibido: {value!r})."
+    if desde and hasta and desde > hasta:
+        return "`desde` no puede ser posterior a `hasta`."
+    return None
+
+
+def _in_range(row: dict[str, Any], desde: str, hasta: str) -> bool:
+    day = str(row.get("fecha") or "")[:10]
+    return (not desde or day >= desde) and (not hasta or day <= hasta)
+
+
 class FinanceService:
     """Google Sheets expenses service (plus realistic mock mode).
 
@@ -442,44 +478,84 @@ class FinanceService:
         month: str = "",
         tipo: str = "Gasto",
         limit: int = 50,
+        desde: str = "",
+        hasta: str = "",
+        texto: str = "",
     ) -> dict[str, Any]:
-        """Read movement rows filtered optionally by category, YYYY-MM month, and tipo."""
+        """Read movement rows filtered by category, month, date range (`desde`/`hasta`), text and tipo.
+
+        Devuelve también `total_matching_eur` (suma de TODAS las filas que coinciden, no solo de las
+        devueltas) para no tener que sumar a mano.
+        """
+        error = _validate_range(desde.strip(), hasta.strip())
+        if error:
+            return {"status": "error", "message": error}
         rows = self._fetch_all_rows()
         cat_q = category.strip().lower()
         month_q = month.strip()
         tipo_q = tipo.strip().lower()
+        desde_q, hasta_q = desde.strip(), hasta.strip()
 
         filtered = []
+        other_types: dict[str, int] = defaultdict(int)
         for row in rows:
             if cat_q and cat_q not in row["categoria"].lower():
                 continue
             if month_q and not row["fecha"].startswith(month_q):
                 continue
+            if not _in_range(row, desde_q, hasta_q):
+                continue
+            if texto.strip() and not _row_text_matches(row, texto):
+                continue
             if tipo_q and tipo_q != "todos" and row["tipo"].lower() != tipo_q:
+                other_types[row["tipo"]] += 1
                 continue
             filtered.append(row)
 
-        return {
+        result: dict[str, Any] = {
             "mode": "mock" if self.use_mock else "google_sheets",
             "access": "readonly",
-            "filters": {"category": category, "month": month, "tipo": tipo},
+            "filters": {
+                "category": category, "month": month, "tipo": tipo,
+                "desde": desde, "hasta": hasta, "texto": texto,
+            },
             "count": len(filtered[:limit]),
             "total_matching_rows": len(filtered),
+            "total_matching_eur": round(sum(float(r["importe"]) for r in filtered), 2),
             "rows": filtered[:limit],
         }
+        if other_types and (texto.strip() or desde_q or hasta_q):
+            result["coincidencias_en_otros_tipos"] = dict(other_types)
+        return result
 
     def summarize_expenses(
         self,
         month: str = "",
         group_by: str = "category",
         tipo: str = "Gasto",
+        desde: str = "",
+        hasta: str = "",
+        texto: str = "",
     ) -> dict[str, Any]:
-        """Compute total and breakdown by category or month (strictly readonly)."""
+        """Compute total and breakdown by category or month (strictly readonly).
+
+        `desde`/`hasta` (AAAA-MM-DD, inclusivos) y `texto` acotan el periodo y los movimientos. Las
+        devoluciones (reintegros) NO cuentan como ingreso: van en `total_reintegros_eur` y restan en
+        `gasto_neto_eur`.
+        """
+        error = _validate_range(desde.strip(), hasta.strip())
+        if error:
+            return {"status": "error", "message": error}
         all_rows = self._fetch_all_rows()
         month_q = month.strip()
         if month_q:
             all_rows = [r for r in all_rows if r["fecha"].startswith(month_q)]
+        if desde.strip() or hasta.strip():
+            all_rows = [r for r in all_rows if _in_range(r, desde.strip(), hasta.strip())]
+        if texto.strip():
+            all_rows = [r for r in all_rows if _row_text_matches(r, texto)]
 
+        total_reintegros = round(sum(float(r["importe"]) for r in all_rows if _is_reintegro(r)), 2)
         total_salidas = round(sum(float(r["importe"]) for r in all_rows if r["tipo"].lower() == "gasto"), 2)
         total_inversion = round(
             sum(
@@ -490,8 +566,11 @@ class FinanceService:
             2,
         )
         total_gastos_corrientes = round(total_salidas - total_inversion, 2)
-        total_ingresos = round(sum(float(r["importe"]) for r in all_rows if r["tipo"].lower() == "ingreso"), 2)
-        ahorro_total = round(total_ingresos - total_gastos_corrientes, 2)
+        total_ingresos = round(
+            sum(float(r["importe"]) for r in all_rows if r["tipo"].lower() == "ingreso" and not _is_reintegro(r)), 2
+        )
+        # Reintegros: no son ingreso, reducen el gasto. El ahorro resultante es el mismo que si se contaran como ingreso.
+        ahorro_total = round(total_ingresos + total_reintegros - total_gastos_corrientes, 2)
         tasa_ahorro_pct = round((ahorro_total / total_ingresos) * 100, 1) if total_ingresos > 0 else 0.0
 
         tipo_q = tipo.strip().lower()
@@ -525,23 +604,43 @@ class FinanceService:
             "mode": "mock" if self.use_mock else "google_sheets",
             "access": "readonly",
             "month_filter": month or "(todos los meses)",
+            "range_filter": {"desde": desde, "hasta": hasta} if (desde or hasta) else None,
+            "text_filter": texto or None,
             "tipo_filter": tipo or "todos",
             "group_by": group_by,
             "total_eur": round(grand_total, 2),
             "total_gastos_eur": total_salidas,
+            "total_reintegros_eur": total_reintegros,
+            "gasto_neto_eur": round(total_salidas - total_reintegros, 2),
             "total_gastos_corrientes_eur": total_gastos_corrientes,
             "total_inversion_eur": total_inversion,
             "total_ingresos_eur": total_ingresos,
             "ahorro_total_eur": ahorro_total,
             "tasa_ahorro_pct": tasa_ahorro_pct,
-            "balance_neto_eur": round(total_ingresos - total_salidas, 2),
+            "balance_neto_eur": round(total_ingresos + total_reintegros - total_salidas, 2),
             "transactions": len(rows),
             "breakdown": breakdown,
         }
 
-    def compare_periods(self, period_a: str = "", period_b: str = "") -> dict[str, Any]:
-        """Compare `period_a` (YYYY-MM) against `period_b` (or against historical monthly average)."""
+    def compare_periods(
+        self, period_a: str = "", period_b: str = "", hasta_dia: int = 0, texto: str = ""
+    ) -> dict[str, Any]:
+        """Compare `period_a` (YYYY-MM) against `period_b` (or against historical monthly average).
+
+        `hasta_dia` (1-31) compara solo hasta ese día de cada mes (mismo periodo, p. ej. «hasta el 15»);
+        `texto` limita a movimientos cuyo concepto/notas/categoría lo contengan.
+        """
         all_rows = self._fetch_all_rows()
+        try:
+            cutoff = int(hasta_dia or 0)
+        except (TypeError, ValueError):
+            cutoff = -1
+        if cutoff < 0 or cutoff > 31:
+            return {"status": "error", "message": "`hasta_dia` debe ser un día del mes entre 1 y 31."}
+        if cutoff:
+            all_rows = [r for r in all_rows if len(r.get("fecha", "")) >= 10 and int(r["fecha"][8:10]) <= cutoff]
+        if texto.strip():
+            all_rows = [r for r in all_rows if _row_text_matches(r, texto)]
         months = sorted({r["fecha"][:7] for r in all_rows if len(r.get("fecha", "")) >= 7}, reverse=True)
         if not months:
             return {"mode": "mock" if self.use_mock else "google_sheets", "access": "readonly", "error": "Sin movimientos."}
@@ -614,6 +713,8 @@ class FinanceService:
             "mode": "mock" if self.use_mock else "google_sheets",
             "access": "readonly",
             "period_a": target_a,
+            "hasta_dia": cutoff or None,
+            "text_filter": texto or None,
             "baseline_label": baseline_label,
             "period_a_summary": {k: v for k, v in sum_a.items() if k != "by_cat"},
             "baseline_summary": {k: v for k, v in sum_b.items() if k != "by_cat"},
@@ -1384,7 +1485,12 @@ class FinanceService:
             ),
             ToolSpec(
                 name="read_expense_rows",
-                description="Lee filas de movimientos (solo lectura), filtrando por categoría, mes (AAAA-MM) o tipo (Gasto/Ingreso/todos).",
+                description=(
+                    "Lee filas de movimientos (solo lectura), filtrando por categoría, mes (AAAA-MM), rango de fechas "
+                    "(desde/hasta), texto del concepto (`cerveza|birra` = cualquiera) o tipo (Gasto/Ingreso/todos). "
+                    "Devuelve `total_matching_eur` con la suma de todo lo que coincide. Las devoluciones/reintegros "
+                    "suelen estar como Ingreso: usa tipo=todos para verlas."
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
@@ -1396,13 +1502,19 @@ class FinanceService:
                             "description": "Tipo de movimiento (por defecto Gasto).",
                         },
                         "limit": {"type": "integer", "description": "Máximo de filas a devolver (por defecto 50)."},
+                        "desde": {"type": "string", "description": "Fecha inicial inclusiva AAAA-MM-DD."},
+                        "hasta": {"type": "string", "description": "Fecha final inclusiva AAAA-MM-DD."},
+                        "texto": {"type": "string", "description": "Texto a buscar en concepto, notas o categoría; `a|b` = cualquiera."},
                     },
                 },
                 func=self.read_expense_rows,
             ),
             ToolSpec(
                 name="summarize_expenses",
-                description="Calcula totales de gastos corrientes, inversión, ingresos y ahorro real con desglose por categoría o mes.",
+                description=(
+                    "Calcula totales de gastos corrientes, inversión, ingresos, reintegros (devoluciones, aparte de los "
+                    "ingresos) y ahorro real con desglose por categoría o mes. Acepta rango (desde/hasta) y texto del concepto."
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
@@ -1417,18 +1529,26 @@ class FinanceService:
                             "enum": ["Gasto", "Ingreso", "todos"],
                             "description": "Tipo a desglosar (por defecto Gasto).",
                         },
+                        "desde": {"type": "string", "description": "Fecha inicial inclusiva AAAA-MM-DD."},
+                        "hasta": {"type": "string", "description": "Fecha final inclusiva AAAA-MM-DD."},
+                        "texto": {"type": "string", "description": "Solo movimientos cuyo concepto/notas/categoría contengan esto; `a|b` = cualquiera."},
                     },
                 },
                 func=self.summarize_expenses,
             ),
             ToolSpec(
                 name="compare_periods",
-                description="Compara un mes (AAAA-MM) frente a otro mes concreto o frente a la media histórica mensual por categoría.",
+                description=(
+                    "Compara un mes (AAAA-MM) frente a otro mes concreto o frente a la media histórica mensual por categoría. "
+                    "Con `hasta_dia` compara solo hasta ese día de cada mes (mismo periodo)."
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
                         "period_a": {"type": "string", "description": "Mes principal (AAAA-MM). Vacío = último mes."},
                         "period_b": {"type": "string", "description": "Segundo mes (AAAA-MM) o vacío/'historico' para comparar vs media."},
+                        "hasta_dia": {"type": "integer", "description": "Comparar solo hasta este día del mes (1-31) en ambos periodos."},
+                        "texto": {"type": "string", "description": "Limitar a movimientos que contengan este texto; `a|b` = cualquiera."},
                     },
                 },
                 func=self.compare_periods,
