@@ -60,7 +60,12 @@ _SHORT_NEEDS_TOOLS_RE = re.compile(  # se aplica al texto sin tildes (_fold)
     r"cancela\w*|mueve\w*|cambia\w*|crea(?:me|r|lo|la)?|guarda\w*|bloquea\w*|reserva\w*|recuerda\w*|envia\w*|"
     r"manda\w*|lee(?:me|lo|la)?|busca\w*|mira(?:me)?|dime|que\s+tengo|tengo\s+(?:algo|hueco|plan|planes)|"
     r"hoy|manana|pasado|esta\s+(?:semana|tarde|noche)|este\s+(?:finde|fin\s+de\s+semana|mes)|lista|"
-    r"cuant[oa]s?|el\s+(?:primero|ultimo|segundo)|la\s+(?:primera|ultima|segunda))\b",
+    r"cuant[oa]s?|el\s+(?:primero|ultimo|segundo)|la\s+(?:primera|ultima|segunda)|"
+    # Peticiones de datos o de abrir/leer algo personal («Abre el acta», «Muéstrame el contenido actual»,
+    # «Dame los dos importes comparables»): contestarlas sin herramientas es inventar.
+    r"abre|abrir|revisa\w*|muestra\w*|ensena\w*|resume\w*|resumen|compara\w*|calcula\w*|verifica\w*|"
+    r"comprueba\w*|separa\w*|ordena\w*|encuentra\w*|localiza\w*|enlaza\w*|organiza\w*|haz(?:me)?|dame|"
+    r"deme|que\s+(?:decision|dia|hora)|cuales?)\b",
     re.IGNORECASE,
 )
 
@@ -88,7 +93,7 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(calendario|evento|eventos|reuni[oó]n|reuniones|agenda|cita|citas|disponibilidad|hueco|huecos|"
             r"gmail|correo|correos|email|emails|claudia|tiempo|clima|lluvia|pron[oó]stico|rutas?|tráfico|trafico|llegar\s+a|"
-            r"mapas?|andando|caminando|a\s+pie|en\s+coche|en\s+bici(?:cleta)?|c[oó]mo\s+(?:llego|voy|ir)|"
+            r"mapas?|andando|caminando|a\s+pie|en\s+coche|en\s+bici(?:cleta)?|c[oó]mo\s+(?:llego|voy|ir)|destino|"
             r"cu[aá]nto\s+(?:se\s+)?tard[ao]|d[oó]nde\s+(?:est[aá]|estoy|queda)|cerca\s+de|ubicaci[oó]n|localizaci[oó]n|"
             # Segundo dominio que se escapaba: «¿llueve el sábado?», «bloquéame el jueves a las 7».
             r"llov\w*|llueve|bloqu[eé]a\w*|a\s+las\s+\d+|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?)\b",
@@ -145,6 +150,21 @@ _DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.IGNORECASE,
         ),
     ),
+)
+
+# Palabras que por sí solas no prueban que se hable de datos deportivos (pueden ser el título de un evento).
+_TRAINER_WEAK_RE = re.compile(r"\b(entrenos?|entrenamientos?|entrenar|gimnasio|gym|rutina|correr)\b", re.IGNORECASE)
+_TRAINER_STRONG_RE = _DOMAIN_PATTERNS[4][1]  # mismo patrón: se aplica al texto SIN las palabras débiles
+# Verbos que cambian la agenda sin ambigüedad, y pistas de que se habla de eventos («el compartido», «hay dos»).
+_CAL_STRICT_EDIT_RE = re.compile(
+    r"\b(borra\w*|cancela\w*|elimina\w*|quita\w*|mueve\w*|mover|pospon\w*|reprograma\w*|aplaza\w*|"
+    r"bloqu[eé]a\w*|pide\s+aprobaci[oó]n|prepara\s+(?:el\s+)?borr\w*)\b",
+    re.IGNORECASE,
+)
+_CAL_EDIT_RE = re.compile(r"\b(crea\w*|pon(?:me|lo)?|reserva\w*|agenda(?:me)?|a[ñn]ade|programa\w*)\b", re.IGNORECASE)
+_CAL_EVENT_HINT_RE = re.compile(
+    r"\b(compartid[oa]s?|calendario|hay\s+dos|los\s+dos|ambos|(?:hay|tengo|toca)\s+(?:\w+\s+){0,3}ma[ñn]ana)\b",
+    re.IGNORECASE,
 )
 
 _CLASSIFIER_SYSTEM = (
@@ -208,6 +228,15 @@ class FastPathRouter:
             "browser",
         }
 
+    @staticmethod
+    def _trainer_is_calendar_event(text: str, matched: list[str]) -> bool:
+        """True when only generic sport words made the message look like trainer but it is about the agenda."""
+        if _TRAINER_STRONG_RE.search(_TRAINER_WEAK_RE.sub(" ", text)) or not _TRAINER_WEAK_RE.search(text):
+            return False  # hay datos deportivos reales (Garmin, Strava, km, sentadillas…)
+        if _CAL_STRICT_EDIT_RE.search(text) or _CAL_EVENT_HINT_RE.search(text):
+            return True
+        return "calendar" in matched and bool(_CAL_EDIT_RE.search(text))
+
     def classify_deterministic(self, text: str) -> RouteDecision | None:
         clean = (text or "").strip()
         if not clean:
@@ -245,6 +274,14 @@ class FastPathRouter:
         for domain, pattern in _DOMAIN_PATTERNS:
             if domain in self.available_specialists and pattern.search(clean):
                 matched.append(domain)
+
+        # «Borra Entreno A» / «cancela el entreno de mañana» hablan de un EVENTO del calendario, no de datos
+        # de Garmin/Strava: si «entreno» (o gym, rutina, correr) es lo único que apunta a trainer y el mensaje
+        # edita o consulta la agenda, el dominio es calendar.
+        if "trainer" in matched and self._trainer_is_calendar_event(clean, matched):
+            matched = [d for d in matched if d != "trainer"]
+            if "calendar" not in matched and "calendar" in self.available_specialists:
+                matched.append("calendar")
 
         # Charts about finances/calendar/workouts require data fetch + Natalia
         if "graphics" in matched and any(d in matched for d in ("finance", "calendar", "trainer")):

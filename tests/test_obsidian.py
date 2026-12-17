@@ -331,3 +331,74 @@ def test_upsert_never_merges_into_note_from_another_folder(tmp_path: Path) -> No
     assert str(res.get("path", "")).startswith("Gimnasio/")
     project = svc.read_note("01_Proyectos/Rutina proyecto pierna fuerza.md")
     assert "Sentadilla 3x5" not in project["content"]
+
+
+_RAMEN = (
+    "## Ingredientes\n- fideos\n- caldo de pollo\n- huevo\n\n"
+    "## Preparación\nHervir el caldo 20 minutos, añadir los fideos y el huevo cocido.\n\n"
+    "## Notas\nMejor con un poco de salsa de soja."
+)
+
+
+def _vault_with_ramen(tmp_path: Path) -> ObsidianVaultService:
+    svc = ObsidianVaultService(vault_path=tmp_path / "vault_demo")
+    svc.initialize_vault()
+    svc.create_note(folder="Recetas", title="Ramen", content=_RAMEN, force_new=True)
+    return svc
+
+
+def test_replace_body_blocks_wiping_a_note_with_one_line(tmp_path: Path) -> None:
+    svc = _vault_with_ramen(tmp_path)
+    res = svc.upsert_note(folder="Recetas", title="Ramen", content="Añadir tofu firme.", mode="replace_body")
+    assert res["status"] == "replace_blocked"
+    note = svc.read_note("Recetas/Ramen.md")
+    assert "caldo de pollo" in note["content"] and "## Preparación" in note["content"]
+
+
+def test_replace_body_blocks_dropping_sections_even_if_not_shorter(tmp_path: Path) -> None:
+    svc = _vault_with_ramen(tmp_path)
+    flat = "Receta de ramen con fideos, caldo de pollo, huevo y salsa de soja; hervir veinte minutos y servir bien caliente."
+    res = svc.append_or_edit_note("Recetas/Ramen.md", flat, mode="replace_body")
+    assert res["status"] == "replace_blocked"
+    assert res["headings_before"] == 3 and res["headings_after"] == 0
+
+
+def test_replace_body_allows_full_rewrite_that_keeps_the_content(tmp_path: Path) -> None:
+    svc = _vault_with_ramen(tmp_path)
+    new = _RAMEN.replace("Mejor con un poco de salsa de soja.", "Mejor con salsa de soja y tofu firme.")
+    res = svc.append_or_edit_note("Recetas/Ramen.md", new, mode="replace_body")
+    assert res["status"] == "updated"
+    assert "tofu firme" in svc.read_note("Recetas/Ramen.md")["content"]
+
+
+def test_replace_body_accept_loss_overrides_only_when_explicit(tmp_path: Path) -> None:
+    svc = _vault_with_ramen(tmp_path)
+    res = svc.append_or_edit_note("Recetas/Ramen.md", "Solo esto.", mode="replace_body", accept_loss=True)
+    assert res["status"] == "updated"
+    history = subprocess.check_output(["git", "log", "-p", "--", "Recetas/Ramen.md"], cwd=str(svc.vault_path), text=True)
+    assert "caldo de pollo" in history, "el contenido anterior sigue recuperable en Git"
+
+
+def test_replace_body_requires_reading_the_note_in_the_same_turn(tmp_path: Path) -> None:
+    from src.core.confirmations import begin_turn_trust, end_turn_trust
+
+    svc = _vault_with_ramen(tmp_path)
+    new = _RAMEN + "\n\n## Extra\nCon cebollino."
+    token = begin_turn_trust()
+    try:
+        blocked = svc.append_or_edit_note("Recetas/Ramen.md", new, mode="replace_body")
+        assert blocked["status"] == "read_required"
+        svc.read_note("Recetas/Ramen.md")
+        ok = svc.append_or_edit_note("Recetas/Ramen.md", new, mode="replace_body")
+        assert ok["status"] == "updated"
+    finally:
+        end_turn_trust(token)
+
+
+def test_replace_body_does_not_touch_short_notes_or_other_modes(tmp_path: Path) -> None:
+    svc = ObsidianVaultService(vault_path=tmp_path / "vault_demo")
+    svc.initialize_vault()
+    svc.create_note(folder="Ideas", title="Corta", content="Una idea.", force_new=True)
+    assert svc.append_or_edit_note("Ideas/Corta.md", "Otra idea.", mode="replace_body")["status"] == "updated"
+    svc2 = _vault_with_ramen(tmp_path / "b")
+    assert svc2.append_or_edit_note("Recetas/Ramen.md", "Añadir tofu.")["status"] == "updated"

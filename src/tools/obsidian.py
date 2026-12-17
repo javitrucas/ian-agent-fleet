@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 import yaml
 
+from src.core.confirmations import mark_note_read, note_read_this_turn
 from src.core.embeddings import cosine_similarity, local_semantic_vector
 from src.core.interfaces import ToolSpec
 from src.core.media_staging import MediaStagingService
@@ -678,6 +679,7 @@ class ObsidianVaultService:
         raw = path.read_text(encoding="utf-8", errors="replace")
         meta, body = _parse_frontmatter(raw)
         rel = path.relative_to(self.vault_path).as_posix()
+        mark_note_read(rel)
         return {
             "status": "ok",
             "path": rel,
@@ -898,6 +900,49 @@ class ObsidianVaultService:
             "commit": post_commit,
         }
 
+    _HEADING_RE = re.compile(r"^#{2,6}\s+\S", re.MULTILINE)  # el H1 es el título: no cuenta
+
+    def _replace_body_guard(self, rel: str, body: str, new_content: str, *, accept_loss: bool) -> dict[str, Any] | None:
+        """Refuse a ``replace_body`` that would silently wipe a user's note.
+
+        Two checks: the note must have been read in this turn (when a turn scope is active),
+        and the rewrite must not shrink the note a lot or drop headings unless the user has
+        already seen the preview (``accept_loss=True``). The Git backup still allows recovery.
+        """
+        old = strip_managed_blocks(body).strip()
+        new = strip_managed_blocks(new_content).strip()
+        if len(old) < 80:
+            return None
+        if note_read_this_turn(rel) is False:
+            return {
+                "status": "read_required",
+                "path": rel,
+                "message": (
+                    "Antes de reescribir una nota con replace_body léela con `read_note` y conserva su contenido. "
+                    "Para añadir algo usa `append_dated_section` o `append_to_list`. AÚN NO se ha modificado."
+                ),
+            }
+        old_heads = len(self._HEADING_RE.findall(old))
+        new_heads = len(self._HEADING_RE.findall(new))
+        shrinks = len(new) < 0.6 * len(old)
+        loses_headings = old_heads >= 2 and new_heads < old_heads
+        if (shrinks or loses_headings) and not accept_loss:
+            return {
+                "status": "replace_blocked",
+                "path": rel,
+                "old_chars": len(old),
+                "new_chars": len(new),
+                "headings_before": old_heads,
+                "headings_after": new_heads,
+                "old_preview": old[:300],
+                "message": (
+                    "Esta reescritura borraría gran parte de la nota (se encoge o pierde secciones). AÚN NO se ha "
+                    "modificado. Enséñale al usuario qué se perdería y repite con accept_loss=true solo si él "
+                    "lo aprueba; si solo quería añadir o cambiar un trozo, usa append_dated_section/append_to_list."
+                ),
+            }
+        return None
+
     def append_or_edit_note(
         self,
         relative_path: str,
@@ -906,6 +951,7 @@ class ObsidianVaultService:
         mode: str = "append_dated_section",
         tags: list[str] | None = None,
         summary: str | None = None,
+        accept_loss: bool = False,
     ) -> dict[str, Any]:
         """Update an existing note after a Git backup.
 
@@ -936,6 +982,10 @@ class ObsidianVaultService:
 
         added_items: list[str] | None = None
         if mode == "replace_body":
+            if origin != ORIGIN_AGENT:
+                blocked = self._replace_body_guard(rel, body, content, accept_loss=accept_loss)
+                if blocked is not None:
+                    return blocked
             # Keep agent-managed blocks (relations/log) when the body is rewritten.
             blocks = extract_managed_blocks(body)
             new_body = strip_managed_blocks(content).rstrip()
@@ -1833,6 +1883,7 @@ class ObsidianVaultService:
         summary: str = "",
         mode: str = "append_dated_section",
         list_section: str = "",
+        accept_loss: bool = False,
     ) -> dict[str, Any]:
         """Create or update a note in one call with a deterministic ADD/UPDATE/NOOP decision.
 
@@ -1866,6 +1917,7 @@ class ObsidianVaultService:
                 mode=mode,
                 tags=clean_tags,
                 summary=summary or None,
+                accept_loss=accept_loss,
             )
             res.setdefault("decision", "NOOP" if res.get("status") == "noop" else "UPDATE")
             return res
@@ -2109,6 +2161,13 @@ class ObsidianVaultService:
                             "type": "string",
                             "description": "Encabezado de la lista donde insertar con append_to_list (ej. 'Pendientes'). Vacío = la última lista de la nota.",
                         },
+                        "accept_loss": {
+                            "type": "boolean",
+                            "description": (
+                                "Solo con replace_body: true únicamente si el usuario ya vio qué se perdería y lo aprobó. "
+                                "Sin esto, una reescritura que encoge la nota o quita secciones se bloquea."
+                            ),
+                        },
                     },
                     "required": ["folder", "title", "content"],
                 },
@@ -2254,6 +2313,13 @@ class ObsidianVaultService:
                             "description": "Etiquetas adicionales a fusionar en el frontmatter.",
                         },
                         "summary": {"type": "string", "description": "Nuevo resumen opcional para el frontmatter."},
+                        "accept_loss": {
+                            "type": "boolean",
+                            "description": (
+                                "Solo con replace_body: true únicamente si el usuario ya vio qué se perdería y lo aprobó. "
+                                "Sin esto, una reescritura que encoge la nota o quita secciones se bloquea."
+                            ),
+                        },
                     },
                     "required": ["relative_path", "section_content"],
                 },
