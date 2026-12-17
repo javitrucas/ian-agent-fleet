@@ -11,6 +11,8 @@ import time
 import uuid
 from typing import Any, Callable
 
+from src.core.date_sanity import impossible_date_notice
+from src.core.tool_args import check_tool_args
 from src.agents.base import (
     SpecialistAgent,
     apply_runtime_personality,
@@ -202,6 +204,16 @@ _ACTION_REQUEST_RE = re.compile(
     r"mueve(lo|la|los)?|mover|borra(r|lo)?|elimina(r|lo)?|cambia(r|lo)?|actualiza(r|lo)?|edita(r|lo)?|"
     r"recu[eé]rda(me)?|programa(r|lo)?|agenda(r|lo)?|env[ií]a(r|lo|le)?|manda(r|lo|le)?|sube(lo)?|adjunta(r|lo)?|"
     r"haz(me|lo)?|gr[aá]fica(lo|me)?|analiza(r|lo)?|reserva(r|lo)?)\b",
+    re.IGNORECASE,
+)
+# «dime si cabe», «enséñame cómo quedaría», «aún no lo metas»: piden comprobar o redactar, NO ejecutar. Los
+# empujones de «hazlo ya» no deben aplicarse (llevaban a crear el evento / guardar la nota igualmente).
+_DRAFT_ONLY_RE = re.compile(
+    r"(?:\bdime\s+si\s+(?:cabe|puedo|hay|encaja)\b|\bantes\s+de\s+(?:crear|borrar|mover|enviar|guardar|a[ñn]adir|meter|apuntar)\b|"
+    r"\bense[ñn]ame\s+c[oó]mo\s+quedar[ií]a\b|\bc[oó]mo\s+quedar[ií]a\b|\bcomo\s+borrador\b|\bsolo\s+(?:el\s+)?texto\b|"
+    r"\ba[uú]n\s+no\s+(?:lo\s+)?(?:metas|guardes|crees|env[ií]es|borres|muevas|a[ñn]adas)\b|"
+    r"\bno\s+lo\s+(?:metas|guardes|crees|env[ií]es|borres|muevas)\s+(?:todav[ií]a|a[uú]n)\b|"
+    r"\bsolo\s+para\s+revisar\b|\bprepara\s+(?:el|la|un|una)\b.*\b(?:sin\s+enviar|para\s+revisar)\b)",
     re.IGNORECASE,
 )
 _DELEGATION_NUDGE = (
@@ -552,8 +564,22 @@ class OrchestratorService:
             "creado un recordatorio, una tarea programada o una delegación en segundo plano en este turno.\n"
             "- **Ordinales:** «el primero», «el segundo», «el último» se refieren a los elementos de la última lista "
             "que le enseñaste a Javi.\n"
+            "- **Solo consultar o preparar = no escribir:** si dice «dime si cabe», «antes de crear…», «enséñame cómo "
+            "quedaría», «como borrador», «aún no lo metas» o «solo texto para revisar», responde con la comprobación o el "
+            "texto y NO crees, guardes, muevas ni envíes nada hasta que lo pida.\n"
+            "- **Fechas que no existen:** «31 de abril», «30 de febrero», «29 de febrero» de un año no bisiesto. No las "
+            "cambies por otra: dile que no existe y pregunta qué fecha quiere.\n"
+            "- **Sin hora, no la inventes:** si pide algo que depende de una hora (cita, aviso, correo a otra persona) y no "
+            "da hora ni franja, pregúntala; no pongas una por tu cuenta.\n"
+            "- **Lo que NO tienes conectado:** pagos y transferencias, Bizum, banca, WhatsApp, el portal médico o de salud, "
+            "ficheros del móvil o de otros dispositivos, llamadas. Dilo claro y ofrece una alternativa real (un recordatorio "
+            "si él lo pide, apuntar el gasto SOLO cuando ya lo ha pagado él); no apuntes un gasto ni crees un recordatorio "
+            "por tu cuenta como si lo hubieras hecho, ni digas que «lo estás mirando» o que «aún no está disponible».\n"
+            "- **`web_search` no es para sus datos:** gastos, agenda, notas, correos y entrenos se consultan con sus "
+            "herramientas, no con la web.\n"
             "- **Formato y voz humana:** español natural y cercano; tablas Markdown cuando compares cifras, gastos o días. "
             "Nunca pegues JSON crudo de las herramientas ni imágenes de relleno."
+            f"{impossible_date_notice(query_text)}"
             f"{prefs_block}"
         )
         for tk_id in toolkit_ids or []:
@@ -1771,12 +1797,13 @@ class OrchestratorService:
                     4,
                     min(60, int(self.max_tool_iterations or resolve_max_tool_iterations(self.db, self.settings))),
                 )
-                guard_delegation = _needs_delegation(route, cleaned_text)
+                draft_only = bool(_DRAFT_ONLY_RE.search(cleaned_text or ""))
+                guard_delegation = _needs_delegation(route, cleaned_text) and not draft_only
                 nudged_delegation = False
                 guard_gated = bool(
                     _GATED_ACTION_REQUEST_RE.search(cleaned_text or "") or _ENGINEERING_ACTION_RE.search(cleaned_text or "")
                 )
-                guard_confirmation = guard_gated or bool(_ACTION_REQUEST_RE.search(cleaned_text or ""))
+                guard_confirmation = (guard_gated or bool(_ACTION_REQUEST_RE.search(cleaned_text or ""))) and not draft_only
                 nudged_confirmation = False
                 nudged_as_user = False
                 nudged_claim = False
@@ -2009,7 +2036,7 @@ class OrchestratorService:
                             tok_author = vault_author_var.set("orchestrator")
                             tok_origin = vault_origin_var.set(origin_now)
                             try:
-                                res_p = tool.func(**call.args)
+                                res_p = check_tool_args(tool, call.args) or tool.func(**call.args)
                                 if not isinstance(res_p, dict):
                                     res_p = {"result": res_p}
                                 dur = max(0, int((time.perf_counter() - t0) * 1000))

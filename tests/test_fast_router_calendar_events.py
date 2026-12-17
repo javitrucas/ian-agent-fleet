@@ -76,3 +76,19 @@ def test_greetings_stay_direct_chat(text: str) -> None:
 def test_distance_to_destination_also_loads_maps_domain() -> None:
     decision = _route("Dame los km al destino.")
     assert "calendar" in decision.reason
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Borra Presupuesto.", "Elimina la nota del presupuesto del viaje", "Mueve el Presupuesto de la reforma a Archivo"],
+)
+def test_budget_as_note_title_goes_to_librarian(text: str) -> None:
+    assert _route(text).target_agent == "librarian"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Cuánto llevo del presupuesto de este mes?", "Dime mi presupuesto en euros", "Borra los gastos de ayer"],
+)
+def test_budget_as_money_stays_in_finance(text: str) -> None:
+    assert _route(text).target_agent == "finance"

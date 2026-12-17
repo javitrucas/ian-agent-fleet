@@ -73,3 +73,19 @@ cases:
   - {text: "sí, dale", expect: [multi_agent]}
   - {text: "y mañana?", expect: [multi_agent]}
   - {text: "pregúntale a Jaime", expect: [multi_agent]}
+
+  # --- «entreno» como evento del calendario vs datos deportivos ---
+  - {text: "Borra Entreno B, tengo dos con ese nombre", expect: ["single_agent:calendar"]}
+  - {text: "Cancela el entreno del jueves, no toques el compartido", expect: ["single_agent:calendar"]}
+  - {text: "Mira qué entrenos tengo mañana", expect: ["single_agent:calendar"]}
+  - {text: "Cuántos km corrí esta semana según Garmin", expect: ["single_agent:trainer"]}
+  - {text: "Cómo fue mi entreno de ayer en Strava", expect: ["single_agent:trainer"]}
+
+  # --- peticiones cortas de datos (nunca direct_chat: no hay herramientas) ---
+  - {text: "Abre el acta", expect: [multi_agent]}
+  - {text: "Muéstrame el contenido actual", expect: [multi_agent]}
+
+  # --- «presupuesto» como título de nota vs dinero ---
+  - {text: "Borra Presupuesto", expect: ["single_agent:librarian"]}
+  - {text: "Mueve el Presupuesto de la reforma a Archivo", expect: ["single_agent:librarian"]}
+  - {text: "Cuánto llevo del presupuesto de este mes", expect: ["single_agent:finance"]}
