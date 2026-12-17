@@ -31,6 +31,7 @@ import logging
 import re
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -312,15 +313,20 @@ class FixedRoutingPolicy:
         if not text:
             return []
         q_stems = _stems(text)
-        q_vec = self.embed(text)
+        active = [m for m in members if m.estado == "ok"]
+        # Con una base nueva (arranque en frío) hay que embeber la consulta y TODOS los perfiles: en serie eran
+        # ~12 llamadas de red seguidas (≈16 s en el primer turno). En paralelo tardan lo que la más lenta; con
+        # la caché ya caliente cada una vuelve al instante.
+        with ThreadPoolExecutor(max_workers=min(8, len(active) + 1)) as pool:
+            q_future = pool.submit(self.embed, text)
+            p_futures = [pool.submit(self.embed, m.profile_text()) for m in active]
+            q_vec = q_future.result()
+            p_vecs = [f.result() for f in p_futures]
         local = len(q_vec) == len(local_semantic_vector(""))
         threshold = 0.30 if local else 0.72
         scored: list[tuple[Member, float, int]] = []
-        for m in members:
-            if m.estado != "ok":
-                continue
+        for m, p_vec in zip(active, p_vecs, strict=True):
             hits = len(q_stems & m.keyword_stems())
-            p_vec = self.embed(m.profile_text())
             sim = 0.0
             if q_vec and len(p_vec) == len(q_vec):
                 from src.core.embeddings import cosine_similarity
