@@ -4,7 +4,7 @@ import type { VisualArtifactItem } from "../types";
 import { useDocumentTheme } from "../hooks/useDocumentTheme";
 import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
 import { sanitizeSvg } from "../utils/sanitize";
-import { artifactAuthor } from "../utils/artifactAuthor";
+import { artifactAgentKey, artifactAuthor } from "../utils/artifactAuthor";
 
 interface InlineChatVisualProps {
   artifact: VisualArtifactItem;
@@ -74,6 +74,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
   // útil (y la gráfica ya trae su propio botón PNG de alta resolución).
   const nativeSpec = artifact.spec?.type === "chart" || artifact.spec?.type === "map" || artifact.spec?.type === "analysis";
   const author = artifactAuthor(artifact);
+  const agentKey = artifactAgentKey(artifact);
   const headerTitle =
     viewMode === "svg" ? artifact.title : artifact.spec?.title || kindBadgeLabel(artifact.kind, artifact.spec?.type);
 
@@ -105,7 +106,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
 
   if (isPureImage && artifact.png_b64) {
     return (
-      <figure className="mt-3 rounded-2xl overflow-hidden border border-fg/10 bg-fg/[0.02] group relative">
+      <figure data-agent={agentKey} className="art-card art-card--image mt-3 rounded-2xl overflow-hidden border border-fg/10 bg-fg/[0.02] group relative">
         <div className="relative flex justify-center" style={{ backgroundColor: "var(--artifact-canvas)" }}>
           <img
             src={`data:image/png;base64,${artifact.png_b64}`}
@@ -136,7 +137,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
           </div>
         </div>
         {(artifact.title || artifact.summary) && (
-          <figcaption className="px-3.5 py-2 border-t border-fg/8 text-[11px] text-fg-2 flex items-center justify-between gap-2">
+          <figcaption className="art-foot px-3.5 py-2 border-t border-fg/8 text-[11px] text-fg-2 flex items-center justify-between gap-2">
             <span className="truncate font-medium text-fg-2">{artifact.title}</span>
             {artifact.summary && <span className="truncate opacity-80">{artifact.summary}</span>}
           </figcaption>
@@ -146,24 +147,24 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
   }
 
   return (
-    <div className="mt-3 rounded-2xl overflow-hidden border border-fg/10 shadow-lg w-full">
+    <div data-agent={agentKey} className="art-card mt-3 rounded-2xl overflow-hidden border border-fg/10 shadow-lg w-full">
       {/* Minimal integrated header bar (no duplicate giant heading when interactive HTML shows it) */}
-      <div className="px-3.5 py-2 border-b border-fg/8 flex items-center justify-between gap-2 bg-fg/[0.025]">
+      <div className="art-head px-3.5 py-2 border-b border-fg/8 flex items-center justify-between gap-2 bg-fg/[0.025]">
         <div className="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
-            className={`w-2 h-2 rounded-full shrink-0 ${
+            className={`art-dot w-2 h-2 rounded-full shrink-0 ${
               artifact.kind === "code" ? "bg-indigo-400" : "bg-rose-400"
             }`}
           />
-          <span className="text-[11px] font-medium text-fg-2 truncate" title={`${author} · ${headerTitle}`}>
+          <span className="art-title text-[11px] font-medium text-fg-2 truncate" title={`${author} · ${headerTitle}`}>
             {author} · {headerTitle}
           </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           {!nativeSpec && artifact.svg && artifact.html && (
-            <div className="rounded-lg p-0.5 flex bg-fg/[0.04] border border-fg/8 text-[10.5px]">
+            <div className="art-seg rounded-lg p-0.5 flex bg-fg/[0.04] border border-fg/8 text-[10.5px]">
               <button
                 type="button"
                 aria-pressed={viewMode === "interactive"}
@@ -222,7 +223,7 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
       </div>
 
       {/* Canvas body */}
-      <div className="w-full overflow-hidden" style={{ backgroundColor: "var(--artifact-canvas)" }}>
+      <div className="art-body w-full overflow-hidden" style={{ backgroundColor: "var(--artifact-canvas)" }}>
         {viewMode === "interactive" && artifact.spec ? (
           <ArtifactRenderer
             spec={artifact.spec}

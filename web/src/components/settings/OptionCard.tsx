@@ -13,7 +13,7 @@ export const OptionCard: React.FC<{
     role="radio"
     aria-checked={selected}
     onClick={onSelect}
-    className={`pressable w-full min-h-[56px] text-left p-3 rounded-xl border flex items-start gap-2.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
+    className={`pressable ui-option w-full min-h-[56px] text-left p-3 rounded-xl border flex items-start gap-2.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
       selected ? "border-accent/45 bg-accent/15 text-fg" : "border-line bg-surface text-fg-2 hover:text-fg hover:border-line-strong"
     }`}
   >
@@ -36,8 +36,10 @@ export const SettingsSection: React.FC<{
   right?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
-}> = ({ title, hint, right, children, className = "" }) => (
-  <section className={`pt-5 border-t border-line space-y-3 first:pt-0 first:border-t-0 ${className}`}>
+  /** Color de la sección (amber, sky, emerald, rose, indigo): lo usa Juguete para teñir la tesela. */
+  tone?: string;
+}> = ({ title, hint, right, children, className = "", tone }) => (
+  <section data-tone={tone} className={`cfg-section pt-5 border-t border-line space-y-3 first:pt-0 first:border-t-0 ${className}`}>
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <h3 className="min-w-0 flex-1">{title}</h3>

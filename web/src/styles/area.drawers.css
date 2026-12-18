@@ -1,0 +1,753 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   area.drawers.css — parcial de área «cajones de administración y configuración».
+   Ámbito: Tareas programadas, Taller de Valencia, Sistema (Backend) y Configuración.
+
+   Los componentes llevan ganchos semánticos (`data-drawer`, `drw-*`, `cfg-*`, `data-tone`) y aquí se
+   restilan por diseño. Teatro no entra: todo cuelga de `html[data-design="vision" | "juguete"]` y
+   usa solo tokens.
+
+   · Visión: cristal con aire. Lo de dentro es plano (nunca cristal sobre cristal): teselas con relleno
+     suave, controles en píldora, números grandes y etiquetas pequeñas.
+   · Juguete: teselas opacas y muy redondeadas, controles grandes y táctiles, color por sección
+     (cada tesela y cada icono toman el color de su agente/sección).
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* ── Color por sección: --tone-bg (relleno de tesela), --tone-ink (tinta sobre él), --tone-fg (texto) ── */
+html[data-design="vision"] [data-tone="amber"],
+html[data-design="juguete"] [data-tone="amber"],
+html[data-design="vision"] .ui-icon-tile[data-tint="amber"],
+html[data-design="juguete"] .ui-icon-tile[data-tint="amber"] {
+  --tone-bg: var(--mola-ian-tile);
+  --tone-ink: var(--mola-ian-ink);
+  --tone-fg: var(--mola-ian-fg);
+}
+html[data-design="vision"] [data-tone="indigo"],
+html[data-design="juguete"] [data-tone="indigo"],
+html[data-design="vision"] .ui-icon-tile[data-tint="indigo"],
+html[data-design="juguete"] .ui-icon-tile[data-tint="indigo"] {
+  --tone-bg: var(--mola-val-tile);
+  --tone-ink: var(--mola-val-ink);
+  --tone-fg: var(--mola-val-fg);
+}
+html[data-design="vision"] [data-tone="rose"],
+html[data-design="juguete"] [data-tone="rose"],
+html[data-design="vision"] .ui-icon-tile[data-tint="rose"],
+html[data-design="juguete"] .ui-icon-tile[data-tint="rose"] {
+  --tone-bg: var(--mola-nat-tile);
+  --tone-ink: var(--mola-nat-ink);
+  --tone-fg: var(--mola-nat-fg);
+}
+html[data-design="vision"] [data-tone="sky"],
+html[data-design="juguete"] [data-tone="sky"],
+html[data-design="vision"] [data-tone="cyan"],
+html[data-design="juguete"] [data-tone="cyan"],
+html[data-design="vision"] .ui-icon-tile[data-tint="sky"],
+html[data-design="juguete"] .ui-icon-tile[data-tint="sky"],
+html[data-design="vision"] .ui-icon-tile[data-tint="cyan"],
+html[data-design="juguete"] .ui-icon-tile[data-tint="cyan"] {
+  --tone-bg: var(--mola-eli-tile);
+  --tone-ink: var(--mola-eli-ink);
+  --tone-fg: var(--mola-eli-fg);
+}
+html[data-design="vision"] [data-tone="emerald"],
+html[data-design="juguete"] [data-tone="emerald"],
+html[data-design="vision"] .ui-icon-tile[data-tint="emerald"],
+html[data-design="juguete"] .ui-icon-tile[data-tint="emerald"] {
+  --tone-bg: color-mix(in srgb, var(--ink-emerald) 24%, var(--surface-select));
+  --tone-ink: var(--ink-emerald);
+  --tone-fg: var(--ink-emerald);
+}
+
+/* Teatro no estrena nada: el resumen en teselas de Tareas solo existe en los diseños nuevos. */
+html[data-design="teatro"] .drw-sumbar { display: none; }
+
+/* ═══════════════════════════ Estructura común a Visión y Juguete ═══════════════════════════ */
+
+/* Cabecera del cajón: título mayor, icono plano, más aire. */
+html[data-design="vision"] [data-drawer] .ui-drawer-header,
+html[data-design="juguete"] [data-drawer] .ui-drawer-header,
+html[data-design="vision"] .ui-drawer-header,
+html[data-design="juguete"] .ui-drawer-header {
+  padding-block: 18px;
+}
+html[data-design="vision"] .drawer-panel .ui-drawer-header h2,
+html[data-design="juguete"] .drawer-panel .ui-drawer-header h2 {
+  font-size: 1.3rem;
+  line-height: 1.15;
+}
+html[data-design="vision"] .drawer-panel .ui-drawer-header p { font-size: 0.8125rem; }
+
+/* Cuerpo desplazable: respira, y los bloques separados por huecos, no por líneas. */
+html[data-design="vision"] .drw-body,
+html[data-design="juguete"] .drw-body { padding-block: 22px; }
+
+/* Controles de formulario: grandes, de forma de la familia (radio de control) y táctiles. */
+html[data-design="vision"] .drw-field,
+html[data-design="juguete"] .drw-field {
+  border-radius: var(--radius-control);
+  min-height: 44px;
+  font-size: 0.875rem;
+}
+html[data-design="vision"] .drw-field:focus,
+html[data-design="juguete"] .drw-field:focus { border-color: var(--focus-ring); }
+html[data-design="vision"] .drw-field:focus-visible,
+html[data-design="juguete"] .drw-field:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+html[data-design="vision"] .drw-range,
+html[data-design="juguete"] .drw-range { min-height: 28px; }
+
+/* Avisos (error / ok / aviso): misma forma, el color lo siguen dando las clases de tema. */
+html[data-design="vision"] .drw-note,
+html[data-design="juguete"] .drw-note {
+  border-radius: var(--radius-control);
+  padding: 10px 14px;
+  line-height: 1.45;
+}
+html[data-design="vision"] .drw-note { border-color: transparent; }
+
+/* Píldoras de estado */
+html[data-design="vision"] .drw-pill,
+html[data-design="juguete"] .drw-pill { border-radius: 999px; padding-inline: 9px; font-weight: 600; }
+html[data-design="juguete"] .drw-pill { border-width: var(--tile-border-w); }
+
+/* Interruptores: pista grande estilo iOS, pulgar claro, y verde al activarse. */
+html[data-design="vision"] .drw-switch__track,
+html[data-design="juguete"] .drw-switch__track {
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  border-color: transparent;
+  transition: background-color 220ms ease;
+}
+html[data-design="vision"] .drw-switch[aria-checked="true"] .drw-switch__track,
+html[data-design="vision"] .drw-switch__track[aria-checked="true"],
+html[data-design="juguete"] .drw-switch[aria-checked="true"] .drw-switch__track,
+html[data-design="juguete"] .drw-switch__track[aria-checked="true"] {
+  background: var(--ink-emerald);
+  border-color: transparent;
+}
+html[data-design="vision"] .drw-switch__thumb,
+html[data-design="juguete"] .drw-switch__thumb {
+  background: var(--mola-hi);
+  box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.35);
+}
+html[data-design="vision"] .drw-switch__track:focus-visible,
+html[data-design="juguete"] .drw-switch__track:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Filas con interruptor: tesela plana, sin borde. */
+html[data-design="vision"] .drw-toggle-row {
+  border-color: transparent;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+html[data-design="vision"] .drw-toggle-row[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent-amber) 12%, var(--surface-subtle));
+}
+html[data-design="juguete"] .drw-toggle-row {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+  border-radius: var(--radius-control);
+  min-height: 52px;
+}
+html[data-design="juguete"] .drw-toggle-row[aria-checked="true"] {
+  background: color-mix(in srgb, var(--tone-bg, var(--accent-fill)) 40%, var(--surface-select));
+}
+
+/* Contenedores de varias líneas (listas, subtarjetas) */
+html[data-design="vision"] .drw-subcard {
+  border-color: transparent;
+  background: var(--surface-select);
+  border-radius: var(--radius-control);
+}
+html[data-design="juguete"] .drw-subcard {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+
+/* ═══════════════════════════ VISIÓN ═══════════════════════════ */
+
+html[data-design="vision"] .drw-card {
+  border-color: transparent;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-tile);
+}
+html[data-design="vision"] .drw-card--form {
+  background: var(--surface-select);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-amber) 45%, transparent), var(--shadow-tile);
+}
+html[data-design="vision"] .drw-body { gap: 4px; }
+
+/* Cabecera: icono plano en cristal tintado, sin borde. */
+html[data-design="vision"] .ui-drawer-header { border-bottom-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+html[data-design="vision"] .ui-drawer-header .ui-icon-tile {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--tone-bg) 70%, transparent);
+  color: var(--tone-fg);
+}
+
+/* Tareas: tesela plana, avatar con la luz de su agente, pausadas apagadas. */
+html[data-design="vision"] .drw-task { transition: background-color 200ms ease, box-shadow 200ms ease; }
+html[data-design="vision"] .drw-task[data-enabled="false"] { opacity: 0.62; }
+html[data-design="vision"] .drw-avatar > span {
+  width: 38px !important;
+  height: 38px !important;
+  border-color: transparent !important;
+  background: color-mix(in srgb, var(--tone-bg) 80%, transparent) !important;
+  color: var(--tone-fg) !important;
+}
+html[data-design="vision"] .drw-next { font-weight: 560; }
+html[data-design="vision"] .drw-actions .ui-btn { min-height: 36px; }
+html[data-design="vision"] .drw-history { border-top-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+html[data-design="vision"] .drw-run { background: var(--surface-select); border-color: transparent; border-radius: var(--radius-control); }
+
+/* Preajustes de «Cuándo» y días: píldoras segmentadas */
+html[data-design="vision"] .drw-presets {
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  padding: 4px;
+}
+html[data-design="vision"] .drw-preset { border-radius: 999px; font-weight: 600; min-height: 38px; }
+html[data-design="vision"] .drw-preset[aria-checked="true"] {
+  background: var(--surface-select);
+  border-color: transparent;
+  box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.2);
+}
+html[data-theme="medianoche"] .drw-preset[aria-checked="true"] { background: rgba(255, 255, 255, 0.2); }
+html[data-design="vision"] .drw-day { border-color: transparent; background: var(--surface-subtle); }
+html[data-design="vision"] .drw-day[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+html[data-design="vision"] .drw-chip-btn { border-color: transparent; background: var(--surface-subtle); }
+html[data-design="vision"] .drw-preview { border-color: transparent; background: var(--surface-select); border-radius: var(--radius-control); }
+
+/* Resumen en teselas (Tareas y Sistema) */
+html[data-design="vision"] .drw-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-subtle);
+  min-width: 0;
+}
+html[data-design="vision"] .drw-stat__label,
+html[data-design="vision"] .cfg-stat__label { font-size: 0.75rem; color: var(--text-secondary); }
+html[data-design="vision"] .drw-stat__value,
+html[data-design="vision"] .cfg-stat__value {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+html[data-design="vision"] .drw-stat__value--text { font-size: 1.1rem; line-height: 1.4; }
+html[data-design="vision"] .drw-stat__of { font-size: 0.8125rem; font-weight: 500; color: var(--text-muted); letter-spacing: 0; }
+html[data-design="vision"] .drw-stat__hint { font-size: 0.75rem; color: var(--text-muted); }
+/* Sistema: el número de cada tesela lleva un punto de la luz de su tono. */
+html[data-design="vision"] .drw-stats > .drw-stat[data-tone] { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--tone-bg) 90%, transparent); }
+html[data-design="vision"] .drw-stat.drw-card { background: var(--surface-subtle); }
+
+/* Secciones y colapsables de Sistema */
+html[data-design="vision"] .drw-section > .ui-section-label { padding-inline: 6px; }
+html[data-design="vision"] .drw-collapsible > button { min-height: 56px; padding-inline: 18px; }
+html[data-design="vision"] .drw-table th { font-weight: 600; letter-spacing: 0.01em; }
+html[data-design="vision"] .drw-table tbody tr { border-color: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+html[data-design="vision"] .drw-table tfoot tr { border-color: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+
+/* Trazas (TraceWaterfall): turnos como píldoras planas, cascada sobre relleno liso. */
+html[data-design="vision"] .drw-trace button[aria-pressed] {
+  border-color: transparent;
+  background: var(--surface-select);
+  border-radius: var(--radius-control);
+}
+html[data-design="vision"] .drw-trace button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-amber) 12%, var(--surface-select));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-amber) 55%, transparent);
+}
+html[data-design="vision"] .drw-trace .rounded-2xl { border-color: transparent; }
+
+/* Taller: lista y detalle en dos columnas de cristal plano */
+html[data-design="vision"] .drw-split__list { border-right-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+html[data-design="vision"] .drw-list__head { border-bottom-color: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+html[data-design="vision"] .drw-task-item {
+  border-color: transparent;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+html[data-design="vision"] .drw-task-item[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent-amber) 12%, var(--surface-select));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-amber) 55%, transparent);
+}
+html[data-design="vision"] .drw-detail .drw-card[data-tone] { box-shadow: inset 0 2px 0 color-mix(in srgb, var(--tone-bg) 90%, transparent); }
+
+/* ── Configuración ── */
+html[data-design="vision"] .cfg-section,
+html[data-design="vision"] .cfg-body .cfg-section:first-child {
+  border: 0;
+  padding: 20px 22px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-subtle);
+}
+html[data-design="vision"] .cfg-section .ui-section-label { font-size: 0.8125rem; letter-spacing: 0.04em; color: var(--text-secondary); }
+html[data-design="vision"] .cfg-section .ui-section-label svg { color: var(--tone-fg, currentColor); }
+html[data-design="vision"] .cfg-tabpanel { gap: 14px; display: flex; flex-direction: column; }
+html[data-design="vision"] .cfg-tabpanel > .cfg-section + .cfg-section { margin-top: 0; }
+html[data-design="vision"] .cfg-quota,
+html[data-design="vision"] .cfg-route {
+  border-color: transparent;
+  background: var(--surface-select);
+  border-radius: var(--radius-control);
+}
+html[data-design="vision"] .cfg-model-chip { border-color: transparent; background: var(--surface-subtle); }
+html[data-design="vision"] .cfg-agents { border-color: transparent; }
+html[data-design="vision"] .cfg-agent { padding-block: 14px; }
+html[data-design="vision"] .cfg-profile {
+  border-color: transparent;
+  background: var(--surface-select);
+  border-radius: var(--radius-control);
+  padding: 14px;
+}
+html[data-design="vision"] .cfg-profile:hover { background: color-mix(in srgb, var(--accent-amber) 10%, var(--surface-select)); }
+html[data-design="vision"] .cfg-topic { border-color: transparent; background: var(--surface-select); border-radius: var(--radius-control); }
+html[data-design="vision"] .cfg-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  background: var(--surface-select);
+}
+html[data-design="vision"] .cfg-icon-btn { border-color: transparent; border-radius: 999px; }
+html[data-design="vision"] .cfg-effort { border-radius: var(--radius-control); }
+html[data-design="vision"] .cfg-footer {
+  border-top-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  padding-block: 14px;
+}
+
+/* Navegación de Configuración (Visión): pastillas en móvil, columna de cristal en escritorio */
+html[data-design="vision"] .cfg-nav {
+  border-bottom-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  scrollbar-width: none;
+}
+html[data-design="vision"] .cfg-nav::-webkit-scrollbar { display: none; }
+html[data-design="vision"] .cfg-nav__item { border-radius: 999px; border-color: transparent; font-weight: 600; }
+html[data-design="vision"] .cfg-nav__item[aria-selected="true"] {
+  background: var(--surface-select);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.22);
+}
+html[data-theme="medianoche"] .cfg-nav__item[aria-selected="true"] { background: rgba(255, 255, 255, 0.16); }
+html[data-design="vision"] .cfg-nav__icon { color: var(--text-secondary); }
+html[data-design="vision"] .cfg-nav__item[aria-selected="true"] .cfg-nav__icon { color: var(--tone-fg); }
+
+/* ═══════════════════════════ JUGUETE ═══════════════════════════ */
+
+html[data-design="juguete"] .drw-card {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+  border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-tile);
+}
+html[data-design="juguete"] .drw-card--form {
+  background: color-mix(in srgb, var(--tone-bg, var(--accent-fill)) 30%, var(--surface-select));
+  box-shadow: inset 0 0 0 2.5px var(--text-primary), var(--shadow-tile);
+}
+html[data-design="juguete"] .drw-body { padding-inline: clamp(14px, 3vw, 26px); }
+
+/* Cabecera: icono sólido en el color de la sección, título contundente. */
+html[data-design="juguete"] .ui-drawer-header { border-bottom-width: 0; padding-bottom: 6px; }
+html[data-design="juguete"] .ui-drawer-header .ui-icon-tile {
+  width: 46px;
+  height: 46px;
+  border-radius: calc(var(--radius-control) + 2px);
+  border: var(--tile-border-w) solid var(--text-primary);
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+}
+html[data-design="juguete"] .ui-drawer-header .ui-icon-tile svg { width: 22px; height: 22px; }
+html[data-design="juguete"] .ui-drawer-header p { color: var(--text-secondary); }
+html[data-design="juguete"] .ui-drawer-header .ui-icon-btn { min-width: 44px; min-height: 44px; background: var(--surface-subtle); }
+
+/* Tareas: cada una teñida con el color de su agente; el avatar es una tesela sólida. */
+html[data-design="juguete"] .drw-task {
+  background: color-mix(in srgb, var(--tone-bg) 34%, var(--surface-select));
+  transition: transform var(--motion-spring-snappy-duration) var(--motion-spring-snappy), background-color 180ms ease;
+}
+html[data-design="juguete"] .drw-task[data-enabled="false"] { background: var(--surface-select); opacity: 0.72; }
+html[data-design="juguete"] .drw-task h3 { font-size: 1rem; }
+html[data-design="juguete"] .drw-avatar > span {
+  width: 48px !important;
+  height: 48px !important;
+  font-size: 1.15rem !important;
+  font-weight: 800;
+  border: var(--tile-border-w) solid var(--text-primary) !important;
+  border-radius: calc(var(--radius-control) + 2px) !important;
+  background: var(--tone-bg) !important;
+  color: var(--tone-ink) !important;
+}
+html[data-design="juguete"] .drw-next { font-weight: 700; color: var(--text-primary); }
+html[data-design="juguete"] .drw-actions .ui-btn { min-height: 44px; }
+html[data-design="juguete"] .drw-history { border-top-color: var(--glass-border); }
+html[data-design="juguete"] .drw-run { background: var(--surface-select); border-width: var(--tile-border-w); border-color: var(--glass-border); border-radius: var(--radius-control); }
+
+html[data-design="juguete"] .drw-presets {
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  padding: 4px;
+}
+html[data-design="juguete"] .drw-preset { border-radius: 999px; font-weight: 700; min-height: 44px; }
+html[data-design="juguete"] .drw-preset[aria-checked="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+}
+html[data-design="juguete"] .drw-day {
+  width: 44px;
+  height: 44px;
+  font-weight: 700;
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+}
+html[data-design="juguete"] .drw-day[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+}
+html[data-design="juguete"] .drw-chip-btn {
+  min-height: 40px;
+  font-weight: 700;
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+}
+html[data-design="juguete"] .drw-preview {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+
+/* Resumen en teselas de color */
+html[data-design="juguete"] .drw-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  min-width: 0;
+  border-radius: var(--radius-tile);
+  border-width: var(--tile-border-w);
+  border-style: solid;
+  border-color: var(--text-primary);
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+  box-shadow: var(--shadow-tile);
+}
+html[data-design="juguete"] .drw-stat * { color: inherit; }
+html[data-design="juguete"] .drw-stat__label { font-size: 0.75rem; font-weight: 700; opacity: 0.85; }
+html[data-design="juguete"] .drw-stat__value {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+html[data-design="juguete"] .drw-stat__value--text { font-size: 1.15rem; line-height: 1.35; }
+html[data-design="juguete"] .drw-stat__of { font-size: 0.8125rem; font-weight: 700; opacity: 0.85; letter-spacing: 0; }
+html[data-design="juguete"] .drw-stat__hint { font-size: 0.75rem; font-weight: 600; opacity: 0.9; }
+/* En Sistema los StatTile son .drw-card: las teselas de color mandan sobre el fondo de tarjeta. */
+html[data-design="juguete"] .drw-stat.drw-card { background: var(--tone-bg); }
+
+html[data-design="juguete"] .drw-section > .ui-section-label {
+  font-size: 0.95rem;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  padding-inline: 4px;
+}
+html[data-design="juguete"] .drw-collapsible > button { min-height: 60px; padding-inline: 20px; }
+html[data-design="juguete"] .drw-collapsible > button > span > span:first-child { font-family: var(--font-display); font-weight: 800; font-size: 1rem; }
+html[data-design="juguete"] .drw-table th { font-weight: 700; }
+html[data-design="juguete"] .drw-table tbody tr { border-color: var(--glass-border); }
+html[data-design="juguete"] .drw-table tfoot tr { border-color: var(--text-primary); }
+html[data-design="juguete"] .drw-table tfoot td { font-weight: 800; }
+
+html[data-design="juguete"] .drw-trace button[aria-pressed] {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+html[data-design="juguete"] .drw-trace button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-fill) 22%, var(--surface-select));
+  box-shadow: inset 0 0 0 2.5px var(--text-primary);
+}
+
+html[data-design="juguete"] .drw-split__list { border-right-color: var(--glass-border); }
+html[data-design="juguete"] .drw-list__head { border-bottom-color: var(--glass-border); }
+html[data-design="juguete"] .drw-task-item {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-tile);
+}
+html[data-design="juguete"] .drw-task-item[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent-fill) 22%, var(--surface-select));
+  box-shadow: inset 0 0 0 2.5px var(--text-primary);
+}
+html[data-design="juguete"] .drw-status { border-width: var(--tile-border-w); font-weight: 700; }
+
+/* ── Configuración ── */
+html[data-design="juguete"] .cfg-section,
+html[data-design="juguete"] .cfg-body .cfg-section:first-child {
+  border-width: var(--tile-border-w);
+  border-style: solid;
+  border-color: var(--glass-border);
+  padding: 20px 22px 22px;
+  border-radius: var(--radius-tile);
+  background: var(--surface-select);
+  box-shadow: var(--shadow-tile);
+}
+html[data-design="juguete"] .cfg-tabpanel { gap: 16px; display: flex; flex-direction: column; }
+/* Título de sección: icono en tesela de su color + texto grande. */
+html[data-design="juguete"] .cfg-section .ui-section-label {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  gap: 10px;
+}
+html[data-design="juguete"] .cfg-section .ui-section-label > svg {
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  padding: 7px;
+  border-radius: 13px;
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+  border: var(--tile-border-w) solid var(--text-primary);
+}
+html[data-design="juguete"] .cfg-section > div > p { font-size: 0.8125rem; }
+html[data-design="juguete"] .cfg-quota,
+html[data-design="juguete"] .cfg-route {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+html[data-design="juguete"] .cfg-route[data-tone] { background: color-mix(in srgb, var(--tone-bg) 40%, var(--surface-select)); }
+html[data-design="juguete"] .cfg-model-chip { border-color: transparent; background: var(--surface-select); border-radius: 12px; }
+html[data-design="juguete"] .cfg-agents { border-color: transparent; display: grid; gap: 10px; }
+html[data-design="juguete"] .cfg-agents > * { border: 0; }
+html[data-design="juguete"] .cfg-agent {
+  padding: 14px;
+  border-radius: var(--radius-control);
+  border: var(--tile-border-w) solid var(--glass-border);
+  background: color-mix(in srgb, var(--tone-bg) 34%, var(--surface-select));
+}
+html[data-design="juguete"] .cfg-profile {
+  padding: 14px;
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--tone-bg) 45%, var(--surface-select));
+  color: var(--text-primary);
+  min-height: 64px;
+}
+html[data-design="juguete"] .cfg-profile .cfg-profile__title { font-weight: 800; color: var(--text-primary); font-size: 0.875rem; }
+html[data-design="juguete"] .cfg-profile .cfg-profile__sub { color: var(--text-secondary); }
+html[data-design="juguete"] .cfg-topic {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+html[data-design="juguete"] .cfg-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+  border: var(--tile-border-w) solid var(--text-primary);
+}
+html[data-design="juguete"] .cfg-stat__label { font-size: 0.75rem; font-weight: 700; }
+html[data-design="juguete"] .cfg-stat__value { font-family: var(--font-display); font-size: 1.9rem; line-height: 1.1; font-weight: 800; }
+html[data-design="juguete"] .cfg-icon-btn { border-radius: 999px; min-width: 44px; min-height: 44px; border-width: var(--tile-border-w); }
+html[data-design="juguete"] .cfg-effort { border-radius: var(--radius-control); min-height: 48px; font-weight: 700; }
+html[data-design="juguete"] .cfg-footer {
+  border-top-width: 0;
+  background: var(--surface-subtle);
+  padding-block: 14px;
+}
+html[data-design="juguete"] .cfg-footer .ui-btn { min-height: 46px; padding-inline: 20px; }
+
+/* Navegación de Configuración (Juguete): píldoras de tinta en móvil, columna de teselas en escritorio */
+html[data-design="juguete"] .cfg-nav { border-bottom-width: 0; scrollbar-width: none; padding-bottom: 6px; }
+html[data-design="juguete"] .cfg-nav::-webkit-scrollbar { display: none; }
+html[data-design="juguete"] .cfg-nav__item {
+  border-radius: 999px;
+  min-height: 46px;
+  font-weight: 700;
+  border-width: var(--tile-border-w);
+  border-color: transparent;
+}
+html[data-design="juguete"] .cfg-nav__item[aria-selected="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+}
+html[data-design="juguete"] .cfg-nav__item[aria-selected="true"] .cfg-nav__hint { color: color-mix(in srgb, var(--on-primary) 75%, transparent); }
+html[data-design="juguete"] .cfg-nav__icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 11px;
+  background: var(--tone-bg);
+  color: var(--tone-ink);
+}
+html[data-design="juguete"] .cfg-nav__icon svg { width: 16px; height: 16px; }
+
+/* La píldora superior de Juguete (z 50) pasaba por encima de la cabecera del cajón: nuestros cajones
+   flotan por encima de la navegación mientras están abiertos. */
+@media (min-width: 768px) {
+  html[data-design="vision"] .drawer-panel:has([data-drawer]),
+  html[data-design="juguete"] .drawer-panel:has([data-drawer]) { z-index: 60; }
+}
+
+/* ═══════════════════════════ Escritorio: Configuración con columna lateral ═══════════════════════════ */
+@media (min-width: 768px) {
+  html[data-design="vision"] .drawer-panel:has([data-drawer="settings"]),
+  html[data-design="juguete"] .drawer-panel:has([data-drawer="settings"]) { max-width: 58rem; }
+
+  html[data-design="vision"] .cfg-shell,
+  html[data-design="juguete"] .cfg-shell { flex-direction: row; }
+  html[data-design="vision"] .cfg-nav-wrap,
+  html[data-design="juguete"] .cfg-nav-wrap {
+    width: 236px;
+    overflow-y: auto;
+    border-right: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
+  }
+  html[data-design="juguete"] .cfg-nav-wrap { border-right-width: 0; }
+  html[data-design="vision"] .cfg-nav,
+  html[data-design="juguete"] .cfg-nav {
+    flex-direction: column;
+    align-items: stretch;
+    overflow: visible;
+    border-bottom: 0;
+    padding: 18px 12px;
+    gap: 4px;
+  }
+  html[data-design="vision"] .cfg-nav__item,
+  html[data-design="juguete"] .cfg-nav__item {
+    width: 100%;
+    white-space: normal;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: var(--radius-control);
+  }
+  html[data-design="vision"] .cfg-nav__hint,
+  html[data-design="juguete"] .cfg-nav__hint { display: block; }
+  html[data-design="vision"] .cfg-nav__icon,
+  html[data-design="juguete"] .cfg-nav__icon { margin-top: 1px; }
+  html[data-design="vision"] .cfg-body,
+  html[data-design="juguete"] .cfg-body { padding-inline: 24px; }
+}
+
+/* ═══════════════════════════ Móvil: objetivos táctiles ≥ 44 px ═══════════════════════════ */
+@media (max-width: 767px) {
+  html[data-design="vision"] .drawer-panel .ui-drawer-header h2,
+  html[data-design="juguete"] .drawer-panel .ui-drawer-header h2 { font-size: 1.1rem; }
+  /* La tabla de uso cabe en 390 px sin desplazamiento horizontal: columnas más estrechas. */
+  html[data-design="vision"] .drw-table,
+  html[data-design="juguete"] .drw-table { min-width: 0; font-size: 0.8125rem; }
+  html[data-design="vision"] .drw-table th,
+  html[data-design="vision"] .drw-table td,
+  html[data-design="juguete"] .drw-table th,
+  html[data-design="juguete"] .drw-table td { padding-inline: 4px; }
+  html[data-design="vision"] [data-drawer] .ui-btn,
+  html[data-design="juguete"] [data-drawer] .ui-btn { min-height: 44px; }
+  html[data-design="vision"] [data-drawer] .ui-icon-btn,
+  html[data-design="juguete"] [data-drawer] .ui-icon-btn,
+  html[data-design="vision"] .ui-drawer-header .ui-icon-btn,
+  html[data-design="juguete"] .ui-drawer-header .ui-icon-btn { min-width: 44px; min-height: 44px; }
+  html[data-design="vision"] [data-drawer] .drw-switch,
+  html[data-design="juguete"] [data-drawer] .drw-switch { min-height: 44px; }
+  html[data-design="vision"] .drw-link-btn,
+  html[data-design="juguete"] .drw-link-btn { min-height: 44px; }
+  html[data-design="vision"] .drw-day,
+  html[data-design="juguete"] .drw-day { width: 44px; height: 44px; }
+  html[data-design="vision"] .drw-chip-btn,
+  html[data-design="juguete"] .drw-chip-btn { min-height: 44px; }
+  html[data-design="vision"] .cfg-section,
+  html[data-design="juguete"] .cfg-section { padding: 16px; }
+  html[data-design="vision"] .cfg-nav__item,
+  html[data-design="juguete"] .cfg-nav__item { min-height: 44px; }
+}
+
+/* Contraste alto: los rellenos planos ganan un filo visible. */
+@media (prefers-contrast: more) {
+  html[data-design="vision"] .drw-card,
+  html[data-design="vision"] .cfg-section,
+  html[data-design="vision"] .drw-subcard,
+  html[data-design="vision"] .drw-stat { outline: 1px solid var(--text-secondary); outline-offset: -1px; }
+}
+
+/* Movimiento reducido: sin muelles en estas superficies. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="vision"] .drw-task,
+  html[data-design="juguete"] .drw-task,
+  html[data-design="vision"] .drw-switch__track,
+  html[data-design="juguete"] .drw-switch__track { transition: none; }
+}
+
+/* ── Horario de avisos (Configuración → Avisos, solo lectura) ───────────────────────────────── */
+.cfg-schedule { display: grid; gap: 10px; }
+.cfg-schedule__list { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+.cfg-schedule__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cfg-schedule__item svg { color: var(--ink-amber); }
+.cfg-schedule__item[data-kind="quiet"] svg { color: var(--ink-indigo); }
+.cfg-schedule__item[data-kind="cap"] svg { color: var(--ink-rose); }
+.cfg-schedule__note { display: flex; gap: 6px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.cfg-schedule__note code { font-family: var(--font-mono); font-size: 0.95em; overflow-wrap: anywhere; }
+html[data-design="vision"] .cfg-schedule__item { border: 0; background: var(--surface-select); }
+html[data-design="juguete"] .cfg-schedule__item {
+  border: var(--tile-border-w) solid var(--text-primary);
+  background: color-mix(in srgb, var(--tone-bg, var(--accent-fill)) 55%, var(--glass-bg));
+  font-weight: 750;
+  min-height: 40px;
+}
+html[data-design="juguete"] .cfg-schedule__item svg { color: var(--text-primary); }
+@media (max-width: 767px) {
+  .cfg-schedule__list { flex-direction: column; align-items: stretch; }
+  .cfg-schedule__item { min-height: 44px; border-radius: var(--radius-control, 14px); }
+}
+/* Teatro: las cifras de «Atención» eran dos textos pegados; ahora, dos cajitas. */
+html:not([data-design="vision"]):not([data-design="juguete"]) .cfg-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; font-size: 12px; color: var(--text-secondary); }
+html:not([data-design="vision"]):not([data-design="juguete"]) .cfg-stat__value { font-size: 22px; font-weight: 650; color: var(--text-primary); }

@@ -203,7 +203,9 @@ def test_dedupe_within_24h(rig: Rig) -> None:
     again = rig.notify(2, "Vuelo", dedupe_key="travel:FR1")
     assert again["status"] == "duplicate" and again["notification_id"] == first["notification_id"]
     assert len(rig.pushed) == 1
-    rig.clock.now += timedelta(hours=25)
+    # The inbox row is stamped with the real wall clock, the policy with the fake one: jump far enough
+    # that the cutoff is past the real "now" whatever the time of day the suite runs.
+    rig.clock.now += timedelta(hours=49)
     third = rig.notify(2, "Vuelo", dedupe_key="travel:FR1")
     assert third["status"] == "delivered" and third["notification_id"] != first["notification_id"]
 

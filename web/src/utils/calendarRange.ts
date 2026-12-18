@@ -128,3 +128,66 @@ export function formatFullEventSpan(ev: CalendarEventItem, timeZone?: string): s
   if (allDay) return `${fmtDay(range.first)} → ${fmtDay(range.last)} (${days} días)`;
   return `${fmtDay(range.first)}, ${eventTime(ev.start, timeZone)} → ${fmtDay(range.last)}, ${eventTime(ev.end, timeZone)}`;
 }
+
+const MINUTES_FMT = new Map<string, Intl.DateTimeFormat>();
+
+/** Minutes since 00:00 of an instant, as seen in `timeZone` (browser zone when omitted). */
+export function minutesOfDayInZone(d: Date, timeZone?: string): number {
+  const key = timeZone || "";
+  let fmt = MINUTES_FMT.get(key);
+  if (!fmt) {
+    try {
+      fmt = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    } catch {
+      fmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    }
+    MINUTES_FMT.set(key, fmt);
+  }
+  let h = 0;
+  let m = 0;
+  for (const p of fmt.formatToParts(d)) {
+    if (p.type === "hour") h = Number(p.value) % 24;
+    else if (p.type === "minute") m = Number(p.value);
+  }
+  return h * 60 + m;
+}
+
+/** What one event occupies of one calendar day (minutes from 00:00 in the calendar's timezone). */
+export interface EventDaySpan {
+  /** All-day, or a multi-day event in the middle of its run: it covers the whole day without blocking a time slot. */
+  allDay: boolean;
+  startMin: number;
+  endMin: number;
+  continuesBefore: boolean;
+  continuesAfter: boolean;
+}
+
+/** The part of `ev` that falls on `dayIso` ("YYYY-MM-DD"), or null when it does not touch that day. */
+export function eventSpanOnDay(ev: CalendarEventItem, dayIso: string, timeZone?: string): EventDaySpan | null {
+  const range = eventDayRange(ev, timeZone);
+  if (!range || dayIso < range.first || dayIso > range.last) return null;
+  const continuesBefore = dayIso > range.first;
+  const continuesAfter = dayIso < range.last;
+  if (isAllDayEvent(ev)) return { allDay: true, startMin: 0, endMin: 1440, continuesBefore, continuesAfter };
+  if (continuesBefore && continuesAfter) return { allDay: true, startMin: 0, endMin: 1440, continuesBefore, continuesAfter };
+
+  const startDt = new Date(ev.start);
+  const endDt = new Date(ev.end || ev.start);
+  const startMin = continuesBefore ? 0 : minutesOfDayInZone(startDt, timeZone);
+  let endMin = 1440;
+  if (!continuesAfter) {
+    const endValid = !Number.isNaN(endDt.getTime());
+    if (endValid && dayKeyInZone(endDt, timeZone) > dayIso) endMin = 1440;
+    else endMin = endValid ? minutesOfDayInZone(endDt, timeZone) : startMin;
+  }
+  // Instants (end <= start) still deserve a visible sliver.
+  if (endMin <= startMin) endMin = Math.min(1440, startMin + 15);
+  return { allDay: false, startMin, endMin, continuesBefore, continuesAfter };
+}
+
+/** Each calendar keeps one colour (theme tokens, so every design and theme works). */
+export function calendarColor(calName?: string): string {
+  if (!calName) return "var(--accent-amber)";
+  if (calName.toLowerCase().includes("nuestr")) return "var(--accent-terracotta)";
+  return "var(--accent-amber)";
+}

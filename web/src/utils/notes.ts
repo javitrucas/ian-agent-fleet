@@ -68,27 +68,65 @@ export function topFolder(path: string): string {
   return parts[0];
 }
 
-const FOLDER_COLORS: Record<string, string> = {
-  "00_Inbox": "#7DB4F5",
-  "01_Proyectos": "#E89B48",
-  "02_Areas": "#63A389",
-  "03_Diario": "#A99BF0",
-  Recetas: "#DF6C4F",
-  Gimnasio: "#EC79B5",
-  Ideas: "#2DD4BF",
-  Recordatorios: "#E6BA73",
-  Lecturas: "#9CC46A",
-  Ingenieria: "#8B93F0",
+/**
+ * Colores por carpeta: salen de los tokens del tema activo (`--chart-1…6`, `--ink-indigo`), así que
+ * cambian con los 10 temas. `folderColorVar` devuelve `var(--…)` para el DOM/CSS; `folderColorResolver`
+ * devuelve valores ya resueltos para el canvas del grafo.
+ */
+// Se evita `--chart-3` (en varios temas es el violeta de Ian): la zona de Ian siempre se distingue.
+const FOLDER_SLOT: Record<string, number> = {
+  "00_Inbox": 6,
+  "01_Proyectos": 1,
+  "02_Areas": 4,
+  "03_Diario": 5,
+  Recetas: 2,
+  Gimnasio: 6,
+  Ideas: 5,
+  Recordatorios: 6,
+  Lecturas: 4,
+  Ingenieria: 2,
 };
-const PALETTE = ["#E89B48", "#7DB4F5", "#63A389", "#DF6C4F", "#A99BF0", "#E6BA73", "#2DD4BF", "#EC79B5", "#9CC46A"];
-export const AGENT_COLOR = "#9B8AFB";
+const FALLBACK_SLOTS = [1, 2, 4, 5, 6];
+export const AGENT_COLOR_VAR = "--ink-indigo";
+/** Token de color (nombre de variable CSS) de una carpeta. */
+export function folderColorToken(folder: string): string {
+  if (isAgentPath(folder)) return AGENT_COLOR_VAR;
+  let slot = FOLDER_SLOT[folder];
+  if (!slot) {
+    let hash = 0;
+    for (let i = 0; i < folder.length; i++) hash = (hash * 31 + folder.charCodeAt(i)) >>> 0;
+    slot = FALLBACK_SLOTS[hash % FALLBACK_SLOTS.length];
+  }
+  return `--chart-${slot}`;
+}
+/** `var(--chart-N)` listo para `style`/CSS. */
+export function folderColorVar(folder: string): string {
+  return `var(${folderColorToken(folder)})`;
+}
+const FALLBACK_COLOR = "#8a8174";
+/** Resolutor memoizado (una lectura de CSS por token y llamada) para dibujar en canvas. */
+export function folderColorResolver(): (folder: string) => string {
+  const memo = new Map<string, string>();
+  const read = (token: string) => {
+    let v = memo.get(token);
+    if (v === undefined) {
+      v = typeof document === "undefined" ? FALLBACK_COLOR : getComputedStyle(document.documentElement).getPropertyValue(token).trim() || FALLBACK_COLOR;
+      memo.set(token, v);
+    }
+    return v;
+  };
+  return (folder) => read(folderColorToken(folder));
+}
+export function agentColor(): string {
+  return folderColorResolver()(AGENT_ZONE);
+}
 
-export function folderColor(folder: string): string {
-  if (folder.startsWith(AGENT_ZONE)) return AGENT_COLOR;
-  if (FOLDER_COLORS[folder]) return FOLDER_COLORS[folder];
-  let hash = 0;
-  for (let i = 0; i < folder.length; i++) hash = (hash * 31 + folder.charCodeAt(i)) >>> 0;
-  return PALETTE[hash % PALETTE.length];
+/** Cómo se distingue una nota en pantalla: tuya, pedida a Ian o de Ian (zona `_ian/`). */
+export type NoteTone = "mine" | "asked" | "ian";
+export const NOTE_TONE_LABEL: Record<NoteTone, string> = { mine: "Tuya", asked: "Pedida", ian: "De Ian" };
+export function noteTone(origin: string | undefined, path: string): NoteTone {
+  if (isAgentPath(path) || origin === "agente") return "ian";
+  return origin === "pedido" ? "asked" : "mine";
 }
 
 const RTF = typeof Intl !== "undefined" ? new Intl.RelativeTimeFormat("es", { numeric: "auto" }) : null;

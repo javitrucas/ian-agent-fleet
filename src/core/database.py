@@ -1595,14 +1595,20 @@ class Database:
         return row is not None
 
     def list_notifications(self, limit: int = 40) -> dict[str, Any]:
+        now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM notifications "
                 "WHERE snoozed_until IS NULL OR snoozed_until = '' OR snoozed_until <= ? "
                 "ORDER BY is_read ASC, id DESC LIMIT ?",
-                (datetime.now(timezone.utc).isoformat(), limit),
+                (now_iso, limit),
             ).fetchall()
-            unread_row = self._conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0").fetchone()
+            # Snoozed items are hidden from the list, so they must not count as unread either.
+            unread_row = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0 "
+                "AND (snoozed_until IS NULL OR snoozed_until = '' OR snoozed_until <= ?)",
+                (now_iso,),
+            ).fetchone()
         return {
             "unread_count": int(unread_row["cnt"]) if unread_row else 0,
             "notifications": [dict(r) for r in rows],

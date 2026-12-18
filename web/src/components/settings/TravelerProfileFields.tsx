@@ -24,7 +24,7 @@ const FIELDS: FieldDef[] = [
 ];
 
 const INPUT =
-  "w-full min-h-[40px] rounded-xl bg-well border border-line px-3 py-2 text-[13px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 disabled:opacity-60";
+  "drw-field w-full min-h-[40px] rounded-xl bg-well border border-line px-3 py-2 text-[13px] text-fg placeholder:text-fg-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 disabled:opacity-60";
 
 interface Props {
   profile: TravelerProfile;
@@ -47,7 +47,7 @@ export const TravelerProfileFields: React.FC<Props> = ({ profile, loading, error
       </p>
     </div>
 
-    <div className="flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2 text-xs text-ink-emerald">
+    <div data-kind="ok" className="drw-note flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.06] px-3 py-2 text-xs text-ink-emerald">
       <ShieldCheck className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
       <span>Nunca se guardan datos de pago (tarjetas, IBAN) ni documentos de identidad (DNI, NIE, pasaporte).</span>
     </div>

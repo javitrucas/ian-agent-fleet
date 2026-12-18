@@ -27,3 +27,54 @@
 .live-call-stage button:focus-visible { outline: 2px solid #f1b673; outline-offset: 4px; }
 @keyframes live-call-enter { from { opacity: .65; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .live-call-portrait { animation: none; } }
+
+/* ── Visión y Juguete: siempre oscura, con los tokens del tema oscuro de cada diseño ── */
+html[data-design="vision"] .live-call-stage,
+html[data-design="juguete"] .live-call-stage {
+  background: var(--field-1);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+html[data-design="vision"] .live-call-stage {
+  background: radial-gradient(ellipse at 50% 38%, color-mix(in srgb, var(--mola-ian-body) 22%, var(--field-1)), var(--field-1) 68%);
+}
+.live-call-mola { display: grid; place-items: center; width: min(64vw, 40dvh, 340px); aspect-ratio: 1; margin-bottom: 1.4rem; }
+.live-call-mola .mola-orb { max-width: 100%; }
+html[data-design="vision"] .live-call-portrait p,
+html[data-design="juguete"] .live-call-portrait p,
+html[data-design="vision"] .live-call-caption,
+html[data-design="juguete"] .live-call-caption,
+html[data-design="vision"] .live-call-top,
+html[data-design="juguete"] .live-call-top { color: var(--text-secondary); }
+html[data-design="juguete"] .live-call-portrait h1 { font-weight: 800; letter-spacing: -.03em; }
+html[data-design="vision"] .live-call-top,
+html[data-design="juguete"] .live-call-top {
+  padding: .5rem 1rem;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  font-weight: 600;
+}
+html[data-design="vision"] .live-call-control,
+html[data-design="juguete"] .live-call-control {
+  width: 4rem;
+  height: 4rem;
+  background: var(--surface-select);
+  color: var(--text-primary);
+  border: 0;
+}
+html[data-design="vision"] .live-call-control[aria-pressed=true],
+html[data-design="juguete"] .live-call-control[aria-pressed=true] { background: var(--primary); color: var(--on-primary); }
+html[data-design="vision"] .live-call-hangup,
+html[data-design="juguete"] .live-call-hangup { background: var(--ink-rose); color: var(--field-1); border: 0; }
+html[data-design="vision"] .live-call-action,
+html[data-design="juguete"] .live-call-action {
+  min-height: 44px;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+html[data-design="vision"] .live-call-stage button:focus-visible,
+html[data-design="juguete"] .live-call-stage button:focus-visible { outline-color: var(--focus-ring); }

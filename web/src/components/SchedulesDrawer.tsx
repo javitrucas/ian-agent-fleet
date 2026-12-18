@@ -14,12 +14,25 @@ import type {
   SchedulesListResponse,
 } from "../types/schedules";
 
+interface SchedulesPanelProps {
+  /** Si es false el panel se queda en reposo (no carga ni sondea). Por defecto, siempre activo. */
+  open?: boolean;
+  /** Sin `onClose` la cabecera no pinta la X (p. ej. dentro de una ventana flotante). */
+  onClose?: () => void;
+  /** Opcional: si la web usa token Bearer en vez de la cookie de sesión. */
+  authToken?: string;
+  /** Pinta la cabecera propia (título, «Nueva», actualizar). Por defecto sí. */
+  showHeader?: boolean;
+}
+
 interface SchedulesDrawerProps {
   open: boolean;
   onClose: () => void;
-  /** Opcional: si la web usa token Bearer en vez de la cookie de sesión. */
   authToken?: string;
 }
+
+/** Agente → tono de sección (Juguete colorea cada tarea con el color de su agente). */
+const AGENT_TONE: Record<string, string> = { orchestrator: "amber", graphics: "rose", browser: "sky", engineer: "indigo" };
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
 
@@ -213,7 +226,7 @@ function shortDate(iso: string | null | undefined, tz: string): string {
 }
 
 const inputBase =
-  "min-h-[40px] rounded-xl bg-popover border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/40";
+  "drw-field min-h-[40px] rounded-xl bg-popover border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/40";
 const inputCls = `${inputBase} w-full`;
 
 /** Interruptor pequeño con pista para lectores de pantalla. */
@@ -226,15 +239,19 @@ const Switch: React.FC<{ checked: boolean; label: string; disabled?: boolean; on
     title={label}
     disabled={disabled}
     onClick={onChange}
-    className={`pressable relative w-11 h-10 shrink-0 flex items-center justify-center disabled:opacity-50 rounded-xl ${FOCUS}`}
+    className={`pressable drw-switch relative w-11 h-10 shrink-0 flex items-center justify-center disabled:opacity-50 rounded-xl ${FOCUS}`}
   >
-    <span aria-hidden="true" className={`relative w-10 h-6 rounded-full border transition-colors ${checked ? "bg-accent border-accent" : "bg-fg/10 border-line-strong"}`}>
-      <span className={`absolute top-[3px] w-4 h-4 rounded-full bg-popover shadow transition-all ${checked ? "left-5" : "left-1"}`} />
+    <span aria-hidden="true" className={`drw-switch__track relative w-10 h-6 rounded-full border transition-colors ${checked ? "bg-accent border-accent" : "bg-fg/10 border-line-strong"}`}>
+      <span className={`drw-switch__thumb absolute top-[3px] w-4 h-4 rounded-full bg-popover shadow transition-all ${checked ? "left-5" : "left-1"}`} />
     </span>
   </button>
 );
 
-export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose, authToken }) => {
+/**
+ * Contenido de «Tareas programadas», sin marco de cajón: lo monta `SchedulesDrawer` (superposición)
+ * y podrá montarlo una ventana flotante. Solo depende de `/api/schedules`.
+ */
+export const SchedulesPanel: React.FC<SchedulesPanelProps> = ({ open = true, onClose, authToken, showHeader = true }) => {
   const [items, setItems] = useState<AgentSchedule[]>([]);
   const [timezone, setTimezone] = useState("Europe/Madrid");
   const [loading, setLoading] = useState(false);
@@ -444,7 +461,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
   const renderForm = (f: FormState) => {
     const advanced = f.preset === "cron";
     return (
-      <div className="space-y-4">
+      <div className="drw-form space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-fg">{f.id ? "Editar tarea" : "Nueva tarea"}</h3>
           <IconButton label="Cancelar" onClick={() => setForm(null)}>
@@ -468,7 +485,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                     ...(ex.days ? { days: ex.days } : {}),
                   })
                 }
-                className={`pressable min-h-[32px] px-3 py-1 rounded-full bg-fg/5 hover:bg-fg/10 border border-line text-xs text-fg-2 ${FOCUS}`}
+                className={`pressable drw-chip-btn min-h-[32px] px-3 py-1 rounded-full bg-fg/5 hover:bg-fg/10 border border-line text-xs text-fg-2 ${FOCUS}`}
               >
                 {ex.label}
               </button>
@@ -492,7 +509,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             Cuándo
           </span>
           <div
-            className="grid grid-cols-2 sm:grid-cols-5 gap-1 p-1 rounded-xl bg-surface border border-line"
+            className="drw-presets grid grid-cols-2 sm:grid-cols-5 gap-1 p-1 rounded-xl bg-surface border border-line"
             role="radiogroup"
             aria-labelledby={`when-${f.id || "new"}`}
           >
@@ -503,7 +520,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                 role="radio"
                 aria-checked={f.preset === p.id}
                 onClick={() => patchForm({ preset: p.id })}
-                className={`pressable min-h-[36px] px-2 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${FOCUS} ${
+                className={`pressable drw-preset min-h-[36px] px-2 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${FOCUS} ${
                   f.preset === p.id ? "bg-accent/18 text-fg border border-accent/35" : "text-fg-2 hover:text-fg border border-transparent"
                 }`}
               >
@@ -534,7 +551,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                         aria-label={DAY_TITLES[i]}
                         aria-pressed={on}
                         onClick={() => patchForm({ days: on ? f.days.filter((x) => x !== i) : [...f.days, i] })}
-                        className={`pressable w-9 h-9 rounded-full text-xs font-medium border transition-colors ${FOCUS} ${
+                        className={`pressable drw-day w-9 h-9 rounded-full text-xs font-medium border transition-colors ${FOCUS} ${
                           on ? "bg-accent/20 text-fg border-accent/45" : "bg-fg/[0.03] text-fg-2 border-line"
                         }`}
                       >
@@ -624,7 +641,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
             </div>
           )}
 
-          <div className="rounded-xl bg-well border border-line px-3 py-2 text-xs" aria-live="polite">
+          <div className="drw-preview rounded-xl bg-well border border-line px-3 py-2 text-xs" aria-live="polite">
             {previewError ? (
               <span className="text-ink-rose">{previewError}</span>
             ) : preview ? (
@@ -677,7 +694,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
               role="switch"
               aria-checked={f.deliverTelegram}
               onClick={() => patchForm({ deliverTelegram: !f.deliverTelegram })}
-              className={`pressable w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-sm transition-colors ${FOCUS} ${
+              className={`pressable drw-toggle-row w-full min-h-[44px] flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-sm transition-colors ${FOCUS} ${
                 f.deliverTelegram ? "bg-accent/10 border-accent/30 text-fg" : "bg-fg/[0.02] border-line text-fg-2"
               }`}
             >
@@ -692,7 +709,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
           </>
         )}
 
-        {formError && <p className="text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{formError}</p>}
+        {formError && <p role="alert" data-kind="error" className="drw-note text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{formError}</p>}
 
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setForm(null)}>
@@ -707,43 +724,91 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
   };
 
   const activeCount = items.filter((s) => s.enabled).length;
+  const errorCount = items.filter((s) => s.enabled && s.last_status === "error").length;
+  const nextUp = useMemo(() => {
+    const upcoming = items.filter((s) => s.enabled && s.next_run_at).sort((a, b) => (a.next_run_at || "").localeCompare(b.next_run_at || ""));
+    return upcoming[0] || null;
+  }, [items]);
 
   return (
-    <DrawerShell open={open} onClose={onClose} labelledBy="schedules-drawer-title" maxWidthClass="max-w-2xl">
-      <DrawerHeader
-        id="schedules-drawer-title"
-        icon={AlarmClock}
-        tint="cyan"
-        title="Tareas programadas"
-        subtitle={`Lo que Ian y su equipo hacen solos · ${plural(activeCount, "activa", "activas")}`}
-        actions={
-          !form || form.id ? (
-            <Button size="sm" variant="primary" icon={Plus} aria-label="Nueva tarea" title="Nueva tarea" onClick={() => openEditor(null)}>
-              <span className="hidden sm:inline">Nueva</span>
-            </Button>
-          ) : undefined
-        }
-        onRefresh={() => void load()}
-        refreshing={loading}
-        onClose={onClose}
-      />
+    <div className="drw-panel flex-1 min-h-0 flex flex-col" data-drawer="schedules">
+      {showHeader && (
+        <DrawerHeader
+          id="schedules-drawer-title"
+          icon={AlarmClock}
+          tint="cyan"
+          title="Tareas programadas"
+          subtitle={`Lo que Ian y su equipo hacen solos · ${plural(activeCount, "activa", "activas")}`}
+          actions={
+            !form || form.id ? (
+              <Button size="sm" variant="primary" icon={Plus} aria-label="Nueva tarea" title="Nueva tarea" onClick={() => openEditor(null)}>
+                <span className="hidden sm:inline">Nueva</span>
+              </Button>
+            ) : undefined
+          }
+          onRefresh={() => void load()}
+          refreshing={loading}
+          onClose={onClose}
+          popout="schedules"
+        />
+      )}
 
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-3">
-        {error && <p className="text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{error}</p>}
+      <div className="drw-body flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-3">
+        {!showHeader && (!form || form.id) && (
+          <div className="flex justify-end">
+            <Button size="sm" variant="primary" icon={Plus} onClick={() => openEditor(null)}>
+              Nueva tarea
+            </Button>
+          </div>
+        )}
+        {error && (
+          <p role="alert" data-kind="error" className="drw-note text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">
+            {error}
+          </p>
+        )}
         {note && !form && (
           <button
             type="button"
+            data-kind="ok"
             onClick={() => setNote(null)}
-            className="w-full text-left text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2"
+            className="drw-note w-full text-left text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2"
           >
             {note}
           </button>
         )}
 
-        {form && !form.id && <div className="rounded-2xl bg-surface border border-accent/30 p-4">{renderForm(form)}</div>}
+        {items.length > 0 && (
+          <div className="drw-stats drw-sumbar grid grid-cols-3 gap-2 sm:gap-3" role="group" aria-label="Resumen de tareas">
+            <div className="drw-stat" data-tone="emerald">
+              <span className="drw-stat__label">Activas</span>
+              <span className="drw-stat__value font-mono-tabular">
+                {activeCount}
+                <span className="drw-stat__of"> de {items.length}</span>
+              </span>
+            </div>
+            <div className="drw-stat" data-tone="sky">
+              <span className="drw-stat__label">Próxima</span>
+              <span className="drw-stat__value drw-stat__value--text" title={nextUp ? nextUp.name : undefined}>
+                {nextUp ? nextRunInfo(nextUp.next_run_at, timezone).text.split(" · ")[0] : "—"}
+              </span>
+              {nextUp && <span className="drw-stat__hint truncate">{nextUp.name}</span>}
+            </div>
+            <div className="drw-stat" data-tone={errorCount > 0 ? "rose" : "amber"}>
+              <span className="drw-stat__label">Con error</span>
+              <span className="drw-stat__value font-mono-tabular">{errorCount}</span>
+              <span className="drw-stat__hint truncate">{errorCount > 0 ? "en su última ejecución" : "todo en orden"}</span>
+            </div>
+          </div>
+        )}
+
+        {form && !form.id && (
+          <div className="drw-card drw-card--form rounded-2xl bg-surface border border-accent/30 p-4" data-tone="amber">
+            {renderForm(form)}
+          </div>
+        )}
 
         {!loading && sorted.length === 0 && !form && (
-          <div className="rounded-2xl bg-surface border border-line">
+          <div className="drw-card rounded-2xl bg-surface border border-line">
             <EmptyState
               icon={AlarmClock}
               title="Aún no hay tareas programadas."
@@ -759,10 +824,11 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
           const lastMeta = s.last_status ? STATUS_META[s.last_status] : null;
           const editing = form?.id === s.id;
           const next = nextRunInfo(s.next_run_at, timezone);
+          const tone = AGENT_TONE[s.agent] || "amber";
 
           if (editing && form) {
             return (
-              <div key={s.id} className="rounded-2xl border border-accent/30 bg-surface p-4">
+              <div key={s.id} className="drw-card drw-card--form rounded-2xl border border-accent/30 bg-surface p-4" data-tone={tone}>
                 {renderForm(form)}
               </div>
             );
@@ -771,30 +837,34 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
           return (
             <div
               key={s.id}
-              className={`rounded-2xl border transition-colors ${s.enabled ? "bg-surface border-line" : "bg-fg/[0.015] border-line opacity-70"}`}
+              data-tone={tone}
+              data-enabled={s.enabled}
+              className={`drw-card drw-task rounded-2xl border transition-colors ${s.enabled ? "bg-surface border-line" : "bg-fg/[0.015] border-line opacity-70"}`}
             >
               <div className="p-3 sm:p-4 flex items-start gap-3">
-                <AgentAvatar agent={s.agent} name={s.agent_name} />
+                <span className="drw-avatar shrink-0" data-agent={s.agent}>
+                  <AgentAvatar agent={s.agent} name={s.agent_name} />
+                </span>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-sm font-medium text-fg truncate">{s.name}</h3>
                     <span className="text-[11px] text-fg-3">{agent ? agent.name : s.agent_name}</span>
                     {s.action === "system" && (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded-md border border-line text-fg-2 bg-fg/5">Automática</span>
+                      <span className="drw-pill text-[11px] px-1.5 py-0.5 rounded-md border border-line text-fg-2 bg-fg/5">Automática</span>
                     )}
                     {s.running && (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded-md border border-sky-400/30 text-ink-sky bg-sky-500/10 animate-pulse">
+                      <span className="drw-pill text-[11px] px-1.5 py-0.5 rounded-md border border-sky-400/30 text-ink-sky bg-sky-500/10 animate-pulse">
                         Ejecutando…
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-fg-2">{s.description}</p>
-                  <p className={`text-xs ${!s.enabled ? "text-fg-3" : next.overdue && !s.running ? "text-ink-amber" : "text-fg-2"}`}>
+                  <p className={`drw-next text-xs ${!s.enabled ? "text-fg-3" : next.overdue && !s.running ? "text-ink-amber" : "text-fg-2"}`}>
                     {s.enabled ? (s.running ? "Ejecutándose ahora" : next.text) : "En pausa"}
                   </p>
                   {lastMeta && (
                     <p className="text-[11px] text-fg-3 flex items-center gap-1.5 min-w-0">
-                      <span className={`px-1.5 py-0.5 rounded-md border text-[11px] shrink-0 ${lastMeta.cls}`}>{lastMeta.label}</span>
+                      <span className={`drw-pill px-1.5 py-0.5 rounded-md border text-[11px] shrink-0 ${lastMeta.cls}`}>{lastMeta.label}</span>
                       <span className="truncate">
                         {shortDate(s.last_run_at, timezone)}
                         {s.last_summary ? ` · ${s.last_summary}` : ""}
@@ -810,7 +880,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                 />
               </div>
 
-              <div className="px-3 sm:px-4 pb-3 flex items-center gap-1.5 flex-wrap">
+              <div className="drw-actions px-3 sm:px-4 pb-3 flex items-center gap-1.5 flex-wrap">
                 <Button size="sm" icon={Play} disabled={busy || s.running} onClick={() => void runNow(s)}>
                   Ejecutar ahora
                 </Button>
@@ -835,7 +905,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                   type="button"
                   onClick={() => toggleExpand(s.id)}
                   aria-expanded={isOpen}
-                  className={`pressable ml-auto min-h-[40px] px-2 rounded-lg text-xs text-fg-2 hover:text-fg flex items-center gap-1 ${FOCUS}`}
+                  className={`pressable drw-link-btn ml-auto min-h-[40px] px-2 rounded-lg text-xs text-fg-2 hover:text-fg flex items-center gap-1 ${FOCUS}`}
                 >
                   Historial ({s.run_count})
                   {isOpen ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -843,7 +913,7 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
               </div>
 
               {isOpen && (
-                <div className="border-t border-line px-3 sm:px-4 py-3 space-y-2">
+                <div className="drw-history border-t border-line px-3 sm:px-4 py-3 space-y-2">
                   {!runs[s.id] ? (
                     <p className="text-xs text-fg-3">Cargando…</p>
                   ) : runs[s.id].length === 0 ? (
@@ -852,9 +922,9 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
                     runs[s.id].map((r) => {
                       const meta = STATUS_META[r.status] || STATUS_META.error;
                       return (
-                        <details key={r.id} className="rounded-xl bg-fg/[0.02] border border-line px-3 py-2 group">
+                        <details key={r.id} className="drw-run rounded-xl bg-fg/[0.02] border border-line px-3 py-2 group">
                           <summary className="flex items-center gap-2 cursor-pointer list-none text-xs min-h-[28px]">
-                            <span className={`px-1.5 py-0.5 rounded-md border text-[11px] shrink-0 ${meta.cls}`}>{meta.label}</span>
+                            <span className={`drw-pill px-1.5 py-0.5 rounded-md border text-[11px] shrink-0 ${meta.cls}`}>{meta.label}</span>
                             <span className="text-fg-2 shrink-0">{shortDate(r.started_at, timezone)}</span>
                             {r.trigger === "manual" && <span className="text-[11px] text-fg-3 shrink-0">a mano</span>}
                             <span className="text-fg-2 truncate">{r.summary || r.error}</span>
@@ -875,6 +945,12 @@ export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose,
           );
         })}
       </div>
-    </DrawerShell>
+    </div>
   );
 };
+
+export const SchedulesDrawer: React.FC<SchedulesDrawerProps> = ({ open, onClose, authToken }) => (
+  <DrawerShell open={open} onClose={onClose} labelledBy="schedules-drawer-title" maxWidthClass="max-w-2xl">
+    <SchedulesPanel open={open} onClose={onClose} authToken={authToken} />
+  </DrawerShell>
+);

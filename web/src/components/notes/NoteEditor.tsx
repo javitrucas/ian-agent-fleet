@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, placeholder as cmPlaceholder, drawSelection, highlightActiveLine } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, undoDepth, redoDepth } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
@@ -17,6 +17,8 @@ export interface NoteEditorProps {
   tags: string[];
   readOnly?: boolean;
   autoFocus?: boolean;
+  /** Se avisa cuando cambia lo que se puede deshacer / rehacer (para la barra del editor). */
+  onHistoryState?: (s: { undo: boolean; redo: boolean }) => void;
   /** Filled with the live editor (to jump to a line, focus…). */
   viewRef?: React.MutableRefObject<EditorView | null>;
 }
@@ -52,7 +54,7 @@ const theme = EditorView.theme({
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "color-mix(in srgb, var(--accent-amber) 26%, transparent) !important" },
   ".cm-activeLine": { backgroundColor: "transparent" },
   ".cm-placeholder": { color: "var(--text-muted)" },
-  ".cm-tooltip": { backgroundColor: "var(--dropdown-bg)", border: "1px solid var(--border-subtle)", borderRadius: "12px", overflow: "hidden", boxShadow: "0 12px 40px rgba(0,0,0,.25)" },
+  ".cm-tooltip": { backgroundColor: "var(--dropdown-bg)", border: "1px solid var(--border-subtle)", borderRadius: "12px", overflow: "hidden", boxShadow: "var(--shadow-float, 0 12px 40px rgba(0,0,0,.25))" },
   ".cm-tooltip-autocomplete ul li": { padding: "6px 12px", fontFamily: "var(--font-sans)", fontSize: "13px", color: "var(--text-secondary)" },
   ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "color-mix(in srgb, var(--accent-amber) 18%, transparent)", color: "var(--text-primary)" },
   ".cm-completionIcon": { display: "none" },
@@ -60,13 +62,15 @@ const theme = EditorView.theme({
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--accent-amber) 22%, transparent)" },
 });
 
-export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange, onOpenLink, noteTitles, tags, readOnly, autoFocus, viewRef }) => {
+export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange, onOpenLink, noteTitles, tags, readOnly, autoFocus, viewRef, onHistoryState }) => {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const titlesRef = useRef(noteTitles);
   const tagsRef = useRef(tags);
   const onChangeRef = useRef(onChange);
   const onOpenRef = useRef(onOpenLink);
+  const onHistoryRef = useRef(onHistoryState);
+  onHistoryRef.current = onHistoryState;
   const roCompartment = useRef(new Compartment());
   titlesRef.current = noteTitles;
   tagsRef.current = tags;
@@ -98,11 +102,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({ docKey, value, onChange,
         EditorView.contentAttributes.of({ "aria-label": "Editor de la nota", spellcheck: "true", lang: "es" }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) onChangeRef.current(u.state.doc.toString());
+          if (u.docChanged || u.transactions.length) onHistoryRef.current?.({ undo: undoDepth(u.state) > 0, redo: redoDepth(u.state) > 0 });
         }),
       ],
     });
     const v = new EditorView({ state, parent: host.current });
     view.current = v;
+    onHistoryRef.current?.({ undo: false, redo: false });
     if (viewRef) viewRef.current = v;
     if (autoFocus) v.focus();
     return () => {

@@ -14,6 +14,8 @@ export interface NotesData {
   edges: NoteGraphEdge[];
   tags: Array<{ tag: string; count: number }>;
   obsidianVault: string;
+  /** Carpetas existentes del vault (para «Mover a carpeta»). */
+  folders: string[];
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -39,6 +41,7 @@ export function useNotesData(): NotesData {
   const [edges, setEdges] = useState<NoteGraphEdge[]>([]);
   const [tags, setTags] = useState<Array<{ tag: string; count: number }>>([]);
   const [obsidianVault, setObsidianVault] = useState("");
+  const [folders, setFolders] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -66,6 +69,7 @@ export function useNotesData(): NotesData {
         })),
       );
       setObsidianVault(String(list.obsidian_vault || ""));
+      setFolders(Array.isArray(list.folders) ? list.folders.map(String) : []);
       setNodes(graph.nodes || []);
       setEdges(graph.edges || []);
       setTags(graph.tags || []);
@@ -103,7 +107,7 @@ export function useNotesData(): NotesData {
     [index],
   );
 
-  return { notes, nodes, edges, tags, obsidianVault, loading, error, refresh, byPath, resolve };
+  return { notes, nodes, edges, tags, obsidianVault, folders, loading, error, refresh, byPath, resolve };
 }
 
 /** Fuzzy-ish score for the quick switcher and search: title first, then aliases, path, tags, text. */

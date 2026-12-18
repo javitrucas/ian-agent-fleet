@@ -4,9 +4,13 @@
  * Colours come only from theme tokens (text-fg, bg-surface, border-line, accent…), so these work in
  * dark and light without overrides. Per-section colour lives only on the header icon tile; buttons,
  * tabs and selection always use the app accent.
+ *
+ * Los `ui-*` son ganchos semánticos para que cada diseño (styles/design.*.css) restile botones,
+ * segmentados y tarjetas sin tocar los componentes. En Teatro no tienen estilo propio.
  */
 import React from "react";
 import { RefreshCw, X } from "lucide-react";
+import { PopoutButton, type PopOutId } from "./../windows/popout";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
 
@@ -26,7 +30,7 @@ export const IconTile: React.FC<{ icon: React.ComponentType<{ className?: string
   tint = "amber",
   size = "md",
 }) => (
-  <div className={`${size === "sm" ? "w-7 h-7 rounded-lg" : "w-9 h-9 rounded-xl"} border flex items-center justify-center shrink-0 ${TILE[tint]}`}>
+  <div data-tint={tint} className={`ui-icon-tile ${size === "sm" ? "w-7 h-7 rounded-lg" : "w-9 h-9 rounded-xl"} border flex items-center justify-center shrink-0 ${TILE[tint]}`}>
     <Icon className={size === "sm" ? "w-3.5 h-3.5" : "w-4 h-4"} aria-hidden="true" />
   </div>
 );
@@ -41,14 +45,17 @@ interface DrawerHeaderProps {
   actions?: React.ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
-  onClose: () => void;
+  /** Sin `onClose` no se pinta la X (contenido embebido en una ventana con su propio marco). */
+  onClose?: () => void;
+  /** Si se da, aparece «Sacar a ventana» (solo escritorio y fuera de una ventana). */
+  popout?: PopOutId;
   /** Content under the title row (tabs, filters…). */
   children?: React.ReactNode;
 }
 
 /** The one header every drawer uses: icon tile · title · subtitle · actions · refresh · close. */
-export const DrawerHeader: React.FC<DrawerHeaderProps> = ({ id, icon, tint, title, subtitle, actions, onRefresh, refreshing, onClose, children }) => (
-  <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-line space-y-3 shrink-0">
+export const DrawerHeader: React.FC<DrawerHeaderProps> = ({ id, icon, tint, title, subtitle, actions, onRefresh, refreshing, onClose, popout, children }) => (
+  <div className="ui-drawer-header px-4 sm:px-6 py-3.5 sm:py-4 border-b border-line space-y-3 shrink-0">
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-3 min-w-0">
         <IconTile icon={icon} tint={tint} />
@@ -61,14 +68,17 @@ export const DrawerHeader: React.FC<DrawerHeaderProps> = ({ id, icon, tint, titl
       </div>
       <div className="flex items-center gap-1 shrink-0">
         {actions}
+        {popout && <PopoutButton id={popout} />}
         {onRefresh && (
           <IconButton label="Actualizar" onClick={onRefresh}>
             <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
           </IconButton>
         )}
-        <IconButton label={`Cerrar ${title.toLowerCase()} (Esc)`} onClick={onClose}>
-          <X className="w-4 h-4" aria-hidden="true" />
-        </IconButton>
+        {onClose && (
+          <IconButton label={`Cerrar ${title.toLowerCase()} (Esc)`} onClick={onClose}>
+            <X className="w-4 h-4" aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
     </div>
     {children}
@@ -83,7 +93,7 @@ export const IconButton: React.FC<
     aria-label={label}
     title={label}
     {...rest}
-    className={`pressable ${size === "sm" ? "w-8 h-8" : "min-w-[40px] min-h-[40px]"} inline-flex items-center justify-center rounded-xl transition-colors disabled:opacity-40 ${
+    className={`pressable ui-icon-btn ${size === "sm" ? "w-8 h-8" : "min-w-[40px] min-h-[40px]"} inline-flex items-center justify-center rounded-xl transition-colors disabled:opacity-40 ${
       active ? "bg-accent/15 text-accent" : "text-fg-2 hover:text-fg hover:bg-fg/[0.06]"
     } ${FOCUS} ${className}`}
   >
@@ -105,7 +115,7 @@ export const Button: React.FC<
   <button
     type="button"
     {...rest}
-    className={`pressable inline-flex items-center justify-center gap-1.5 rounded-xl border font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none ${
+    className={`pressable ui-btn ui-btn--${variant} inline-flex items-center justify-center gap-1.5 rounded-xl border font-medium transition-colors disabled:opacity-45 disabled:pointer-events-none ${
       size === "sm" ? "min-h-[32px] px-2.5 text-xs" : "min-h-[38px] px-3.5 text-[13px]"
     } ${BTN[variant]} ${FOCUS} ${className}`}
   >
@@ -129,7 +139,7 @@ export function Segmented<T extends string>({
   size?: "sm" | "md";
 }) {
   return (
-    <div role="tablist" aria-label={label} className="inline-flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.5">
+    <div role="tablist" aria-label={label} className="ui-seg inline-flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.5">
       {options.map((o) => {
         const Icon = o.icon;
         const on = o.id === value;
@@ -140,7 +150,7 @@ export function Segmented<T extends string>({
             role="tab"
             aria-selected={on}
             onClick={() => onChange(o.id)}
-            className={`pressable inline-flex items-center gap-1.5 rounded-[10px] font-medium transition-colors ${
+            className={`pressable ui-seg__opt inline-flex items-center gap-1.5 rounded-[10px] font-medium transition-colors ${
               size === "sm" ? "min-h-[28px] px-2.5 text-[11.5px]" : "min-h-[32px] px-3 text-xs"
             } ${on ? "bg-accent/18 text-fg shadow-sm border border-accent/35" : "text-fg-2 hover:text-fg border border-transparent"} ${FOCUS}`}
           >
@@ -160,7 +170,7 @@ export const SectionLabel: React.FC<{ children: React.ReactNode; icon?: React.Co
   icon: Icon,
   right,
 }) => (
-  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-3">
+  <div className="ui-section-label flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-3">
     {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
     <span className="truncate">{children}</span>
     {right && <span className="ml-auto normal-case tracking-normal font-normal">{right}</span>}
@@ -168,7 +178,7 @@ export const SectionLabel: React.FC<{ children: React.ReactNode; icon?: React.Co
 );
 
 export const Card: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className = "", ...rest }) => (
-  <div {...rest} className={`rounded-2xl border border-line bg-surface ${className}`} />
+  <div {...rest} className={`ui-card rounded-2xl border border-line bg-surface ${className}`} />
 );
 
 export const EmptyState: React.FC<{ icon?: React.ComponentType<{ className?: string }>; title: string; hint?: string; action?: React.ReactNode }> = ({

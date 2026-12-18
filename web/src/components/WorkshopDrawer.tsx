@@ -36,6 +36,16 @@ import {
 } from "../types/engineering";
 import { statusLabel } from "../utils/workshop";
 
+interface WorkshopPanelProps {
+  /** Si es false el panel queda en reposo (no carga ni sondea). Por defecto, siempre activo. */
+  open?: boolean;
+  /** Sin `onClose` la cabecera no pinta la X (p. ej. dentro de una ventana flotante). */
+  onClose?: () => void;
+  authToken?: string;
+  /** Pinta la cabecera propia. Por defecto sí. */
+  showHeader?: boolean;
+}
+
 interface WorkshopDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -83,7 +93,8 @@ const STATUS_STYLE: Record<string, string> = {
 
 const StatusPill: React.FC<{ task: Pick<EngineeringTask, "status" | "status_label"> }> = ({ task }) => (
   <span
-    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${
+    data-status={task.status}
+    className={`drw-status inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium whitespace-nowrap ${
       STATUS_STYLE[task.status] || STATUS_STYLE.queued
     }`}
   >
@@ -126,9 +137,13 @@ function formatTime(iso: string): string {
 }
 
 const FIELD =
-  "mt-1 w-full min-h-[40px] rounded-xl bg-popover border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/40";
+  "drw-field mt-1 w-full min-h-[40px] rounded-xl bg-popover border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/40";
 
-export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, authToken }) => {
+/**
+ * Contenido del Taller de Valencia, sin marco de cajón: lo monta `WorkshopDrawer` (superposición)
+ * y podrá montarlo una ventana flotante. Solo depende de `/api/engineering/*`.
+ */
+export const WorkshopPanel: React.FC<WorkshopPanelProps> = ({ open = true, onClose, authToken, showHeader = true }) => {
   const [tasks, setTasks] = useState<EngineeringTask[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<EngineeringTask | null>(null);
@@ -287,8 +302,8 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
   }, [open, tasks]);
 
   const listPane = (
-    <div className="flex flex-col min-h-0 h-full">
-      <div className="px-4 sm:px-5 py-3 border-b border-line space-y-3">
+    <div className="drw-list flex flex-col min-h-0 h-full">
+      <div className="drw-list__head px-4 sm:px-5 py-3 border-b border-line space-y-3">
         <Button
           variant="primary"
           className="w-full justify-between"
@@ -345,7 +360,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
       </div>
       <div className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 space-y-2">
         {tasks.length === 0 && !loading && (
-          <div className="rounded-2xl bg-fg/[0.02] border border-line p-5 text-center space-y-1">
+          <div className="drw-card rounded-2xl bg-fg/[0.02] border border-line p-5 text-center space-y-1">
             <p className="text-sm text-fg">Aún no hay tareas.</p>
             <p className="text-xs text-fg-2">Pídeselas a Valencia en el chat o lanza una desde aquí.</p>
           </div>
@@ -356,7 +371,8 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
             type="button"
             onClick={() => selectTask(t.id)}
             aria-current={selectedId === t.id ? "true" : undefined}
-            className={`pressable w-full text-left rounded-xl border px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
+            data-status={t.status}
+            className={`pressable drw-task-item w-full text-left rounded-xl border px-3 py-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
               selectedId === t.id ? "bg-accent/10 border-accent/40" : "bg-fg/[0.02] border-line hover:bg-fg/[0.05]"
             }`}
           >
@@ -399,8 +415,8 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
     const events = [...(t.events || [])].reverse().slice(0, 60);
 
     return (
-      <div className="space-y-4">
-        <div className="space-y-2">
+      <div className="drw-detail space-y-4">
+        <div className="drw-detail__head space-y-2">
           <div className="flex items-start justify-between gap-3">
             <h3 className="font-display text-lg text-fg font-semibold leading-snug">{t.title}</h3>
             <StatusPill task={t} />
@@ -444,9 +460,9 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
             #{t.id} · {plural(t.iteration || 1, "iteración", "iteraciones")} · motor {t.engine}
             {t.model ? ` · ${t.model}` : ""} · {formatWhen(t.updated_at)}
           </p>
-          {t.note && <p className="text-xs text-ink-amber bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2">{t.note}</p>}
+          {t.note && <p data-kind="warn" className="drw-note text-xs text-ink-amber bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2">{t.note}</p>}
           {t.error && (
-            <p className="text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2 whitespace-pre-wrap">{t.error}</p>
+            <p data-kind="error" className="drw-note text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2 whitespace-pre-wrap">{t.error}</p>
           )}
         </div>
 
@@ -495,7 +511,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         )}
 
         {confirmMerge && (
-          <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-2" role="alertdialog" aria-label="Confirmar fusión">
+          <div className="drw-note rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-2" data-kind="warn" role="alertdialog" aria-label="Confirmar fusión">
             <p className="text-xs text-ink-amber flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>
@@ -515,7 +531,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
           </div>
         )}
         {confirmDiscard && (
-          <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 p-3 space-y-2" role="alertdialog" aria-label="Confirmar descarte">
+          <div className="drw-note rounded-xl border border-rose-400/35 bg-rose-500/10 p-3 space-y-2" data-kind="error" role="alertdialog" aria-label="Confirmar descarte">
             <p className="text-xs text-ink-rose">Se cerrará la PR (si existe) y se borrarán la rama remota y la copia de trabajo. No se puede deshacer.</p>
             <div className="flex gap-2 justify-end">
               <Button variant="ghost" onClick={() => setConfirmDiscard(false)}>
@@ -530,7 +546,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         )}
 
         {/* Resumen */}
-        <section className="rounded-2xl bg-surface border border-line p-4 space-y-2">
+        <section className="drw-card rounded-2xl bg-surface border border-line p-4 space-y-2" data-tone="amber">
           <SectionLabel>Resumen de Valencia</SectionLabel>
           {t.summary ? (
             <MarkdownContent
@@ -544,7 +560,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
         {/* Archivos y cambios */}
         {(t.files_changed?.length || 0) > 0 && (
-          <section className="rounded-2xl bg-surface border border-line p-4 space-y-2">
+          <section className="drw-card rounded-2xl bg-surface border border-line p-4 space-y-2" data-tone="indigo">
             <SectionLabel right={t.diffstat ? <span className="text-[11px] text-fg-2 font-mono-tabular">{t.diffstat}</span> : undefined}>
               Archivos
             </SectionLabel>
@@ -577,7 +593,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
         {/* Verificación */}
         {(t.test_status || t.test_output_tail) && (
-          <section className="rounded-2xl bg-surface border border-line p-4 space-y-2">
+          <section className="drw-card rounded-2xl bg-surface border border-line p-4 space-y-2" data-tone="emerald">
             <SectionLabel
               right={
                 <span className="text-[11px] text-fg-2">
@@ -605,7 +621,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
 
         {/* Iterar */}
         {!closed && (
-          <section className="rounded-2xl bg-surface border border-line p-4 space-y-2">
+          <section className="drw-card rounded-2xl bg-surface border border-line p-4 space-y-2" data-tone="sky">
             <SectionLabel>Pedir cambios</SectionLabel>
             <textarea
               value={feedback}
@@ -630,7 +646,7 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
         )}
 
         {/* Actividad */}
-        <section className="rounded-2xl bg-surface border border-line p-4 space-y-2">
+        <section className="drw-card rounded-2xl bg-surface border border-line p-4 space-y-2" data-tone="rose">
           <SectionLabel>Actividad</SectionLabel>
           {events.length === 0 ? (
             <p className="text-xs text-fg-2">Sin actividad todavía.</p>
@@ -662,44 +678,55 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
   };
 
   return (
-    <DrawerShell open={open} onClose={onClose} labelledBy="workshop-drawer-title" maxWidthClass="max-w-5xl">
-      <DrawerHeader
-        id="workshop-drawer-title"
-        icon={Hammer}
-        tint="indigo"
-        title="Taller de Valencia"
-        subtitle={`Cambios en ramas aparte, con tests y revisión · ${activeCount > 0 ? `${activeCount} en marcha` : "nada en marcha"}`}
-        actions={
-          selectedId ? (
-            <IconButton label="Volver a la lista de tareas" className="md:hidden" onClick={() => selectTask(null)}>
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            </IconButton>
-          ) : undefined
-        }
-        onRefresh={refresh}
-        refreshing={loading}
-        onClose={onClose}
-      />
+    <div className="drw-panel flex-1 min-h-0 flex flex-col" data-drawer="workshop">
+      {showHeader ? (
+        <DrawerHeader
+          id="workshop-drawer-title"
+          icon={Hammer}
+          tint="indigo"
+          title="Taller de Valencia"
+          subtitle={`Cambios en ramas aparte, con tests y revisión · ${activeCount > 0 ? `${activeCount} en marcha` : "nada en marcha"}`}
+          actions={
+            selectedId ? (
+              <IconButton label="Volver a la lista de tareas" className="md:hidden" onClick={() => selectTask(null)}>
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              </IconButton>
+            ) : undefined
+          }
+          onRefresh={refresh}
+          refreshing={loading}
+          onClose={onClose}
+          popout="workshop"
+        />
+      ) : (
+        selectedId && (
+          <div className="px-4 pt-3 md:hidden">
+            <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => selectTask(null)}>
+              Volver a la lista
+            </Button>
+          </div>
+        )
+      )}
 
       {(error || flash) && (
         <div className="px-4 sm:px-6 pt-3 space-y-2">
           {error && (
-            <p className="text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2 flex items-start gap-2" role="alert">
+            <p data-kind="error" className="drw-note text-xs text-ink-rose bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2 flex items-start gap-2" role="alert">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
               {error}
             </p>
           )}
           {flash && (
-            <p className="text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/25 rounded-xl px-3 py-2" role="status">
+            <p data-kind="ok" className="drw-note text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/25 rounded-xl px-3 py-2" role="status">
               {flash}
             </p>
           )}
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex">
-        <div className={`${selectedId ? "hidden md:flex" : "flex"} flex-col w-full md:w-80 md:shrink-0 md:border-r border-line min-h-0`}>{listPane}</div>
-        <div className={`${selectedId ? "flex" : "hidden md:flex"} flex-1 flex-col min-h-0 overflow-y-auto px-4 sm:px-6 py-4`}>
+      <div className="drw-split flex-1 min-h-0 flex">
+        <div className={`drw-split__list ${selectedId ? "hidden md:flex" : "flex"} flex-col w-full md:w-80 md:shrink-0 md:border-r border-line min-h-0`}>{listPane}</div>
+        <div className={`drw-split__detail drw-body ${selectedId ? "flex" : "hidden md:flex"} flex-1 flex-col min-h-0 overflow-y-auto px-4 sm:px-6 py-4`}>
           {selectedId ? (
             detail ? (
               renderDetail(detail)
@@ -720,8 +747,14 @@ export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, a
           )}
         </div>
       </div>
-    </DrawerShell>
+    </div>
   );
 };
+
+export const WorkshopDrawer: React.FC<WorkshopDrawerProps> = ({ open, onClose, authToken }) => (
+  <DrawerShell open={open} onClose={onClose} labelledBy="workshop-drawer-title" maxWidthClass="max-w-5xl">
+    <WorkshopPanel open={open} onClose={onClose} authToken={authToken} />
+  </DrawerShell>
+);
 
 export default WorkshopDrawer;

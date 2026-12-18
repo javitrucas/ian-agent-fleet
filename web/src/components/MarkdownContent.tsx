@@ -233,8 +233,8 @@ const CodeBlockWithCopy: React.FC<{ code: string; language: string }> = ({ code,
   };
 
   return (
-    <div className="my-2.5 rounded-xl overflow-hidden border border-fg/10 bg-well">
-      <div className="px-3 py-1.5 border-b border-fg/8 flex items-center justify-between text-[10.5px] text-fg-2 bg-fg/[0.02]">
+    <div className="md-code my-2.5 rounded-xl overflow-hidden border border-fg/10 bg-well">
+      <div className="md-code__head px-3 py-1.5 border-b border-fg/8 flex items-center justify-between text-[10.5px] text-fg-2 bg-fg/[0.02]">
         <span className="font-mono uppercase tracking-wider">{language || "código"}</span>
         <button
           type="button"
@@ -274,7 +274,7 @@ const MarkdownSegmentView: React.FC<{
             <button
               type="button"
               onClick={() => onExpandImage(resolvedSrc, cleanAlt)}
-              className="block my-2.5 rounded-xl overflow-hidden border border-fg/12 bg-well hover:border-amber-400/45 transition-colors cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+              className="md-img block my-2.5 rounded-xl overflow-hidden border border-fg/12 bg-well hover:border-amber-400/45 transition-colors cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
               title="Ampliar imagen"
             >
               <img
@@ -322,7 +322,7 @@ const MarkdownSegmentView: React.FC<{
           );
         },
       table: ({ children }) => (
-        <div className="my-3 overflow-x-auto rounded-xl border border-fg/10 bg-fg/[0.015]">
+        <div className="md-table my-3 overflow-x-auto rounded-xl border border-fg/10 bg-fg/[0.015]">
           <table className="w-full border-collapse text-xs">{children}</table>
         </div>
       ),
@@ -359,7 +359,7 @@ const MarkdownSegmentView: React.FC<{
 
         if (isBlock && lang === "mermaid") {
           return (
-            <div className="my-3 rounded-xl border border-fg/10 bg-[var(--artifact-canvas)] overflow-hidden">
+            <div className="md-mermaid my-3 rounded-xl border border-fg/10 bg-[var(--artifact-canvas)] overflow-hidden">
               <Suspense
                 fallback={
                   <div className="p-4 text-xs text-fg-2">Renderizando diagrama Mermaid...</div>
@@ -423,7 +423,8 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
             <details
               key={idx}
               open={seg.defaultOpen}
-              className={`group my-3 rounded-xl border ${cfg.border} ${cfg.bg} overflow-hidden`}
+              className={`md-callout group my-3 rounded-xl border ${cfg.border} ${cfg.bg} overflow-hidden`}
+              data-callout={seg.calloutType}
             >
               <summary className="px-3.5 py-2.5 flex items-center gap-2 cursor-pointer select-none text-xs font-semibold list-none">
                 <ChevronRight
@@ -443,7 +444,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
         }
 
         return (
-          <div key={idx} className={`my-3 rounded-xl border ${cfg.border} ${cfg.bg} px-3.5 py-2.5`}>
+          <div key={idx} data-callout={seg.calloutType} className={`md-callout my-3 rounded-xl border ${cfg.border} ${cfg.bg} px-3.5 py-2.5`}>
             <div className="flex items-center gap-2 text-xs font-semibold mb-1">
               <Icon className={`w-3.5 h-3.5 ${cfg.titleColor}`} aria-hidden="true" />
               <span className={cfg.titleColor}>{seg.title}</span>
@@ -463,7 +464,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(({ con
           aria-modal="true"
           aria-label={lightboxImage.alt}
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="md-lightbox fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <button
             type="button"

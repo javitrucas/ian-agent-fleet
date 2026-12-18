@@ -1236,6 +1236,75 @@ class ObsidianVaultService:
         self._refresh_note_embedding(rel)
         return {"status": "restored", "path": rel, "commit": new_commit}
 
+    # ------------------------------------------------------------------
+    # Web editor: restore a version, rename and move (the user's own hand)
+    # ------------------------------------------------------------------
+
+    def restore_note_version(self, relative_path: str, commit: str) -> dict[str, Any]:
+        """Put a note back as it was at ``commit`` (an id from :meth:`note_history`).
+
+        Unlike :meth:`restore_note_from_commit` (agent undo) this is the user's explicit choice,
+        so it overwrites the current text; the current text stays recoverable in Git (a backup
+        commit of manual edits is made first, then the restore is committed).
+        """
+        target = self._editable_note_path(relative_path)
+        rel = target.relative_to(self.vault_path).as_posix()
+        if (blocked := self._skills_write_block(target)) is not None:
+            return blocked
+        sha = (commit or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+            raise ValueError("Identificador de versión no válido.")
+        res = self._run_git("show", f"{sha}:{rel}", check=False)
+        if res.returncode != 0:
+            return {"status": "error", "message": f"La nota {rel} no existe en la versión {sha}."}
+        old_text = res.stdout
+        if not target.is_file():
+            return {"status": "not_found", "path": rel}
+        current = target.read_text(encoding="utf-8", errors="replace")
+        if current == old_text:
+            return {"status": "noop", "path": rel, "hash": _text_hash(current)}
+        pre_commit = self._git_backup_before_write(f"restaurar {rel}")
+        target.write_text(old_text, encoding="utf-8")
+        commit_new = self._git_commit_if_dirty(f"{current_author()}: restaurar {rel} a {sha}")
+        self._refresh_note_embedding(rel)
+        return {
+            "status": "restored",
+            "path": rel,
+            "restored_from": sha,
+            "hash": _text_hash(old_text),
+            "raw": old_text,
+            "pre_edit_backup_commit": pre_commit,
+            "commit": commit_new,
+        }
+
+    def rename_note(self, relative_path: str, new_title: str) -> dict[str, Any]:
+        """Rename a note in place (same folder) through :meth:`organize_or_move_note`."""
+        src = self._editable_note_path(relative_path)
+        rel = src.relative_to(self.vault_path).as_posix()
+        if (blocked := self._skills_write_block(src)) is not None:
+            return blocked
+        title = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|#^\[\]]+', " ", new_title or "")).strip()
+        if title.lower().endswith(".md"):
+            title = title[:-3].strip()
+        if not title:
+            raise ValueError("El título no puede estar vacío.")
+        if not src.is_file():
+            return {"status": "not_found", "path": rel}
+        folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        if not folder:
+            return {"status": "error", "message": "Las notas sueltas en la raíz del vault no se renombran desde aquí."}
+        if _sanitize_folder_path(folder) != folder:
+            return {"status": "error", "message": "Esta carpeta tiene un alias canónico; mueve la nota en vez de renombrarla."}
+        return self.organize_or_move_note(rel, folder, new_title=title)
+
+    def move_note(self, relative_path: str, folder: str) -> dict[str, Any]:
+        """Move a note to another folder keeping its file name (through :meth:`organize_or_move_note`)."""
+        src = self._editable_note_path(relative_path)
+        rel = src.relative_to(self.vault_path).as_posix()
+        if (blocked := self._skills_write_block(src)) is not None:
+            return blocked
+        return self.organize_or_move_note(rel, folder)
+
     def _compute_embedding(self, text: str) -> list[float]:
         if self.embed_fn is not None:
             try:

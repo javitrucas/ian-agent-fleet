@@ -57,7 +57,7 @@ export const QuickSwitcher: React.FC<QuickSwitcherProps> = ({ open, notes, onClo
   };
 
   return (
-    <ModalShell open={open} onClose={onClose} labelledBy="quick-switcher-label" panelClassName="w-full max-w-xl self-start mt-[12vh] rounded-2xl border border-line bg-popover shadow-2xl overflow-hidden">
+    <ModalShell open={open} onClose={onClose} labelledBy="quick-switcher-label" panelClassName="notes-switcher w-full max-w-xl self-start mt-[12vh] rounded-2xl border border-line bg-popover shadow-2xl overflow-hidden">
       <h2 id="quick-switcher-label" className="sr-only">
         Ir a una nota
       </h2>
