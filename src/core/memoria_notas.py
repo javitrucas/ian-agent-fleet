@@ -27,6 +27,21 @@ LEGACY_MEMORY_DIR = f"{AGENT_ZONE}/Memoria"
 ESTADO_ACTIVA = "activa"
 ESTADOS_RETIRADOS = {"caducada", "sustituida", "retirada", "olvidada"}
 
+# Provenance of a memory (`fuente` in the frontmatter and in SQLite). Only `usuario` is confirmed:
+# it is what Javi wrote, edited or approved. The rest are unconfirmed and can be superseded.
+FUENTE_USUARIO = "usuario"
+FUENTE_INFERIDO = "inferido"
+FUENTE_HERRAMIENTA = "herramienta"
+FUENTE_WEB = "web"
+FUENTE_AGENTE = "agente"
+FUENTES = (FUENTE_USUARIO, FUENTE_INFERIDO, FUENTE_HERRAMIENTA, FUENTE_WEB, FUENTE_AGENTE)
+FUENTES_NO_FIABLES = (FUENTE_HERRAMIENTA, FUENTE_WEB)
+
+
+def normalize_fuente(value: Any, default: str = FUENTE_AGENTE) -> str:
+    raw = str(value or "").strip().lower()
+    return raw if raw in FUENTES else default
+
 # Which notes this process has written (kind, key) → path. A tracked note that disappears
 # from the vault was deleted by Javi, so the memory is retired; an untracked active row
 # gets its note (re)written instead of being retired.
@@ -101,6 +116,14 @@ def render_pista(
         meta["vigente_hasta"] = _day(fact.get("valid_until") or fact.get("updated_at"))
     if miembro:
         meta["miembro"] = miembro
+    fuente = normalize_fuente(fact.get("fuente"))
+    meta["fuente"] = fuente
+    if not active:
+        # Why it is no longer valid, and what replaced it (resolved by the store from `superseded_by_id`).
+        if str(fact.get("superseded_reason") or "").strip():
+            meta["motivo"] = str(fact["superseded_reason"]).strip()
+        if str(fact.get("superseded_by_key") or "").strip():
+            meta["sustituida_por"] = str(fact["superseded_by_key"]).strip()
     tags = [str(t) for t in (fact.get("tags") or []) if str(t).strip()]
     meta["tags"] = sorted(set(["pista", *tags]))
     meta["summary"] = str(fact.get("summary") or "")
@@ -110,11 +133,18 @@ def render_pista(
     details = str(fact.get("details") or "").strip()
     if details:
         lines += [details, ""]
-    lines += [
-        "> [!info] Pista deducida por Ian, no confirmada por Javi.",
-        "> Corrige el título o el texto si no es así; borra la nota (o pon `estado: caducada`) para que Ian la olvide.",
-        "",
-    ]
+    if fuente == FUENTE_USUARIO:
+        lines += [
+            "> [!info] Pista confirmada por Javi (la has escrito o corregido tú).",
+            "> Los agentes no la sustituyen por su cuenta; borra la nota (o pon `estado: caducada`) para que Ian la olvide.",
+            "",
+        ]
+    else:
+        lines += [
+            "> [!info] Pista deducida por Ian, no confirmada por Javi.",
+            "> Corrige el título o el texto si no es así; borra la nota (o pon `estado: caducada`) para que Ian la olvide.",
+            "",
+        ]
     if miembro_path:
         lines += [f"Quién lo sabe mejor: {_wikilink(miembro_path, miembro or Path(miembro_path).stem)}", ""]
     if evidence:
@@ -145,6 +175,7 @@ def render_regla(pref: dict[str, Any], *, history: list[dict[str, Any]] | None =
     }
     if not active:
         meta["vigente_hasta"] = _day(pref.get("valid_until") or pref.get("updated_at"))
+    meta["fuente"] = normalize_fuente(pref.get("fuente"))
     meta["tags"] = ["regla", f"ambito-{meta['ambito']}"]
     meta["summary"] = str(pref.get("rule_text") or "")[:200]
     stamp_new_note(meta, origin=ORIGIN_AGENT, author="memory", confidence=float(pref.get("confidence") or 0.9))
@@ -181,6 +212,10 @@ class ParsedNote:
     confidence: float | None = None
     tags: list[str] = field(default_factory=list)
     reason: str = ""
+    fuente: str = ""  # "" when the note does not say (older notes)
+    origen: str = ""  # `origen` frontmatter: "agente" for notes the agents wrote
+    sustituida_por: str = ""  # informational: key of the pista that replaced this one
+    motivo: str = ""  # informational: why the pista stopped being valid
 
 
 def _paragraphs_before_sections(body: str) -> list[str]:
@@ -238,6 +273,9 @@ def parse_note(raw: str, rel_path: str) -> ParsedNote | None:
     active = estado not in ESTADOS_RETIRADOS
     tags = [str(t).strip().lower() for t in (meta.get("tags") or []) if str(t).strip()]
     paragraphs = _paragraphs_before_sections(body)
+    fuente_raw = str(meta.get("fuente") or "").strip().lower()
+    fuente = fuente_raw if fuente_raw in FUENTES else ""
+    origen = str(meta.get("origen") or "").strip().lower()
     if kind == "pista":
         text = _h1(body) or str(meta.get("summary") or "").strip()
         return ParsedNote(
@@ -250,6 +288,10 @@ def parse_note(raw: str, rel_path: str) -> ParsedNote | None:
             category=str(meta.get("categoria") or "contexto").strip().lower(),
             confidence=_float(meta.get("confianza")),
             tags=[t for t in tags if t != "pista"],
+            fuente=fuente,
+            origen=origen,
+            sustituida_por=str(meta.get("sustituida_por") or "").strip(),
+            motivo=str(meta.get("motivo") or "").strip(),
         )
     text = paragraphs[0] if paragraphs else str(meta.get("summary") or "").strip()
     return ParsedNote(
@@ -261,6 +303,8 @@ def parse_note(raw: str, rel_path: str) -> ParsedNote | None:
         scope=str(meta.get("ambito") or "global").strip().lower(),
         confidence=_float(meta.get("confianza")),
         reason=_section(body, "Por qué"),
+        fuente=fuente,
+        origen=origen,
     )
 
 

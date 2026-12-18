@@ -142,6 +142,22 @@ class Settings:
     langfuse_host: str = ""
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
+    # --- Agentic OS layer (see docs/plan-agentic-os.md). Every default keeps the old behaviour safe. ---
+    # Execution plane: bounded pool for background agents / schedules instead of one thread per job.
+    max_background_jobs: int = 3
+    max_parallel_subagents: int = 4
+    # Attention plane: quiet hours ("HH:MM-HH:MM", "off" disables), digest times and push cap per day.
+    quiet_hours: str = "23:00-07:30"
+    digest_times: str = "09:00,18:00"
+    max_push_per_day: int = 10
+    # Capability plane: user-editable skills in the vault and external MCP servers (lazy, capped).
+    skills_enabled: bool = True
+    mcp_servers_file: str = "data/mcp_servers.json"
+    mcp_max_active: int = 2
+    mcp_idle_seconds: int = 300
+    # Memory plane: BM25+embeddings fusion and semantic supersession of near-identical hints.
+    memory_hybrid_search: bool = True
+    memory_contradictions: bool = True
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
@@ -265,6 +281,17 @@ class Settings:
             langfuse_host=(os.getenv("LANGFUSE_HOST", "").strip().rstrip("/")),
             langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),
             langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY", "").strip(),
+            max_background_jobs=max(1, min(8, _as_int(os.getenv("MAX_BACKGROUND_JOBS"), 3))),
+            max_parallel_subagents=max(1, min(8, _as_int(os.getenv("MAX_PARALLEL_SUBAGENTS"), 4))),
+            quiet_hours=os.getenv("QUIET_HOURS", "23:00-07:30").strip() or "23:00-07:30",
+            digest_times=os.getenv("DIGEST_TIMES", "09:00,18:00").strip() or "09:00,18:00",
+            max_push_per_day=max(1, min(100, _as_int(os.getenv("MAX_PUSH_PER_DAY"), 10))),
+            skills_enabled=_as_bool(os.getenv("SKILLS_ENABLED"), True),
+            mcp_servers_file=os.getenv("MCP_SERVERS_FILE", "data/mcp_servers.json").strip() or "data/mcp_servers.json",
+            mcp_max_active=max(0, min(4, _as_int(os.getenv("MCP_MAX_ACTIVE"), 2))),
+            mcp_idle_seconds=max(30, min(3600, _as_int(os.getenv("MCP_IDLE_SECONDS"), 300))),
+            memory_hybrid_search=_as_bool(os.getenv("MEMORY_HYBRID_SEARCH"), True),
+            memory_contradictions=_as_bool(os.getenv("MEMORY_CONTRADICTIONS"), True),
         )
 
     def validate_for_runtime(self) -> None:

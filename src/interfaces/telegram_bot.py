@@ -225,6 +225,8 @@ class TelegramBotAdapter:
             "• \"¿Qué archivos tiene el repositorio y cuáles fueron los últimos cambios?\"\n\n"
             "/status — Ver modelo activo, modo simulador y últimas ejecuciones.\n"
             "/pendientes — Ver y aprobar todo lo que espera tu confirmación (web, Telegram o tareas programadas).\n"
+            "/deshacer — Ver y deshacer lo último que hice (evento, recordatorio, gasto, nota).\n"
+            "/permisos — Dejar que haga sin preguntar cosas reversibles concretas, por tiempo limitado.\n"
             "/gasto — Gasto estimado en modelos hoy por agente y presupuesto diario.\n"
             "/memoria — Ver preferencias aprendidas activas.\n"
             "/aprender — Analizar el chat reciente y guardar nuevas preferencias.\n"
@@ -269,6 +271,66 @@ class TelegramBotAdapter:
         )
         snap = await asyncio.to_thread(guard.spend_today, use_cache=False)
         await self._send_reply(update, format_budget_report(snap))
+
+    async def cmd_deshacer(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """`/deshacer` lists what Ian did that can be undone; `/deshacer 12` undoes action 12."""
+        if not self._is_authorized(update):
+            return
+        log = getattr(self.db, "action_log", None)
+        undo = getattr(self.db, "undo_service", None)
+        if log is None or undo is None:
+            await self._send_reply(update, "El registro de acciones no está activo.")
+            return
+        arg = (context.args[0] if context.args else "").strip().lstrip("#")
+        if arg.isdigit():
+            res = await asyncio.to_thread(undo.undo, int(arg))
+            await self._send_reply(update, ("↩️ " if res.get("status") == "undone" else "⚠️ ") + str(res.get("message")))
+            return
+        rows = await asyncio.to_thread(log.list_recent, limit=6, undoable_only=True)
+        if not rows:
+            await self._send_reply(update, "No hay nada reciente que pueda deshacer.")
+            return
+        lines = ["↩️ Esto es lo último que puedo deshacer (usa /deshacer <número>):"]
+        for r in rows:
+            label = (r.get("inverse") or {}).get("label", r["tool"])
+            lines.append(f"#{r['id']} · {str(r['created_at'])[:16].replace('T', ' ')} · {r['tool']} → {label}")
+        await self._send_reply(update, "\n".join(lines))
+
+    async def cmd_permisos(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Standing grants (only the user can create them): `/permisos`, `/permisos dar <tool> [días] [máx/día]`,
+        `/permisos quitar <id>`."""
+        if not self._is_authorized(update):
+            return
+        from src.core.standing_grants import grantable_tools
+
+        grants = getattr(self.db, "standing_grants", None)
+        if grants is None:
+            await self._send_reply(update, "Los permisos permanentes no están activos.")
+            return
+        args = [a.strip() for a in (context.args or [])]
+        if args and args[0].lower() in {"dar", "añadir", "anadir"} and len(args) >= 2:
+            days = float(args[2]) if len(args) > 2 and args[2].replace(".", "", 1).isdigit() else 7
+            per_day = int(args[3]) if len(args) > 3 and args[3].isdigit() else 10
+            res = await asyncio.to_thread(grants.create, args[1], days=days, max_per_day=per_day)
+            if res.get("status") == "ok":
+                g = res["grant"]
+                msg = f"✅ Permiso #{g['id']}: `{g['tool']}` sin preguntar hasta {g['expires_at'][:16]} (máx. {g['max_per_day']}/día)."
+            else:
+                msg = f"⚠️ {res.get('message')}"
+            await self._send_reply(update, msg)
+            return
+        if args and args[0].lower() in {"quitar", "revocar", "borrar"} and len(args) >= 2 and args[1].lstrip("#").isdigit():
+            ok = await asyncio.to_thread(grants.revoke, int(args[1].lstrip("#")))
+            await self._send_reply(update, "✅ Permiso revocado." if ok else "⚠️ No existe o ya estaba revocado.")
+            return
+        active = await asyncio.to_thread(grants.list)
+        lines = ["🔑 Permisos permanentes activos:" if active else "🔑 No tienes permisos permanentes activos."]
+        for g in active:
+            lines.append(f"#{g['id']} · {g['tool']} · hasta {g['expires_at'][:16]} · {g['uses_total']} usos")
+        lines.append("")
+        lines.append("Dar uno: /permisos dar <herramienta> [días] [máx/día]. Quitarlo: /permisos quitar <id>.")
+        lines.append("Admiten permiso: " + ", ".join(grantable_tools()) + ". Nunca correo, borrar eventos ni despliegues.")
+        await self._send_reply(update, "\n".join(lines))
 
     async def cmd_pendientes(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Unified approval inbox: list every pending action (any channel) with its buttons."""
@@ -645,6 +707,8 @@ class TelegramBotAdapter:
         application.add_handler(CommandHandler("voz", self.cmd_voz))
         application.add_handler(CommandHandler("cuota", self.cmd_cuota))
         application.add_handler(CommandHandler("pendientes", self.cmd_pendientes))
+        application.add_handler(CommandHandler("deshacer", self.cmd_deshacer))
+        application.add_handler(CommandHandler("permisos", self.cmd_permisos))
         application.add_handler(CommandHandler("gasto", self.cmd_gasto))
         application.add_handler(CommandHandler("clear", self.cmd_clear))
         application.add_handler(CallbackQueryHandler(self.handle_confirmation_callback, pattern=r"^conf:(yes|no|force):\d+$"))

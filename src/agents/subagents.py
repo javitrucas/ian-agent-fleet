@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from src.agents.base import SpecialistAgent, current_datetime_context
 from src.config import Settings
+from src.core import job_executor
 from src.core.confirmations import READ_ONLY_TOOLS
 from src.core.database import Database
 from src.core.interfaces import LLMClient, ToolSpec
@@ -130,12 +131,20 @@ def run_temporary_subagent(
 
     sub_turn_id = f"{turn_id}-{uuid.uuid4().hex[:6]}"
     try:
-        res = sub_agent.run(
-            session_id=session_id,
-            turn_id=sub_turn_id,
-            task=clean_mission,
-            on_event=_sub_event,
-        )
+        # Process-wide cap so several turns cannot start dozens of subagents on a small VPS.
+        with job_executor.subagent_slot() as got_slot:
+            if not got_slot:
+                raise RuntimeError("Hay demasiados subagentes en marcha; inténtalo en un minuto.")
+            job_token = job_executor.current_job_var.set(sub_job_id)
+            try:
+                res = sub_agent.run(
+                    session_id=session_id,
+                    turn_id=sub_turn_id,
+                    task=clean_mission,
+                    on_event=_sub_event,
+                )
+            finally:
+                job_executor.current_job_var.reset(job_token)
         if tracker is not None:
             tracker.finish_job(sub_job_id, status="done", reply=res.reply)
     except Exception as exc:

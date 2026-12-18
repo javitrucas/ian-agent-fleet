@@ -76,7 +76,10 @@ from src.core.confirmations import (
     execute_generic_confirmation,
     is_generic_action,
     run_cancel_hook,
+    settle_approval,
 )
+from src.core import job_executor
+from src.core.action_log import current_turn_id_var
 from src.tools.calendar_api import CalendarService, current_session_var
 
 # Which agent "owns" each confirmation type (for logs and the avatar that answers).
@@ -412,6 +415,8 @@ class OrchestratorService:
         context_snapshot: ContextSnapshotService | None = None,
         fast_router: FastPathRouter | None = None,
         media_staging: MediaStagingService | None = None,
+        commitments: Any | None = None,
+        skills: Any | None = None,
     ) -> None:
         self.llm_client = llm_client
         self.db = db
@@ -432,6 +437,9 @@ class OrchestratorService:
         self.trace_exporter: Any | None = None
         self.context_snapshot = context_snapshot
         self.media_staging = media_staging
+        # Agentic OS layer: open commitments (prospective memory) and user-editable skills.
+        self.commitments = commitments
+        self.skills = skills
         self.orchestrator_model: str = settings.orchestrator_model
         self.max_history_messages: int = settings.max_history_messages
         self.max_tool_iterations: int = settings.max_tool_iterations
@@ -480,6 +488,35 @@ class OrchestratorService:
             if tk_id and tk_id in self.toolkits and tk_id not in out:
                 out.append(tk_id)
         return out
+
+    @staticmethod
+    def _safe_block(source: Any, method: str) -> str:
+        try:
+            return str(getattr(source, method)() or "")
+        except Exception:  # noqa: BLE001 - optional context must never break a turn
+            return ""
+
+    def _agentic_blocks(self) -> str:
+        """Skills index and open commitments, both short and empty when there is nothing."""
+        parts: list[str] = []
+        for source, method in ((self.skills, "index_block"), (self.commitments, "prompt_block")):
+            if source is None:
+                continue
+            try:
+                block = getattr(source, method)()
+            except Exception:  # noqa: BLE001 - a broken skill file must not break the chat
+                logger.exception("No se pudo construir el bloque %s", method)
+                continue
+            if block:
+                parts.append(str(block).rstrip())
+        return ("\n\n" + "\n\n".join(parts)) if parts else ""
+
+    def refresh_external_toolkits(self, toolkits: list[Toolkit]) -> None:
+        """Swap the MCP-backed packages (approvals can add tools while the app runs)."""
+        for tk_id in [k for k in self.toolkits if k.startswith("mcp_")]:
+            self.toolkits.pop(tk_id, None)
+        for tk in toolkits:
+            self.toolkits[tk.id] = tk
 
     def _build_orchestrator_prompt(self, query_text: str = "", toolkit_ids: list[str] | None = None) -> str:
         prefs_block = self.memory_store.get_prompt_block("orchestrator", query_text=query_text) if self.memory_store else ""
@@ -580,6 +617,7 @@ class OrchestratorService:
             "- **Formato y voz humana:** español natural y cercano; tablas Markdown cuando compares cifras, gastos o días. "
             "Nunca pegues JSON crudo de las herramientas ni imágenes de relleno."
             f"{impossible_date_notice(query_text)}"
+            f"{self._agentic_blocks()}"
             f"{prefs_block}"
         )
         for tk_id in toolkit_ids or []:
@@ -1096,6 +1134,18 @@ class OrchestratorService:
             )
         if want_schedules and self.schedule_service is not None:
             tools.extend(self.schedule_service.build_tools())
+        # Lazy turns keep Ian's declarations small (flash-lite): the commitment and skill tools appear when
+        # something is open / installed (their prompt block is then present) or the message talks about them.
+        if self.commitments is not None and (
+            not lazy
+            or any(kw in q_low for kw in ("promet", "compromiso", "pendiente", "no olvid", "acuérdate", "te dije", "quedamos"))
+            or bool(self._safe_block(self.commitments, "prompt_block"))
+        ):
+            tools.extend(self.commitments.build_tools())
+        if self.skills is not None and (
+            not lazy or "skill" in q_low or bool(self._safe_block(self.skills, "index_block"))
+        ):
+            tools.extend(self.skills.build_tools())
         if want_web and self.web_search_service is not None:
             # Result snippets only: opening and reading pages is Elias's job (prompt-injection isolation).
             tools.extend(t for t in self.web_search_service.build_tools() if t.name != "read_web_page")
@@ -1257,6 +1307,8 @@ class OrchestratorService:
                 run_cancel_hook(row_now)
             reply = f"❌ Acción cancelada: {result.get('summary_text', result.get('message', ''))}"
 
+        if row_now is not None:
+            settle_approval(self.db, confirmation_id, approved=approve, result=result if isinstance(result, dict) else None)
         agent_for_log = _CONFIRMATION_AGENT.get(str(row_now["action_type"]) if row_now else "", "orchestrator")
         self.db.log_tool_call(
             session_id=session_id,
@@ -1410,6 +1462,7 @@ class OrchestratorService:
 
         token_ctx = current_session_var.set(session_id)
         trust_ctx = begin_turn_trust()
+        turn_id_ctx = current_turn_id_var.set(turn_id)
         artifacts_ctx = current_artifacts_var.set(collected_artifacts)
         sub_hooks_ctx = current_subagent_hooks_var.set((self.live_tracker, on_event))
         orch_job_id = self.live_tracker.start_job(
@@ -1419,6 +1472,8 @@ class OrchestratorService:
             mode="foreground",
             model_name=self.orchestrator_model,
         )
+
+        job_ctx = job_executor.current_job_var.set(orch_job_id)
 
         def _emit_orch_token(delta: str) -> None:
             if not delta:
@@ -1811,6 +1866,9 @@ class OrchestratorService:
                 failed_calls: dict[str, int] = {}
                 stop_reason = ""
                 for step_idx in range(orch_max_steps):
+                    if job_executor.cancel_requested():
+                        final_reply = "⏹️ Cancelado. Lo que ya se hubiera ejecutado queda hecho; dime si quieres deshacerlo."
+                        break
                     if on_event is not None:
                         phase_now = "synthesizing" if collected_tools else "thinking"
                         on_event(
@@ -1944,6 +2002,25 @@ class OrchestratorService:
                         ):
                             nudged_promise = True
                             late_nudge = ("guard:empty_promise", "promete trabajo futuro sin dejarlo en marcha", _PROMISE_NUDGE)
+                        if (
+                            late_nudge is None
+                            and nudged_promise
+                            and self.commitments is not None
+                            and _PROMISE_RE.search(reply_now)
+                            and not _launched_background(collected_tools)
+                        ):
+                            # The nudge was already spent and Ian still promises future work with nothing
+                            # running: keep it as a commitment so it is not forgotten (record() dedupes).
+                            try:
+                                self.commitments.record(
+                                    text=reply_now.strip()[:240],
+                                    kind="promesa_ian",
+                                    quote=reply_now.strip()[:240],
+                                    source_session=session_id,
+                                    source_turn=turn_id,
+                                )
+                            except Exception:  # noqa: BLE001 - bookkeeping must never break the reply
+                                logger.warning("Ian: no se pudo registrar la promesa como compromiso", exc_info=True)
                         if late_nudge is not None:
                             logger.info("Ian: %s (%r)", late_nudge[1], cleaned_text[:80])
                             tracer.record_span(
@@ -2179,6 +2256,8 @@ class OrchestratorService:
             current_subagent_hooks_var.reset(sub_hooks_ctx)
             current_artifacts_var.reset(artifacts_ctx)
             end_turn_trust(trust_ctx)
+            current_turn_id_var.reset(turn_id_ctx)
+            job_executor.current_job_var.reset(job_ctx)
             current_session_var.reset(token_ctx)
 
         # The offline mock LLM answers with raw tool JSON on purpose (tests read it): leave it alone.

@@ -390,6 +390,19 @@ class ObsidianVaultService:
             f"backup: cambios manuales antes de {action_label}", origin=ORIGIN_PERSONAL
         )
 
+    def _skills_write_block(self, target: Path) -> dict[str, Any] | None:
+        """Skills are instructions Ian loads: only Javi edits `_ian/Skills/` (a note tool must never write there)."""
+        try:
+            rel = target.relative_to(self.vault_path).parts
+        except ValueError:
+            return None
+        if len(rel) >= 2 and rel[0] == "_ian" and rel[1].lower() == "skills":
+            return {
+                "status": "error",
+                "message": "`_ian/Skills/` solo lo edita Javi a mano: las skills son instrucciones para Ian.",
+            }
+        return None
+
     def _resolve_safe_path(self, relative_path: str) -> Path:
         clean_rel = relative_path.strip().lstrip("/\\")
         target = (self.vault_path / clean_rel).resolve()
@@ -848,6 +861,8 @@ class ObsidianVaultService:
         is_daily = folder_clean.split("/")[-1] == "03_Diario"
         filename = f"{today}.md" if is_daily and not re.match(r"^\d{4}-\d{2}-\d{2}$", title.strip()) else f"{_slugify(title)}.md"
         target = self._resolve_safe_path(f"{folder_clean}/{filename}")
+        if (blocked := self._skills_write_block(target)) is not None:
+            return blocked
         if target.exists():
             return {
                 "status": "already_exists",
@@ -961,6 +976,8 @@ class ObsidianVaultService:
         want to add goes to ``_ian/Anotaciones/<nota>.md``, which links back to the note.
         """
         target = self._resolve_safe_path(relative_path)
+        if (blocked := self._skills_write_block(target)) is not None:
+            return blocked
         if not target.exists() or not target.is_file():
             return {"status": "not_found", "path": relative_path}
 
@@ -1060,6 +1077,10 @@ class ObsidianVaultService:
 
         filename = f"{_slugify(new_title)}.md" if new_title.strip() else src.name
         dst = self._resolve_safe_path(f"{folder_clean}/{filename}")
+        if (blocked := self._skills_write_block(dst)) is not None or (
+            blocked := self._skills_write_block(src)
+        ) is not None:
+            return blocked
         if dst.exists() and dst != src:
             return {
                 "status": "already_exists",
@@ -1175,6 +1196,45 @@ class ObsidianVaultService:
             "commit": post_commit,
             "message": f"Nota borrada: movida a la papelera del vault ({trash_rel}); se puede recuperar.",
         }
+
+    def restore_note_from_commit(self, relative_path: str, post_commit: str) -> dict[str, Any]:
+        """Undo an agent edit: put the note back as it was just before ``post_commit``.
+
+        Safe by construction: it refuses when the note changed after that commit (the user
+        or another agent edited it since), so an undo never wipes newer work.
+        """
+        try:
+            target = self._resolve_safe_path(relative_path)
+        except ValueError as exc:
+            return {"status": "error", "message": str(exc)}
+        rel = target.relative_to(self.vault_path).as_posix()
+        commit = (post_commit or "").strip()
+        if not commit or not re.fullmatch(r"[0-9a-fA-F]{7,40}", commit):
+            return {"status": "error", "message": "No hay un commit válido para deshacer esta edición."}
+
+        def _blob(ref: str) -> str | None:
+            res = self._run_git("show", f"{ref}:{rel}", check=False)
+            return res.stdout if res.returncode == 0 else None
+
+        after = _blob(commit)
+        before = _blob(f"{commit}^")
+        if after is None:
+            return {"status": "error", "message": f"La nota {rel} no estaba en ese commit."}
+        current = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else None
+        if current is None or current.replace("\r\n", "\n") != after.replace("\r\n", "\n"):
+            return {
+                "status": "changed_since",
+                "path": rel,
+                "message": f"{rel} se ha modificado después; no la restauro para no perder esos cambios.",
+            }
+        if before is None:
+            # The commit created the note: undoing means moving it to the trash.
+            return self.delete_note(rel, confirmed=True)
+        self._git_backup_before_write(f"deshacer {rel}")
+        target.write_text(before, encoding="utf-8")
+        new_commit = self._git_commit_if_dirty(f"{current_author()}: deshacer edición de {rel}")
+        self._refresh_note_embedding(rel)
+        return {"status": "restored", "path": rel, "commit": new_commit}
 
     def _compute_embedding(self, text: str) -> list[float]:
         if self.embed_fn is not None:
@@ -1900,6 +1960,8 @@ class ObsidianVaultService:
 
         candidate_rel = f"{folder_clean}/{clean_title}.md"
         candidate_path = self._resolve_safe_path(candidate_rel)
+        if (blocked := self._skills_write_block(candidate_path)) is not None:
+            return blocked
         existing_rel = candidate_rel if candidate_path.is_file() else None
         if existing_rel is None:
             hits = self._find_entity(clean_title, folder_clean, include_agent_zone=current_origin() == ORIGIN_AGENT)

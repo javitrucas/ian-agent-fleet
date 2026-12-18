@@ -51,6 +51,10 @@ class ReminderNotificationService:
     # Follows Javi's current location (Cork, Granada…); the constructor value is only the fallback.
     timezone_name = DynamicTimezone()
 
+    # Optional collaborators bound after construction (None = legacy behaviour, unchanged).
+    attention: Any | None = None  # src.core.attention.AttentionPolicy
+    commitments: Any | None = None  # src.core.commitments.CommitmentService
+
     def __init__(
         self,
         *,
@@ -63,6 +67,45 @@ class ReminderNotificationService:
         self.vault_service = vault_service
         self.calendar_service = calendar_service
         self.timezone_name = timezone_name
+
+    def set_attention(self, policy: Any | None) -> None:
+        """Route reminders/calendar alerts through the attention policy and flush its queue every tick."""
+        self.attention = policy
+
+    def set_commitments(self, service: Any | None) -> None:
+        """Run the commitments lifecycle (overdue / weekly nudge alerts) on every monitor tick."""
+        self.commitments = service
+
+    def _emit(
+        self,
+        *,
+        topic: str,
+        urgency: int,
+        title: str,
+        body: str,
+        kind: str,
+        source_agent: str,
+        telegram_text: str,
+        event_uid: str = "",
+        reminder_id: int | None = None,
+        link_path: str = "",
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Create the inbox row (via the attention policy when attached). Returns (notification, send_telegram_now)."""
+        if self.attention is None:
+            notif = self.db.create_notification(
+                title=title, body=body, kind=kind, source_agent=source_agent,
+                reminder_id=reminder_id, event_uid=event_uid, link_path=link_path,
+            )
+            return notif, True
+        res = self.attention.notify(
+            topic=topic, urgency=urgency, title=title, body=body, kind=kind, source_agent=source_agent,
+            link_path=link_path, reminder_id=reminder_id, event_uid=event_uid,
+            dedupe_key=event_uid or (f"reminder:{reminder_id}" if reminder_id is not None else ""),
+            telegram=True, telegram_text=telegram_text, caller_delivers_telegram=True,
+        )
+        if res.get("status") in {"duplicate", "muted"}:
+            return None, False
+        return res.get("notification") or self.db.get_notification(int(res["notification_id"])), bool(res.get("telegram_due"))
 
     def _ensure_reminders_note(self) -> str:
         target = self.vault_service._resolve_safe_path(REMINDERS_NOTE_PATH)
@@ -311,17 +354,15 @@ class ReminderNotificationService:
                 body_parts.append(str(rem["notes"]))
             body = " ".join(body_parts)
 
-            notif = self.db.create_notification(
-                title=title,
-                body=body,
-                kind="reminder",
-                source_agent="librarian",
-                reminder_id=int(rem["id"]),
+            msg = f"🔔 *{title}*\n{body}"
+            notif, tg_now = self._emit(
+                topic="recordatorios", urgency=1, title=title, body=body, kind="reminder",
+                source_agent="librarian", telegram_text=msg, reminder_id=int(rem["id"]),
                 link_path=str(rem.get("obsidian_path") or REMINDERS_NOTE_PATH),
             )
-            dispatched.append(notif)
-            if telegram_send_fn is not None:
-                msg = f"🔔 *{title}*\n{body}"
+            if notif is not None:
+                dispatched.append(notif)
+            if telegram_send_fn is not None and tg_now:
                 await self._deliver_telegram(telegram_send_fn, msg)
 
         # 2. Check upcoming events in Javi's personal calendar (Principal)
@@ -385,20 +426,33 @@ class ReminderNotificationService:
                     if ev.get("location"):
                         body += f" · 📍 {ev['location']}"
 
-                    notif = self.db.create_notification(
-                        title=f"Agenda: {ev_title}",
-                        body=body,
-                        kind="calendar",
-                        source_agent="calendar",
-                        event_uid=uid,
+                    tg_msg = f"📅 *Agenda próxima: {ev_title}*\n{body}"
+                    notif, tg_now = self._emit(
+                        topic="agenda", urgency=1, title=f"Agenda: {ev_title}", body=body, kind="calendar",
+                        source_agent="calendar", telegram_text=tg_msg, event_uid=uid,
                     )
-                    dispatched.append(notif)
-                    if telegram_send_fn is not None:
-                        await self._deliver_telegram(telegram_send_fn, f"📅 *Agenda próxima: {ev_title}*\n{body}")
+                    if notif is not None:
+                        dispatched.append(notif)
+                    if telegram_send_fn is not None and tg_now:
+                        await self._deliver_telegram(telegram_send_fn, tg_msg)
             except Exception as exc:
                 logger.warning("Calendar proactive check skipped: %s", exc)
 
+        self._run_attention_tick()
         return {"checked_at": now.isoformat(), "dispatched_count": len(dispatched), "notifications": dispatched}
+
+    def _run_attention_tick(self) -> None:
+        """Commitments lifecycle first (it may queue alerts), then release whatever is due. Never raises."""
+        if self.commitments is not None:
+            try:
+                self.commitments.due_alerts()
+            except Exception:  # noqa: BLE001
+                logger.exception("Commitments lifecycle tick failed")
+        if self.attention is not None:
+            try:
+                self.attention.flush_due()
+            except Exception:  # noqa: BLE001
+                logger.exception("Attention flush tick failed")
 
     async def _deliver_telegram(
         self,

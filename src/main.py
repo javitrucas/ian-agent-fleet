@@ -92,6 +92,9 @@ async def _run_services(settings: Settings) -> None:
                 except Exception:
                     logging.getLogger(__name__).warning("No se pudo avisar de tareas interrumpidas", exc_info=True)
 
+            if container.attention is not None:
+                # Same rule as before: Telegram only gets proactive notices when PROACTIVE_TELEGRAM=true.
+                container.attention.set_telegram_sender(proactive_tg, asyncio.get_running_loop())
             if container.autonomy_engine is not None:
                 container.autonomy_engine.default_telegram_send_fn = proactive_tg
             if container.schedule_service is not None:
@@ -108,13 +111,27 @@ async def _run_services(settings: Settings) -> None:
                         logging.getLogger(__name__).exception("Fallo comprobando el presupuesto")
                         alerts = []
                     for alert in alerts:
-                        await asyncio.to_thread(
-                            container.db.create_notification,
-                            title="Presupuesto de modelos",
-                            body=alert,
-                            kind="system",
-                            source_agent="orchestrator",
-                        )
+                        if container.attention is not None:
+                            # P1: a spending alert is critical, it ignores quiet hours.
+                            await asyncio.to_thread(
+                                container.attention.notify,
+                                topic="presupuesto",
+                                urgency=1,
+                                title="Presupuesto de modelos",
+                                body=alert,
+                                kind="system",
+                                source_agent="orchestrator",
+                                dedupe_key=f"budget:{alert[:60]}",
+                                telegram=False,
+                            )
+                        else:
+                            await asyncio.to_thread(
+                                container.db.create_notification,
+                                title="Presupuesto de modelos",
+                                body=alert,
+                                kind="system",
+                                source_agent="orchestrator",
+                            )
                         if proactive_tg is not None:
                             await proactive_tg(alert)
                 if container.autonomy_engine is not None:
@@ -160,7 +177,7 @@ async def _run_services(settings: Settings) -> None:
                 await monitor_task
             except asyncio.CancelledError:
                 pass
-        for svc in (container.engineering_service, container.browser_service):
+        for svc in (container.engineering_service, container.browser_service, container.mcp_manager):
             if svc is not None:
                 try:
                     svc.shutdown()

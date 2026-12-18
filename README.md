@@ -66,6 +66,16 @@ web/                        # React 18 + Vite + Tailwind
   programada). Caducan a las `CONFIRMATION_TTL_HOURS` (24 h por defecto).
 * **Trabajos en segundo plano duraderos.** Se registran en SQLite: si el servicio se reinicia (por
   ejemplo en un despliegue) te avisa de qué tareas se interrumpieron, en lugar de perderlas en silencio.
+* **Política central de herramientas** (`src/core/tool_policy.py`): cada herramienta declara su efecto
+  (leer, escribir reversible/irreversible, hacia fuera…) y un test falla si añades una sin clasificar.
+  Tras leer contenido no fiable, las escrituras persistentes piden tu aprobación, y el resumen de la
+  aprobación te dice de dónde salió cada argumento sospechoso.
+* **Registro de acciones y `/deshacer`.** Cada escritura de Ian queda en un registro encadenado por hashes
+  (`GET /api/actions`, `/api/actions/verify`); `/deshacer [id]` revierte eventos, recordatorios, gastos y notas.
+* **Permisos permanentes acotados** (`/permisos`, `/api/grants`): solo tú los creas, solo para herramientas
+  reversibles, con caducidad (máx. 30 días) y tope diario; nunca se aplican en un turno contaminado.
+* **Cancelación real y límites de RAM:** los trabajos en segundo plano usan un pool acotado
+  (`MAX_BACKGROUND_JOBS`, `MAX_PARALLEL_SUBAGENTS`); cancelar uno detiene su bucle y el de sus subagentes.
 * **Docker:** healthcheck, `no-new-privileges`, logs rotados y, dentro del montaje del repo que usa
   Valencia, `.env`, `credentials/`, `data/` y el vault quedan ocultos.
 
@@ -83,7 +93,11 @@ web/                        # React 18 + Vite + Tailwind
   se cachean en SQLite y la búsqueda recorre todos los hechos.
 * **Memoria episódica:** cada noche se escribe un resumen del día en `_ian/Diario/`; Ian responde
   "¿qué hicimos la semana pasada?" a partir de esos resúmenes (`recall_recent_days`).
-* **Consolidación nocturna:** los hechos casi duplicados se fusionan (sin borrar historial).
+* **Consolidación nocturna:** los hechos casi duplicados se fusionan (sin borrar historial); cada fusión
+  queda registrada y se puede deshacer (`GET /api/memory/merges`).
+* **Búsqueda híbrida** (modo `transactiva`): FTS5/BM25 + embeddings fusionados con RRF, sin dependencias nuevas.
+  Los hechos y reglas tienen vigencia: lo nuevo sustituye a lo viejo sin borrarlo, y una contradicción con algo
+  que dijiste tú queda como `conflict` en lugar de pisarlo. Detalle en `docs/memoria.md`.
 
 ## Proactividad
 
@@ -123,9 +137,20 @@ Herramientas: `ask_ian`, `list_agents`, `search_memory`, `recall_recent_days`,
 `list_pending_approvals` y `get_spend_today`. Aprobar acciones **no** está expuesto: eso solo lo
 haces tú en Telegram o en la web.
 
+## Atención, compromisos y capacidades
+
+* **Atención:** cada aviso proactivo tiene urgencia P1–P4. Fuera de `QUIET_HOURS` solo suenan P1/P2 con tope
+  `MAX_PUSH_PER_DAY`; el resto va a la bandeja y a un resumen (`DIGEST_TIMES`). Se deduplica, se puede
+  posponer (`POST /api/notifications/{id}/snooze`) y valorar (`/feedback`). Estado en `GET /api/attention`.
+* **Compromisos:** lo que prometes («te lo mando el viernes») y lo que promete Ian se guardan y aparecen en
+  su contexto hasta que se cierran (`/api/commitments`).
+* **Skills** (`SKILL.md` en `<vault>/_ian/Skills/`) y **servidores MCP externos** (`data/mcp_servers.json`,
+  con huella SHA-256 de cada herramienta y aprobación humana). Guía y ejemplos: `docs/mcp-y-skills.md`.
+* Plan y decisiones de diseño: `docs/plan-agentic-os.md`.
+
 ## Comandos de Telegram
 
-`/help`, `/status`, `/pendientes`, `/gasto`, `/cuota`, `/memoria`, `/aprender`, `/voz`, `/repaso`, `/clear`.
+`/help`, `/status`, `/pendientes`, `/gasto`, `/cuota`, `/memoria`, `/aprender`, `/voz`, `/repaso`, `/deshacer`, `/permisos`, `/clear`.
 
 ---
 

@@ -79,8 +79,12 @@ def test_garmin_post_workout_enrichment_and_idempotency(tmp_path: Path) -> None:
     assert meta["calendar_status"] in {"created", "ok"}
     # Automatic Garmin logs live in the agent zone, never among the user's own gym notes.
     assert meta["obsidian_path"].startswith("_ian/Gimnasio/Entrenos_")
-    assert len(tg_out) == 1
-    assert "hum." in tg_out[0]
+    # Attention policy: a finished workout is P3 (inbox + digest), so it is no longer pushed to Telegram
+    # right away; the inbox row carries the same text.
+    assert tg_out == []
+    inbox = container.db.list_notifications()["notifications"]
+    garmin = [n for n in inbox if "hum." in f"{n['title']} {n['body']}"]
+    assert len(garmin) == 1 and garmin[0]["urgency"] == 3
 
     # Verify Calendar event description contains Garmin stats + weather/humidity + Spotify playlist/tracks
     events = container.calendar_service.list_events(
