@@ -1174,9 +1174,39 @@ class FinanceService:
             "status": "ok",
             "mode": res.get("mode"),
             "row": row,
+            # Where the row landed, so the action can be undone later (see src.core.action_log).
+            "updated_range": res.get("updated_range", ""),
             "message": f"Apuntado en la hoja: {describe_row(row)}.",
             "category_is_new": bool(inf.categories) and not inf.match_category(row["categoria"]),
         }
+
+    def remove_appended_rows(self, rows: list[dict[str, Any]], updated_range: str = "") -> dict[str, Any]:
+        """Undo ``add_expense``: take back the rows Ian appended (never touches older rows)."""
+        if self.use_mock:
+            removed = 0
+            for wanted in rows or []:
+                for idx in range(len(self._mock_appended) - 1, -1, -1):
+                    cand = self._mock_appended[idx]
+                    if all(cand.get(k) == wanted.get(k) for k in ("fecha", "concepto", "importe", "categoria")):
+                        del self._mock_appended[idx]
+                        removed += 1
+                        break
+            return {"status": "ok" if removed else "not_found", "removed": removed, "mode": "mock"}
+        rng = str(updated_range or "").strip()
+        if not rng:
+            return {"status": "error", "message": "No guardé en qué filas de la hoja quedó el gasto; bórralo a mano."}
+        try:
+            write_svc = self._get_api_service(write=True)
+            _execute_with_retry(
+                lambda: write_svc.spreadsheets().values().clear(spreadsheetId=self.sheet_id, range=rng, body={})
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("No se pudo retirar el gasto de la hoja")
+            return {"status": "error", "message": f"No pude retirar el gasto de la hoja: {exc}"}
+        finally:
+            with self._cache_lock:
+                self._rows_cache = None
+        return {"status": "ok", "removed": len(rows or []) or 1, "mode": "google_sheets", "cleared_range": rng}
 
     # ------------------------------------------------------------------
     # Corrections of an existing row (gated: the user approves the preview)

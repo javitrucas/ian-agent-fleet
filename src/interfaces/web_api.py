@@ -1071,6 +1071,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             req.pref_key,
             req.rule_text,
             req.reason,
+            fuente="usuario",
         )
         if res.get("status") == "rejected_noise":
             raise HTTPException(status_code=400, detail=res.get("reason", "Regla inválida."))
@@ -1092,6 +1093,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             req.summary,
             req.details,
             req.tags,
+            fuente="usuario",
         )
         if res.get("status") == "rejected_noise":
             raise HTTPException(status_code=400, detail=res.get("reason", "Hecho inválido."))
@@ -1683,6 +1685,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
 
     # Feature routers (must be mounted before the SPA catch-all below)
     from src.interfaces.api_agent_activity import build_agent_activity_router
+    from src.interfaces.api_agentic import build_agentic_router
     from src.interfaces.api_browser import build_browser_router
     from src.interfaces.api_chat_extras import build_chat_extras_router
     from src.interfaces.api_engineering import build_engineering_router
@@ -1698,6 +1701,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
         build_agent_activity_router,
         build_chat_extras_router,
         build_shortcuts_router,
+        build_agentic_router,
     ):
         app.include_router(build_router(container))
 

@@ -18,7 +18,14 @@ from src.agents.toolkits.musica import build_musica_toolkit
 from src.agents.toolkits.notas import build_notas_toolkit
 from src.tools.data_analysis import DataAnalysisService
 from src.config import Settings
+from src.core import job_executor, tool_policy
+from src.core.action_log import ActionLog, UndoService
 from src.core.agy_bridge_client import AgyQuotaGate
+from src.core.attention import AttentionPolicy
+from src.core.commitments import CommitmentService
+from src.core.mcp_client import McpManager
+from src.core.skills import SkillStore
+from src.core.standing_grants import StandingGrants
 from src.core.agent_catalog import resolve_model_alias
 from src.core.autonomy import FleetAutonomyEngine
 from src.core.background_jobs import LiveAgentTracker
@@ -97,6 +104,14 @@ class AppContainer:
     arrival_prompt: TravelArrivalPrompt | None = None
     # «Quién sabe qué» (only with MEMORY_MODE=transactiva).
     transactive_directory: TransactiveDirectory | None = None
+    # Agentic OS layer (docs/plan-agentic-os.md)
+    attention: AttentionPolicy | None = None
+    commitments: CommitmentService | None = None
+    skills: SkillStore | None = None
+    mcp_manager: McpManager | None = None
+    action_log: ActionLog | None = None
+    undo_service: UndoService | None = None
+    standing_grants: StandingGrants | None = None
 
 
 def build_llm_client(settings: Settings, db: Database | None = None) -> LLMClient:
@@ -125,6 +140,16 @@ def build_tts_provider(settings: Settings) -> TTSProvider:
 def build_app_container(settings: Settings) -> AppContainer:
     """Initialize DB, Obsidian vault (with Git init), tools, specialists, and orchestrator."""
     db = Database(settings.db_path)
+    # Policy plane: tools built from here on are wrapped by guard_tools(), which reads these services
+    # from the database object (so two containers in one process never share state).
+    db.action_log = ActionLog(db)  # type: ignore[attr-defined]
+    db.standing_grants = StandingGrants(db)  # type: ignore[attr-defined]
+    job_executor.configure_limits(
+        max_background_jobs=settings.max_background_jobs,
+        max_parallel_subagents=settings.max_parallel_subagents,
+    )
+    attention = AttentionPolicy(db, settings=settings)
+    commitments = CommitmentService(db, attention=attention, timezone_name=settings.timezone)
     push_service = PushService(db, settings.db_path.parent)
     db.add_notification_listener(push_service.notify_async)
 
@@ -151,6 +176,8 @@ def build_app_container(settings: Settings) -> AppContainer:
         vault_service=vault_service,
         embed_fn=getattr(llm_client, "embed_text", None),
         mode=settings.memory_mode,
+        hybrid_search=settings.memory_hybrid_search,
+        contradictions=settings.memory_contradictions,
     )
     directory = (
         None
@@ -279,6 +306,15 @@ def build_app_container(settings: Settings) -> AppContainer:
             garmin_service=garmin_service,
         ),
     ]
+    # External MCP servers become extra packages (none unless data/mcp_servers.json lists some).
+    mcp_manager = McpManager.from_settings(settings, db)
+    tool_policy.set_mcp_classifier(mcp_manager)
+    toolkits.extend(mcp_manager.toolkits())
+    skills = (
+        SkillStore(settings.vault_path / "_ian" / "Skills", vault_root=settings.vault_path)
+        if settings.skills_enabled
+        else None
+    )
     memory_agent = build_memory_agent(
         memory_store=memory_store, llm_client=llm_client, db=db, settings=settings, directory=directory
     )
@@ -347,7 +383,10 @@ def build_app_container(settings: Settings) -> AppContainer:
         context_snapshot=context_snapshot,
         media_staging=media_staging,
         live_tracker=LiveAgentTracker(db=db),
+        commitments=commitments,
+        skills=skills,
     )
+    mcp_manager.start(background=True)
     orchestrator.trace_exporter = LangfuseExporter.from_settings(settings)
     if directory is not None:
         # Pointers are checked against the fleet that really started (broken ones are never routed to).
@@ -414,6 +453,27 @@ def build_app_container(settings: Settings) -> AppContainer:
 
     _register_location_listeners(schedule_service, context_snapshot)
 
+    # Attention plane: every proactive emitter goes through one policy (quiet hours, urgency, digest).
+    reminder_service.set_attention(attention)
+    reminder_service.set_commitments(commitments)
+    autonomy_engine.set_attention(attention)
+    schedule_service.set_attention(attention)
+    schedule_service.set_gate_providers(
+        calendar_events_today=lambda: _count_events_today(calendar_service, settings.timezone),
+        open_commitments=lambda: len(commitments.list_open(limit=50)),
+    )
+    expenses_autofill.set_attention(attention)
+    gardener_service.set_attention(attention)
+    undo_service = UndoService(
+        db.action_log,  # type: ignore[attr-defined]
+        calendar=calendar_service, reminders=reminder_service, finance=finance_service,
+        vault=vault_service, db=db,
+    )
+    db.undo_service = undo_service  # type: ignore[attr-defined]  # Telegram /deshacer reads it from here
+    db.attention = attention  # type: ignore[attr-defined]
+
+    arrival_prompt = TravelArrivalPrompt(db, calendar_service)
+    arrival_prompt.set_attention(attention)
     container = AppContainer(
         settings=settings,
         db=db,
@@ -446,12 +506,31 @@ def build_app_container(settings: Settings) -> AppContainer:
         budget_guard=budget_guard,
         push_service=push_service,
         expenses_autofill=expenses_autofill,
-        arrival_prompt=TravelArrivalPrompt(db, calendar_service),
+        arrival_prompt=arrival_prompt,
+        attention=attention,
+        commitments=commitments,
+        skills=skills,
+        mcp_manager=mcp_manager,
+        action_log=db.action_log,  # type: ignore[attr-defined]
+        undo_service=undo_service,
+        standing_grants=db.standing_grants,  # type: ignore[attr-defined]
     )
     # Built-in automations become editable schedules (Tareas programadas); the loops stop running them.
     if install_system_automations(container) and autonomy_engine is not None:
         autonomy_engine.scheduled_externally = True
     return container
+
+
+def _count_events_today(calendar_service: Any, timezone_name: str) -> int:
+    """Events left today, for the schedule gate «calendario_hoy» (fails open: errors mean «run»)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    now = datetime.now(ZoneInfo(timezone_name))
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    res = calendar_service.list_events(start.isoformat(), (start.replace(hour=23, minute=59)).isoformat())
+    events = res.get("events") if isinstance(res, dict) else res
+    return len(events or [])
 
 
 def format_interrupted_jobs(jobs: list[dict[str, Any]]) -> str:

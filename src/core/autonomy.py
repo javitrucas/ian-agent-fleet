@@ -185,6 +185,12 @@ class FleetAutonomyEngine:
         except Exception as exc:
             logger.warning("Autonomy Telegram delivery failed: %s", exc)
 
+    # Optional src.core.attention.AttentionPolicy (None = legacy behaviour: inbox + push + Telegram right away).
+    attention: Any | None = None
+
+    def set_attention(self, policy: Any | None) -> None:
+        self.attention = policy
+
     def _emit_alert(
         self,
         *,
@@ -195,7 +201,20 @@ class FleetAutonomyEngine:
         link_path: str = "",
         notify_telegram: bool = True,
         pending_tg_messages: list[str] | None = None,
+        topic: str = "",
+        urgency: int = 3,
     ) -> None:
+        if self.attention is not None:
+            wants_tg = bool(notify_telegram and pending_tg_messages is not None)
+            res = self.attention.notify(
+                topic=topic or kind, urgency=urgency, title=title, body=body, kind=kind,
+                source_agent="autonomy", link_path=link_path, event_uid=event_key,
+                telegram=wants_tg, telegram_text=f"{title}\n\n{body}", caller_delivers_telegram=True,
+            )
+            # Delivered now: the engine's own pending list sends it. Queued: the policy sends it on release.
+            if wants_tg and res.get("telegram_due"):
+                pending_tg_messages.append(f"{title}\n\n{body}")  # type: ignore[union-attr]
+            return
         self.db.create_notification(
             event_uid=event_key,
             title=title,
@@ -501,6 +520,8 @@ class FleetAutonomyEngine:
                 link_path=str(obsidian_res.get("path") or ""),
                 notify_telegram=bool(cfg["garmin_notify"]),
                 pending_tg_messages=pending_tg_messages,
+                topic="entrenos",
+                urgency=3,
             )
             synced.append(meta)
 
@@ -586,6 +607,8 @@ class FleetAutonomyEngine:
                 kind="autonomy_weather",
                 notify_telegram=True,
                 pending_tg_messages=pending_tg_messages,
+                topic="clima",
+                urgency=2 if suitability == "desfavorable" else 3,
             )
             alerts.append({"event_id": ev_id, "title": title, "suitability": suitability})
 
@@ -674,6 +697,8 @@ class FleetAutonomyEngine:
                 kind="autonomy_gmail",
                 notify_telegram=True,
                 pending_tg_messages=pending_tg_messages,
+                topic="correo",
+                urgency=2,
             )
             notified.append({"id": mid, "subject": subject, "from": sender, "reason": reason})
 
@@ -883,6 +908,8 @@ class FleetAutonomyEngine:
                 kind="autonomy_travel",
                 notify_telegram=True,
                 pending_tg_messages=pending_tg_messages,
+                topic="viajes",
+                urgency=2,
             )
         elif reminders:
             # Javi already had it (e.g. typed by hand): only tell him about the new reminders.
@@ -893,6 +920,8 @@ class FleetAutonomyEngine:
                 kind="autonomy_travel",
                 notify_telegram=True,
                 pending_tg_messages=pending_tg_messages,
+                topic="viajes",
+                urgency=2,
             )
         return {
             "status": "created" if created else "already_in_calendar",

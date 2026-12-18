@@ -304,6 +304,39 @@ class Database:
                 if col_name not in existing_pref_cols:
                     self._conn.execute(f"ALTER TABLE learned_preferences ADD COLUMN {col_name} {col_def}")
 
+            # Memory provenance (`fuente`: usuario|inferido|herramienta|web|agente) and why a fact was
+            # superseded (`superseded_reason`: contradiccion|actualizacion|fusion|caducidad|usuario|invalidada).
+            if "fuente" not in existing_pref_cols:
+                self._conn.execute("ALTER TABLE learned_preferences ADD COLUMN fuente TEXT NOT NULL DEFAULT 'agente'")
+            existing_fact_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(semantic_memories)").fetchall()
+            }
+            for col_name, col_def in (
+                ("fuente", "TEXT NOT NULL DEFAULT 'agente'"),
+                ("superseded_reason", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in existing_fact_cols:
+                    self._conn.execute(f"ALTER TABLE semantic_memories ADD COLUMN {col_name} {col_def}")
+
+            # Attention policy columns (urgency/topic/dedupe/snooze/feedback) on the web inbox.
+            existing_notif_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(notifications)").fetchall()
+            }
+            for col_name, col_def in (
+                ("urgency", "INTEGER NOT NULL DEFAULT 0"),
+                ("topic", "TEXT NOT NULL DEFAULT ''"),
+                ("dedupe_key", "TEXT NOT NULL DEFAULT ''"),
+                ("snoozed_until", "TEXT NOT NULL DEFAULT ''"),
+                ("feedback", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in existing_notif_cols:
+                    self._conn.execute(f"ALTER TABLE notifications ADD COLUMN {col_name} {col_def}")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_notifications_dedupe ON notifications(dedupe_key, id)"
+            )
+
             existing_msg_cols = {
                 str(r["name"])
                 for r in self._conn.execute("PRAGMA table_info(messages)").fetchall()
@@ -644,6 +677,7 @@ class Database:
         reason: str = "",
         kind: str = "preference",
         confidence: float = 0.9,
+        fuente: str = "agente",
     ) -> dict[str, Any]:
         """Insert a new active preference, reinforce identical ones, or supersede older rules with same key."""
         now = _utc_now_iso()
@@ -698,10 +732,10 @@ class Database:
             cur = self._conn.execute(
                 """
                 INSERT INTO learned_preferences
-                    (scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, ?, '', 'active', ?, ?)
+                    (scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, status, created_at, updated_at, fuente)
+                VALUES (?, ?, ?, ?, ?, ?, 1, ?, '', 'active', ?, ?, ?)
                 """,
-                (clean_scope, clean_key, clean_rule, reason.strip(), clean_kind, clean_conf, now, now, now),
+                (clean_scope, clean_key, clean_rule, reason.strip(), clean_kind, clean_conf, now, now, now, (fuente or "agente").strip().lower()),
             )
             return {
                 "id": int(cur.lastrowid),
@@ -713,6 +747,7 @@ class Database:
                 "evidence_count": 1,
                 "superseded_count": superseded_cur.rowcount,
                 "reinforced": False,
+                "fuente": (fuente or "agente").strip().lower(),
                 "valid_from": now,
                 "updated_at": now,
             }
@@ -741,7 +776,7 @@ class Database:
                 placeholders = ",".join("?" for _ in scopes)
                 rows = self._conn.execute(
                     f"""
-                    SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, created_at, updated_at
+                    SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, created_at, updated_at, fuente
                     FROM learned_preferences
                     WHERE status = 'active' AND scope IN ({placeholders})
                     ORDER BY updated_at ASC, id ASC
@@ -751,7 +786,7 @@ class Database:
             else:
                 rows = self._conn.execute(
                     """
-                    SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, created_at, updated_at
+                    SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, created_at, updated_at, fuente
                     FROM learned_preferences
                     WHERE status = 'active'
                     ORDER BY updated_at ASC, id ASC
@@ -764,7 +799,7 @@ class Database:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, status, created_at, updated_at
+                SELECT id, scope, pref_key, rule_text, reason, kind, confidence, evidence_count, valid_from, valid_until, status, created_at, updated_at, fuente
                 FROM learned_preferences
                 ORDER BY id DESC
                 LIMIT ?
@@ -784,6 +819,7 @@ class Database:
         confidence: float = 0.9,
         obsidian_path: str = "",
         embedding: list[float] | None = None,
+        fuente: str = "agente",
     ) -> dict[str, Any]:
         """Store an atomic Zettelkasten fact with bi-temporal history (ADD / UPDATE / REINFORCE)."""
         now = _utc_now_iso()
@@ -793,6 +829,7 @@ class Database:
         clean_tags = json.dumps([str(t).strip().lower() for t in (tags or []) if str(t).strip()], ensure_ascii=False)
         clean_emb = json.dumps([float(x) for x in (embedding or [])])
         clean_conf = max(0.1, min(1.0, float(confidence)))
+        clean_fuente = (fuente or "agente").strip().lower()
 
         with self._lock, self._conn:
             existing_same = self._conn.execute(
@@ -813,6 +850,7 @@ class Database:
                     SET evidence_count = ?, confidence = ?, details = CASE WHEN ? != '' THEN ? ELSE details END,
                         tags_json = ?, obsidian_path = CASE WHEN ? != '' THEN ? ELSE obsidian_path END,
                         embedding_json = CASE WHEN ? != '[]' THEN ? ELSE embedding_json END,
+                        fuente = CASE WHEN ? = 'usuario' THEN 'usuario' ELSE fuente END,
                         updated_at = ?
                     WHERE id = ?
                     """,
@@ -826,6 +864,7 @@ class Database:
                         obsidian_path,
                         clean_emb,
                         clean_emb,
+                        clean_fuente,
                         now,
                         int(existing_same["id"]),
                     ),
@@ -840,16 +879,16 @@ class Database:
                 """
                 INSERT INTO semantic_memories
                     (category, fact_key, summary, details, tags_json, confidence, evidence_count, status,
-                     valid_from, valid_until, obsidian_path, embedding_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, 'active', ?, '', ?, ?, ?, ?)
+                     valid_from, valid_until, obsidian_path, embedding_json, created_at, updated_at, fuente)
+                VALUES (?, ?, ?, ?, ?, ?, 1, 'active', ?, '', ?, ?, ?, ?, ?)
                 """,
-                (clean_cat, clean_key, clean_summary, details.strip(), clean_tags, clean_conf, now, obsidian_path, clean_emb, now, now),
+                (clean_cat, clean_key, clean_summary, details.strip(), clean_tags, clean_conf, now, obsidian_path, clean_emb, now, now, clean_fuente),
             )
             new_id = int(cur.lastrowid)
             sup_cur = self._conn.execute(
                 """
                 UPDATE semantic_memories
-                SET status = 'superseded', valid_until = ?, superseded_by_id = ?, updated_at = ?
+                SET status = 'superseded', valid_until = ?, superseded_by_id = ?, superseded_reason = 'actualizacion', updated_at = ?
                 WHERE fact_key = ? AND status = 'active' AND id != ?
                 """,
                 (now, new_id, now, clean_key, new_id),
@@ -875,21 +914,21 @@ class Database:
             d["embedding"] = []
         return d
 
-    def invalidate_semantic_memory(self, memory_id_or_key: str | int) -> int:
+    def invalidate_semantic_memory(self, memory_id_or_key: str | int, reason: str = "") -> int:
         """Bi-temporally expire a semantic memory without deleting audit history."""
         now = _utc_now_iso()
         key = str(memory_id_or_key).strip()
         with self._lock, self._conn:
             if key.isdigit():
                 cur = self._conn.execute(
-                    "UPDATE semantic_memories SET status = 'superseded', valid_until = ?, updated_at = ? WHERE id = ? AND status = 'active'",
-                    (now, now, int(key)),
+                    "UPDATE semantic_memories SET status = 'superseded', valid_until = ?, superseded_reason = ?, updated_at = ? WHERE id = ? AND status = 'active'",
+                    (now, reason, now, int(key)),
                 )
             else:
                 clean_key = key.lower().replace(" ", "_")
                 cur = self._conn.execute(
-                    "UPDATE semantic_memories SET status = 'superseded', valid_until = ?, updated_at = ? WHERE fact_key = ? AND status = 'active'",
-                    (now, now, clean_key),
+                    "UPDATE semantic_memories SET status = 'superseded', valid_until = ?, superseded_reason = ?, updated_at = ? WHERE fact_key = ? AND status = 'active'",
+                    (now, reason, now, clean_key),
                 )
             return cur.rowcount
 
@@ -958,6 +997,7 @@ class Database:
         confidence: float | None,
         embedding: list[float] | None,
         obsidian_path: str,
+        fuente: str | None = None,
     ) -> None:
         """In-place correction made by the user in the note (not a new version)."""
         with self._lock, self._conn:
@@ -967,6 +1007,7 @@ class Database:
                 SET summary = ?, details = ?, category = ?, tags_json = ?,
                     confidence = COALESCE(?, confidence), obsidian_path = ?,
                     embedding_json = CASE WHEN ? != '[]' THEN ? ELSE embedding_json END,
+                    fuente = COALESCE(?, fuente),
                     updated_at = ?
                 WHERE id = ?
                 """,
@@ -979,24 +1020,40 @@ class Database:
                     obsidian_path,
                     json.dumps([float(x) for x in (embedding or [])]),
                     json.dumps([float(x) for x in (embedding or [])]),
+                    fuente,
                     _utc_now_iso(),
                     int(memory_id),
                 ),
             )
 
     def update_preference_from_note(
-        self, pref_id: int, *, scope: str, rule_text: str, reason: str, confidence: float | None
+        self,
+        pref_id: int,
+        *,
+        scope: str,
+        rule_text: str,
+        reason: str,
+        confidence: float | None,
+        fuente: str | None = None,
     ) -> None:
         with self._lock, self._conn:
             self._conn.execute(
                 """
                 UPDATE learned_preferences
                 SET scope = ?, rule_text = ?, reason = CASE WHEN ? != '' THEN ? ELSE reason END,
-                    confidence = COALESCE(?, confidence), updated_at = ?
+                    confidence = COALESCE(?, confidence), fuente = COALESCE(?, fuente), updated_at = ?
                 WHERE id = ?
                 """,
-                (scope, rule_text.strip(), reason.strip(), reason.strip(), confidence, _utc_now_iso(), int(pref_id)),
+                (scope, rule_text.strip(), reason.strip(), reason.strip(), confidence, fuente, _utc_now_iso(), int(pref_id)),
             )
+
+    def get_semantic_memory(self, memory_id: int) -> dict[str, Any]:
+        """One semantic memory row by id (any status), without its embedding; ``{}`` if missing."""
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM semantic_memories WHERE id = ?", (int(memory_id),)).fetchone()
+        item = self._hydrate_semantic_memory(row)
+        item.pop("embedding", None)
+        return item
 
 
     def get_session_tts_mode(self, session_id: str) -> str | None:
@@ -1489,26 +1546,43 @@ class Database:
         reminder_id: int | None = None,
         event_uid: str = "",
         link_path: str = "",
+        push: bool = True,
+        urgency: int = 0,
+        topic: str = "",
+        dedupe_key: str = "",
     ) -> dict[str, Any]:
+        """Insert an inbox row. ``push=False`` skips the listeners (web push) for queued/inbox-only items.
+
+        ``urgency``/``topic``/``dedupe_key`` are set by the attention policy (0 = unclassified).
+        """
         now = _utc_now_iso()
         with self._lock, self._conn:
             cur = self._conn.execute(
                 """
                 INSERT INTO notifications
-                    (title, body, kind, source_agent, reminder_id, event_uid, link_path, is_read, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+                    (title, body, kind, source_agent, reminder_id, event_uid, link_path, is_read, created_at,
+                     urgency, topic, dedupe_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
                 """,
-                (title.strip(), body.strip(), kind, source_agent, reminder_id, event_uid, link_path, now),
+                (
+                    title.strip(), body.strip(), kind, source_agent, reminder_id, event_uid, link_path, now,
+                    int(urgency), topic.strip(), dedupe_key.strip(),
+                ),
             )
             nid = int(cur.lastrowid)
             row = self._conn.execute("SELECT * FROM notifications WHERE id = ?", (nid,)).fetchone()
         notification = dict(row) if row else {"id": nid, "title": title, "body": body}
+        if push:
+            self.push_notification(notification)
+        return notification
+
+    def push_notification(self, notification: dict[str, Any]) -> None:
+        """Run the notification listeners (web push) for an inbox row, outside the DB lock."""
         for listener in self._notification_listeners:
             try:
                 listener(notification)
             except Exception:  # noqa: BLE001 - a delivery failure must never break the inbox
                 logging.getLogger(__name__).exception("Notification listener failed")
-        return notification
 
     def has_event_notification(self, event_uid: str) -> bool:
         if not event_uid.strip():
@@ -1523,8 +1597,10 @@ class Database:
     def list_notifications(self, limit: int = 40) -> dict[str, Any]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM notifications ORDER BY is_read ASC, id DESC LIMIT ?",
-                (limit,),
+                "SELECT * FROM notifications "
+                "WHERE snoozed_until IS NULL OR snoozed_until = '' OR snoozed_until <= ? "
+                "ORDER BY is_read ASC, id DESC LIMIT ?",
+                (datetime.now(timezone.utc).isoformat(), limit),
             ).fetchall()
             unread_row = self._conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE is_read = 0").fetchone()
         return {

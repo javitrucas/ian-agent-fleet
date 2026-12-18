@@ -55,6 +55,25 @@ def _parse(value: str) -> datetime | None:
 
 
 class TravelArrivalPrompt:
+    # Optional src.core.attention.AttentionPolicy (None = notify the inbox directly, as before).
+    attention: Any | None = None
+
+    def set_attention(self, policy: Any | None) -> None:
+        self.attention = policy
+
+    def _notify(self, *, title: str, body: str, event_uid: str) -> dict[str, Any]:
+        if self.attention is None:
+            return self.db.create_notification(
+                title=title, body=body, kind="location", source_agent="orchestrator", event_uid=event_uid
+            )
+        res = self.attention.notify(
+            topic="ubicacion", urgency=2, title=title, body=body, kind="location",
+            source_agent="orchestrator", event_uid=event_uid, telegram=False,
+        )
+        return res.get("notification") or (
+            self.db.get_notification(int(res["notification_id"])) if res.get("notification_id") else {}
+        )
+
     def __init__(self, db: Database, calendar_service: Any, now_fn: Any = None) -> None:
         self.db = db
         self.calendar_service = calendar_service
@@ -91,7 +110,7 @@ class TravelArrivalPrompt:
                 continue
             self.db.mark_external_event_processed(event_key=key, source="travel_arrival", summary=str(ev.get("title"))[:100])
             created.append(
-                self.db.create_notification(
+                self._notify(
                     title=f"📍 ¿Ya estás en {trip['dest']}?",
                     body=(
                         f"Tu {trip['kind']} a {trip['dest']} ya ha llegado"
@@ -99,8 +118,6 @@ class TravelArrivalPrompt:
                         + ". Dime dónde vas a estar (por ejemplo «estoy en Granada») y actualizo tu hora local, "
                         "el tiempo y las programaciones."
                     ),
-                    kind="location",
-                    source_agent="orchestrator",
                     event_uid=key,
                 )
             )

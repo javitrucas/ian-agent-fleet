@@ -142,6 +142,21 @@ class ExpenseAutofillService:
 
     timezone_name = DynamicTimezone()
 
+    # Optional src.core.attention.AttentionPolicy (None = notify the inbox directly, as before).
+    attention: Any | None = None
+
+    def set_attention(self, policy: Any | None) -> None:
+        self.attention = policy
+
+    def _notify(self, title: str, body: str, urgency: int) -> None:
+        if self.attention is not None:
+            self.attention.notify(
+                topic="gastos", urgency=urgency, title=title, body=body, kind="finance",
+                source_agent="finance", telegram=False,
+            )
+        else:
+            self.db.create_notification(title=title, body=body, kind="finance", source_agent="finance")
+
     def __init__(
         self,
         db: Database,
@@ -383,7 +398,7 @@ class ExpenseAutofillService:
                 f"💸 Tienes {n} {'pago' if n == 1 else 'pagos'} sin apuntar hoy ({format_eur(total)}). "
                 f"Toca para {'revisarlo y lo apunto' if n == 1 else 'revisarlos y los apunto'} yo."
             )
-            self.db.create_notification(title="Gastos sin apuntar", body=body, kind="finance", source_agent="finance")
+            self._notify("Gastos sin apuntar", body, 2)
             return {
                 "status": "ok",
                 "outcome": "proposed",
@@ -395,11 +410,10 @@ class ExpenseAutofillService:
             }
 
         if not payments and not rows_today:
-            self.db.create_notification(
-                title="¿Gastos de hoy?",
-                body="Hoy no has apuntado ningún gasto. ¿Gastaste algo? Cuéntamelo en el chat y lo apunto.",
-                kind="finance",
-                source_agent="finance",
+            self._notify(
+                "¿Gastos de hoy?",
+                "Hoy no has apuntado ningún gasto. ¿Gastaste algo? Cuéntamelo en el chat y lo apunto.",
+                3,
             )
             return {"status": "ok", "outcome": "nudged", "day": day}
 

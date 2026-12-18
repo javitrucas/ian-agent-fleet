@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextvars
 import logging
 import threading
 import time
@@ -10,6 +9,8 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
+
+from src.core import job_executor
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ class AgentJobRecord:
     is_subagent: bool = False
     role_name: str = ""
     model_name: str = ""
-    status: str = "running"  # "running" | "done" | "error" | "confirmation_required" | "cancelled"
+    status: str = "running"  # "queued" | "running" | "done" | "error" | "confirmation_required" | "cancelled"
     current_tool: str = ""
     started_at: str = field(default_factory=_now_iso)
     started_mono: float = field(default_factory=time.monotonic)
@@ -138,12 +139,12 @@ class LiveAgentTracker:
             return []
         with self._db.transaction() as conn:
             rows = conn.execute(
-                "SELECT * FROM background_jobs WHERE status = 'running' ORDER BY started_at"
+                "SELECT * FROM background_jobs WHERE status IN ('running', 'queued') ORDER BY started_at"
             ).fetchall()
             if rows:
                 conn.execute(
                     "UPDATE background_jobs SET status = 'interrupted', finished_at = ?, "
-                    "error = 'El servicio se reinició mientras la tarea corría.' WHERE status = 'running'",
+                    "error = 'El servicio se reinició mientras la tarea corría.' WHERE status IN ('running', 'queued')",
                     (_now_iso(),),
                 )
         return [dict(r) | {"status": "interrupted"} for r in rows]
@@ -160,8 +161,12 @@ class LiveAgentTracker:
         role_name: str = "",
         model_name: str = "",
         job_id: str | None = None,
+        status: str = "running",
     ) -> str:
         jid = job_id or f"job_{uuid.uuid4().hex[:10]}"
+        if is_subagent:
+            # Cancelling the parent must also stop the subagents it launched.
+            job_executor.register_child(jid, job_executor.current_job_var.get())
         rec = AgentJobRecord(
             job_id=jid,
             session_id=session_id,
@@ -172,6 +177,7 @@ class LiveAgentTracker:
             is_subagent=is_subagent,
             role_name=role_name,
             model_name=model_name,
+            status=status,
         )
         with self._lock:
             self._jobs[jid] = rec
@@ -224,6 +230,7 @@ class LiveAgentTracker:
             rec.status = status
             rec.current_tool = ""
             rec.finished_at = _now_iso()
+            job_executor.forget(job_id)
             rec.duration_ms = max(0, round((time.monotonic() - rec.started_mono) * 1000))
             rec.reply_preview = (reply or "").strip()[:800]
             rec.error = (error or "").strip()[:400]
@@ -237,7 +244,8 @@ class LiveAgentTracker:
             if rec is None:
                 return False
             rec.cancel_requested = True
-            if rec.status == "running":
+            job_executor.request_cancel(job_id)
+            if rec.status in {"running", "queued"}:
                 rec.status = "cancelled"
                 rec.finished_at = _now_iso()
                 rec.duration_ms = max(0, round((time.monotonic() - rec.started_mono) * 1000))
@@ -267,8 +275,21 @@ class LiveAgentTracker:
                 if len(items) >= limit:
                     break
             running = [r.to_dict() for r in items if r.status == "running"]
+            queued = [r.to_dict() for r in items if r.status == "queued"]
             recent = [r.to_dict() for r in items]
-        return {"running": running, "recent": recent}
+        return {"running": running, "queued": queued, "recent": recent}
+
+    def mark_running(self, job_id: str) -> bool:
+        """A queued job got a worker. False if it was cancelled while waiting."""
+        with self._lock:
+            rec = self._jobs.get(job_id)
+            if rec is None or rec.cancel_requested:
+                return False
+            rec.status = "running"
+            rec.started_mono = time.monotonic()
+            rec.started_at = _now_iso()
+        self._journal(rec)
+        return True
 
     def submit_background(
         self,
@@ -293,11 +314,14 @@ class LiveAgentTracker:
             is_subagent=is_subagent,
             role_name=role_name,
             model_name=model_name,
+            status="queued",
         )
 
-        ctx = contextvars.copy_context()
-
         def _worker() -> None:
+            if not self.mark_running(job_id):
+                self.finish_job(job_id, status="cancelled")
+                return
+            token = job_executor.current_job_var.set(job_id)
             try:
                 outcome = runner_fn(job_id)
                 confs = outcome.get("pending_confirmations") or []
@@ -318,12 +342,11 @@ class LiveAgentTracker:
                 logger.exception("Error ejecutando tarea asíncrona (%s) para %s", job_id, agent_name)
                 if not self.is_cancelled(job_id):
                     self.finish_job(job_id, status="error", error=str(exc))
+            finally:
+                job_executor.current_job_var.reset(token)
+                job_executor.forget(job_id)
 
-        threading.Thread(
-            target=lambda: ctx.run(_worker),
-            daemon=True,
-            name=f"bg-{agent_name}-{job_id[-6:]}",
-        ).start()
+        job_executor.background_executor.submit(_worker, priority=job_executor.PRIORITY_DEFAULT)
         return job_id
 
     def _prune_locked(self) -> None:

@@ -79,6 +79,24 @@ def _infer_area(rel_path: str, meta: dict[str, Any]) -> str:
 class VaultGardenerService:
     """Runs nightly memory/daily consolidation ('Sleep Cycle') and weekly Obsidian vault gardening."""
 
+    # Optional src.core.attention.AttentionPolicy (None = notify the inbox directly, as before).
+    attention: Any | None = None
+
+    def set_attention(self, policy: Any | None) -> None:
+        self.attention = policy
+
+    def _notify(self, *, topic: str, title: str, body: str, kind: str, event_uid: str, link_path: str) -> None:
+        """Diary / gardening summaries are P4: inbox only, never a push."""
+        if self.attention is not None:
+            self.attention.notify(
+                topic=topic, urgency=4, title=title, body=body, kind=kind, source_agent="librarian",
+                event_uid=event_uid, link_path=link_path, telegram=False,
+            )
+        else:
+            self.db.create_notification(
+                title=title, body=body, kind=kind, source_agent="librarian", event_uid=event_uid, link_path=link_path
+            )
+
     def __init__(
         self,
         *,
@@ -240,7 +258,11 @@ class VaultGardenerService:
         except Exception:  # noqa: BLE001 - consolidation must not break the nightly summary
             logger.exception("Fallo deduplicando la memoria")
             dedupe = {"merged": 0}
-        memory_res = {**memory_res, "facts_merged": int(dedupe.get("merged", 0))}
+        memory_res = {
+            **memory_res,
+            "facts_merged": int(dedupe.get("merged", 0)),
+            "merge_ids": [int(i) for i in (dedupe.get("merge_ids") or [])],
+        }
         if self.directory is not None:
             try:
                 nightly = self.directory.nightly()
@@ -304,6 +326,10 @@ class VaultGardenerService:
             f"| Finanzas ({day_iso[:7]}) | Gasto acumulado del mes: {total_spent} € |" if total_spent != "N/D" else "| Finanzas | Sin datos |",
             f"| Memoria | {memory_res['facts_saved']} dato(s) inferidos (confianza baja, revisables) |",
         ]
+        if memory_res["merge_ids"]:
+            # Ids go in the diary so a bad merge can be found and undone (`undo_merge`).
+            ids = ", ".join(f"#{i}" for i in memory_res["merge_ids"][:20])
+            lines.append(f"| Consolidación | {memory_res['facts_merged']} fusión(es) de pistas ({ids}) · reversibles |")
         if events_list:
             lines.extend(["", "### Agenda"])
             for ev in events_list[:8]:
@@ -343,11 +369,11 @@ class VaultGardenerService:
             summary=summary_line[:140],
             metadata={"daily_path": daily_path, **memory_res},
         )
-        self.db.create_notification(
+        self._notify(
+            topic="diario",
             title=f"🌙 Resumen nocturno ({day_iso})",
             body=summary_line,
             kind="sleep_cycle",
-            source_agent="librarian",
             event_uid=f"auto:{event_key}",
             link_path=daily_path,
         )
@@ -442,11 +468,11 @@ class VaultGardenerService:
             summary=summary_msg[:140],
             metadata={"normalized": normalized_count, "links_created": links_created, "mocs": mocs_updated},
         )
-        self.db.create_notification(
+        self._notify(
+            topic="jardineria",
             title="🌿 Jardinería de Obsidian completada",
             body=summary_msg,
             kind="vault_gardening",
-            source_agent="librarian",
             event_uid=f"auto:{week_key}" if not force else "",
             link_path=mocs_updated[0] if mocs_updated else "",
         )

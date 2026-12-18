@@ -483,8 +483,14 @@ class TransactiveDirectory:
 
     # ------------------------------------------------------------------ recordar
 
-    def recordar(self, consulta: str, max_resultados: int = 6) -> dict[str, Any]:
-        """Ask the members that know: search the vault stores, point to the external ones."""
+    def recordar(
+        self, consulta: str, max_resultados: int = 6, incluir_historico: bool = False, a_fecha: str = ""
+    ) -> dict[str, Any]:
+        """Ask the members that know: search the vault stores, point to the external ones.
+
+        ``incluir_historico`` also returns pistas and rules that are no longer valid (marked ``vigente: false``);
+        ``a_fecha`` (AAAA-MM-DD) returns what was valid that day.
+        """
         started = time.perf_counter()
         q = (consulta or "").strip()
         if not q:
@@ -528,22 +534,33 @@ class TransactiveDirectory:
 
         # 2) Agentic memory: rules and pistas above the relevance threshold.
         try:
-            found = self.memory_store.search_memories(q, top_k=6).get("matches") or []
+            found = (
+                self.memory_store.search_memories(
+                    q, top_k=6, include_superseded=bool(incluir_historico), as_of=str(a_fecha or "")
+                ).get("matches")
+                or []
+            )
             q_vec = self.memory_store._compute_embedding(q)
             min_score = 0.36 if len(q_vec) == len(local_semantic_vector("")) else 0.70
             for item in found:
                 if float(item.get("score") or 0) < min_score:
                     continue
                 if item.get("memory_type") == "preference":
-                    respuestas.append({
+                    answer = {
                         "tipo": _KIND_REGLA, "miembro": "reglas", "fuente": f"{REGLAS_DIR}/{item.get('key')}",
                         "texto": str(item.get("text") or ""), "confirmado": True, "score": float(item["score"]),
-                    })
+                    }
                 else:
-                    respuestas.append({
+                    answer = {
                         "tipo": _KIND_PISTA, "miembro": "pistas", "fuente": str(item.get("obsidian_path") or PISTAS_DIR),
                         "texto": str(item.get("text") or ""), "confirmado": False, "score": float(item["score"]),
-                    })
+                    }
+                if item.get("vigente") is False:
+                    answer["vigente"] = False
+                    answer["hasta"] = str(item.get("valid_until") or "")[:10]
+                    if item.get("superseded_reason"):
+                        answer["motivo"] = str(item["superseded_reason"])
+                respuestas.append(answer)
         except Exception:  # noqa: BLE001
             logger.debug("Búsqueda en memoria agéntica fallida", exc_info=True)
 
@@ -924,8 +941,12 @@ class TransactiveDirectory:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         expired = []
         for f in self.db.list_semantic_memories(status="active", limit=5000):
-            if int(f.get("evidence_count") or 1) <= 1 and str(f.get("updated_at") or "") < cutoff:
-                res = self.memory_store.invalidate_memory(str(f["fact_key"]), "Sin confirmar en mucho tiempo")
+            if (
+                int(f.get("evidence_count") or 1) <= 1
+                and str(f.get("updated_at") or "") < cutoff
+                and str(f.get("fuente") or "") != "usuario"  # what Javi confirmed does not expire by itself
+            ):
+                res = self.memory_store.invalidate_memory(str(f["fact_key"]), "caducidad")
                 if res.get("status") == "invalidated":
                     expired.append(str(f["fact_key"]))
         return {"expired": expired}
@@ -944,6 +965,10 @@ class TransactiveDirectory:
             out["directorio"] = self.rebuild_notes()
         except Exception:  # noqa: BLE001
             logger.exception("Regenerar el directorio fallido")
+        try:
+            out["perfil"] = self.memory_store.write_profile()
+        except Exception:  # noqa: BLE001
+            logger.exception("Perfil derivado fallido")
         return out
 
     # ------------------------------------------------------------------ tools
@@ -963,6 +988,14 @@ class TransactiveDirectory:
                     "properties": {
                         "consulta": {"type": "string", "description": "Qué quieres recordar, en una frase."},
                         "max_resultados": {"type": "integer", "description": "Máximo de respuestas (por defecto 6)."},
+                        "incluir_historico": {
+                            "type": "boolean",
+                            "description": "También lo que ya no es vigente (para «¿antes dónde vivía?»). Sale marcado `vigente: false`.",
+                        },
+                        "a_fecha": {
+                            "type": "string",
+                            "description": "AAAA-MM-DD: lo que era vigente ese día (preguntas históricas).",
+                        },
                     },
                     "required": ["consulta"],
                 },

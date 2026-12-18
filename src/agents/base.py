@@ -20,6 +20,8 @@ from src.core.agent_catalog import (
 from src.core.agy_bridge_client import is_agy_cli_model, run_agent_via_agy_bridge
 from src.core.antigravity_adapter import is_antigravity_model, run_agent_via_antigravity_sdk
 from src.core.database import Database
+from src.core import job_executor
+from src.core.action_log import current_turn_id_var
 from src.core.confirmations import end_turn_trust, ensure_turn_trust, guard_tools
 from src.core.interfaces import (
     AgentExecutionResult,
@@ -283,9 +285,11 @@ class SpecialistAgent:
 
         token = current_session_var.set(session_id)
         trust_token = ensure_turn_trust()
+        turn_token = current_turn_id_var.set(str(kwargs.get("turn_id") or ""))
         try:
             return self._run_impl(session_id=session_id, **kwargs)
         finally:
+            current_turn_id_var.reset(turn_token)
             end_turn_trust(trust_token)
             current_session_var.reset(token)
 
@@ -438,6 +442,9 @@ class SpecialistAgent:
         # Read-only results already obtained in this run: identical repeat calls reuse them.
         read_cache: dict[str, dict[str, Any]] = {}
         for step in range(max_steps):
+            if job_executor.cancel_requested():
+                final_text = "⏹️ Tarea cancelada."
+                break
             llm_start_ms = tracer.start_offset_ms() if tracer else 0
             llm_t0 = time.perf_counter()
 

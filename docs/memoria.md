@@ -113,3 +113,75 @@ El texto de los antiguos registros pasa a `_ian/Anotaciones/`. Queda en un commi
 
 `--rollback` restaura la base de datos y revierte solo los commits del proceso de memoria; nunca los tuyos.
 Para la vuelta atrás, para antes el contenedor.
+
+## Recuperación híbrida (FTS5 + BM25)
+
+Solo con `MEMORY_MODE=transactiva` y `MEMORY_HYBRID_SEARCH=true` (por defecto). Las embeddings locales de 96
+dimensiones fallan con palabras raras exactas; un índice FTS5 (`memory_fts`, tokenizador `unicode61` sin
+acentos) cubre ese hueco sin RAM extra: vive en disco, dentro de la misma base SQLite.
+
+- `memory_fts` indexa pistas (también las caducadas, para el historial) y reglas: texto, detalle, clave y
+  etiquetas. Lo mantienen disparadores SQL en la misma transacción que la escritura; al arrancar y en la
+  resincronización nocturna se reconstruye entero desde SQLite.
+- `search_memories` y las pistas del prompt construyen dos listas (coseno y BM25) y las fusionan con RRF
+  (k = 60). Solo cuentan las palabras distintivas de la pregunta: 4 letras o más, que no sean de relleno y
+  que aparezcan en pocas memorias.
+- **El suelo de relevancia no cambia**: una memoria entra si pasa el umbral de coseno de siempre (0,36
+  local, 0,70 proveedor) **o** tiene un acierto BM25 en una palabra distintiva. `score` conserva su
+  significado (coseno + bonus por palabra); un acierto BM25 lo sube hasta el suelo, así `recordar` no cambia.
+  Una pregunta sin palabras en común sigue sin devolver nada.
+- El Diario (`_ian/Diario/*.md`) se indexa en `diary_fts` (solo los archivos que cambian). `recall_recent_days`
+  se comporta igual que antes; si ningún día de la ventana menciona el tema, busca por BM25 en todo el diario
+  («¿cuándo hablé de X?»).
+- Si SQLite no trae FTS5 se desactiva solo y queda la búsqueda anterior.
+
+## Validez temporal y sustitución
+
+Con `MEMORY_CONTRADICTIONS=true` (por defecto), al guardar una pista se buscan las pistas vigentes de su
+categoría con coseno ≥ 0,82 y texto distinto (o con la misma clave):
+
+- Si la antigua **no está confirmada** y su confianza es ≤ a la nueva, queda sustituida: `estado: caducada`,
+  `vigente_hasta`, `sustituida_por` y `motivo` en su nota (`contradiccion` si solo se parecen; `actualizacion`
+  si es casi el mismo texto; `fusion`, `caducidad`, `usuario` o `invalidada` en los otros casos).
+- Si la antigua **la confirmó Javi** (la escribió, la corrigió en Obsidian o puso `fuente: usuario`), no se
+  toca ni se guarda la nueva: la herramienta devuelve `status: "conflict"` con las dos para que Ian se lo
+  cuente. Si la antigua es más fiable que la nueva, conviven y el resultado lo dice (`similares_mas_fiables`).
+- El historial sigue consultable: `search_memories(include_superseded=True)` y `as_of="AAAA-MM-DD"`
+  (`recordar(incluir_historico=True, a_fecha=...)`) devuelven también lo caducado, marcado `vigente: false`.
+  Por defecto solo sale lo vigente.
+- Las pistas caducadas por el paso del tiempo no afectan a las confirmadas.
+
+## Procedencia (`fuente`)
+
+Cada pista y cada regla lleva `fuente` (en la nota y en SQLite): `usuario`, `inferido` (trabajo nocturno),
+`herramienta`, `web` o `agente`. Solo `usuario` está confirmada. Se pasa a `usuario` cuando Javi corrige el
+texto de la nota, cuando pone `fuente: usuario` a mano o cuando crea la nota él. Una línea `fuente` antigua en
+una nota nunca degrada algo que ya confirmó. La nota muestra «Pista confirmada por Javi».
+
+Nada que venga de la web, del correo o de una herramienta pasa a **Reglas** sin Javi: en un turno que ha leído
+contenido externo, `save_preference` devuelve `status: "needs_user_confirmation"` y no escribe nada (las
+pistas sí se guardan, con `fuente: web`/`herramienta`).
+
+## Consolidación reversible
+
+`dedupe_facts` (cada noche) fusiona pistas casi idénticas (coseno ≥ 0,93) conservando la confirmada o la de
+más evidencia. Ahora cada fusión:
+
+- deja `superseded_by_id` y `motivo: fusion` en la pista retirada y suma su evidencia a la que se queda;
+- se apunta en `memory_merge_log` (`id`, `kept_id`, `dropped_id`, `similarity`, `merged_at`, `undone_at`);
+- reescribe las notas en **un solo commit**;
+- aparece en el resumen del Diario con su número y sus ids (`#12, #13`).
+
+`list_merges(limit)` las lista y `undo_merge(merge_id)` reactiva la pista retirada, le devuelve su nota y resta
+la evidencia que se le sumó a la otra. No se puede deshacer si la pista cambió después de la fusión.
+
+## Perfil derivado y fechas relativas
+
+Cada noche (`directorio.nightly()`) se escribe `_ian/Perfil.md`: las pistas vigentes por categoría, con
+confianza, si están confirmadas, desde cuándo y un enlace a su nota; más las reglas. Sin LLM, y solo se
+reescribe si cambia (una noche tranquila no genera commit). Es un resumen: se corrige en la pista o la regla.
+
+`recall_recent_days` entiende «ayer», «anteayer», «hoy», «esta semana», «la semana pasada», «este mes», «el
+mes pasado», «hace N días/semanas/meses», «en octubre» y «octubre de 2025»: esos días sustituyen a la
+ventana de `days`. Lo que quede de la pregunta filtra por tema; si nada coincide se devuelven los días igualmente
+(`tema_sin_coincidencias`), porque palabras como «hicimos» no son un tema.

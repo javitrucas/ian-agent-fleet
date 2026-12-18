@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.core.database import Database
 from src.core.interfaces import ToolSpec
+from src.core.schedule_gate import SILENT_SENTINEL, evaluate_gate, is_silent_reply
 from src.core.user_location import DynamicTimezone, effective_timezone
 
 logger = logging.getLogger(__name__)
@@ -559,6 +560,32 @@ class ScheduleService:
     def set_runner(self, runner: Runner | None) -> None:
         self.runner = runner
 
+    # Optional attention policy (src/core/attention.py): when absent, deliveries behave as before.
+    attention: Any | None = None
+    # Providers for the pre-LLM gates in params["gate"] (see src/core/schedule_gate.py).
+    gate_providers: dict[str, Callable[[], Any]] = {}
+
+    def set_attention(self, policy: Any | None) -> None:
+        self.attention = policy
+
+    def set_gate_providers(
+        self,
+        *,
+        calendar_events_today: Callable[[], Any] | None = None,
+        new_important_emails: Callable[[], Any] | None = None,
+        open_commitments: Callable[[], Any] | None = None,
+    ) -> None:
+        """Bind the cheap callables the gates use (events today / new important emails / open commitments)."""
+        self.gate_providers = {
+            k: v
+            for k, v in {
+                "calendar_events_today": calendar_events_today,
+                "new_important_emails": new_important_emails,
+                "open_commitments": open_commitments,
+            }.items()
+            if v is not None
+        }
+
     def register_system_task(self, key: str, task: SystemTask) -> None:
         self.system_tasks[key] = task
 
@@ -1023,8 +1050,41 @@ class ScheduleService:
             return {"status": "error", "error": "No hay ningún ejecutor de agentes configurado."}
         return dict(self.runner(sched) or {})
 
+    def _gate_skip_reason(self, sched: dict[str, Any], trigger: str) -> str:
+        """Reason to skip this scheduled run before calling the LLM ('' = run). Only timer-driven prompt runs."""
+        params = sched.get("params") or {}
+        gate = str(params.get("gate") or "").strip()
+        if not gate or trigger != "schedule" or sched.get("action") == "system":
+            return ""
+        try:
+            res = evaluate_gate(gate, **self.gate_providers)
+        except Exception:  # noqa: BLE001 - never lose a run to a gate bug
+            logger.exception("Schedule %s gate error", sched.get("id"))
+            return ""
+        return "" if res.run else (res.reason or "Puerta cerrada.")
+
+    def _finish_skipped(self, sched: dict[str, Any], run_id: int, trigger: str, reason: str) -> None:
+        now_iso = _iso(self.now_fn())
+        summary = _trim(reason, 240)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE agent_schedule_runs SET finished_at = ?, status = 'skipped', summary = ? WHERE id = ?",
+                (now_iso, summary, run_id),
+            )
+            conn.execute(
+                "UPDATE agent_schedules SET last_run_at = ?, last_status = 'skipped', last_summary = ?, updated_at = ? "
+                "WHERE id = ?",
+                (now_iso, summary, now_iso, sched["id"]),
+            )
+        if sched["kind"] == "once" and trigger == "schedule":
+            self._finish_once(sched["id"])
+
     def _execute(self, sched, run_id, trigger, send_fn, loop) -> None:  # type: ignore[no-untyped-def]
         error = ""
+        skip_reason = self._gate_skip_reason(sched, trigger)
+        if skip_reason:
+            self._finish_skipped(sched, run_id, trigger, skip_reason)
+            return
         try:
             result = self._call_target(sched)
         except Exception as exc:  # noqa: BLE001 - recorded on the run row
@@ -1067,10 +1127,26 @@ class ScheduleService:
 
         if sched.get("action") == "system":
             return  # built-in automations already notify on their own (only the run history is recorded)
+        if (
+            (sched.get("params") or {}).get("silent_if_nothing")
+            and status == "ok"
+            and not pending
+            and is_silent_reply(reply)
+        ):
+            if trigger == "schedule":
+                # Recorded in the history, but nothing to tell the user.
+                with self.db.transaction() as conn:
+                    conn.execute("UPDATE agent_schedule_runs SET summary = ? WHERE id = ?", ("Sin novedad.", run_id))
+                    conn.execute("UPDATE agent_schedules SET last_summary = ? WHERE id = ?", ("Sin novedad.", sched["id"]))
+                return
+            reply = "Sin novedad."
         body = reply or (f"No se pudo completar: {error}" if status == "error" else summary)
         if pending:
             lines = [f"• {p.get('summary_text') or p.get('action_type') or 'acción'}" for p in pending]
             body += "\n\n⚠️ Necesita tu confirmación:\n" + "\n".join(lines) + "\nPídemelo en el chat para ejecutarlo."
+        if self.attention is not None and (sched.get("deliver_web") or (sched.get("deliver_telegram") and send_fn is None)):
+            self._deliver_via_attention(sched, run_id, body, result, send_fn, loop)
+            return
         # Telegram-only schedules still reach the app when proactive Telegram is off.
         if sched.get("deliver_web") or (sched.get("deliver_telegram") and send_fn is None):
             try:
@@ -1086,6 +1162,43 @@ class ScheduleService:
         if sched.get("deliver_telegram") and send_fn is not None:
             tg_text = str(result.get("telegram_text") or "").strip() or f"⏰ {sched['name']}\n\n{body}"
             self._send_telegram(send_fn, _trim(tg_text, TELEGRAM_MAX_CHARS), loop)
+
+    def _deliver_via_attention(
+        self,
+        sched: dict[str, Any],
+        run_id: int,
+        body: str,
+        result: dict[str, Any],
+        send_fn: Callable[[str], Any] | None,
+        loop: asyncio.AbstractEventLoop | None,
+    ) -> None:
+        """Schedule results go through the attention policy (P2 unless ``params["urgency"]`` says otherwise)."""
+        params = sched.get("params") or {}
+        wants_tg = bool(sched.get("deliver_telegram") and send_fn is not None)
+        tg_text = ""
+        if wants_tg:
+            tg_text = _trim(
+                str(result.get("telegram_text") or "").strip() or f"⏰ {sched['name']}\n\n{body}", TELEGRAM_MAX_CHARS
+            )
+        try:
+            res = self.attention.notify(
+                topic=f"schedule:{sched['id']}",
+                urgency=params.get("urgency", 2),
+                title=f"⏰ {sched['name']}",
+                body=_trim(body, 2000) or "(sin respuesta)",
+                kind="schedule",
+                source_agent=str(sched.get("agent") or "orchestrator"),
+                event_uid=f"schedule:{sched['id']}:{run_id}",
+                dedupe_key=f"schedule:{sched['id']}:{run_id}",
+                telegram=wants_tg,
+                telegram_text=tg_text or None,
+                caller_delivers_telegram=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Schedule attention delivery failed: %s", exc)
+            return
+        if wants_tg and res.get("telegram_due"):
+            self._send_telegram(send_fn, tg_text, loop)  # type: ignore[arg-type]
 
     @staticmethod
     def _send_telegram(send_fn: Callable[[str], Any], text: str, loop: asyncio.AbstractEventLoop | None) -> None:
@@ -1359,6 +1472,11 @@ def build_scheduled_prompt(schedule: dict[str, Any], now_local: datetime, *, tim
     if agent != "orchestrator" and agent in AGENT_LABELS:
         label = AGENT_LABELS[agent]
         lines.append(f"Delega esta tarea en {label} (`delegate_to_{agent}`) y entrégame su resultado.")
+    if (schedule.get("params") or {}).get("silent_if_nothing"):
+        lines.append(
+            f"Si no hay nada nuevo o relevante que contar, responde únicamente `{SILENT_SENTINEL}` "
+            "(no se le avisará al usuario)."
+        )
     lines += ["", "Tarea:", str(schedule.get("prompt") or "").strip()]
     return "\n".join(lines)
 
