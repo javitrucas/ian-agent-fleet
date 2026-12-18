@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useMemo, useState } from "react";
 import { Info } from "lucide-react";
-import { useDocumentTheme } from "../../hooks/useDocumentTheme";
+import { useDocumentTheme, useDocumentThemeKey } from "../../hooks/useDocumentTheme";
+import { readCssVar } from "../../utils/design";
 
 const EChartsArtifact = lazy(() => import("./EChartsArtifact"));
 
@@ -62,7 +63,49 @@ const TOKENS = {
   },
 } as const;
 
-type ThemeTokens = (typeof TOKENS)[keyof typeof TOKENS];
+interface ThemeTokens {
+  series: readonly string[];
+  soft: string;
+  muted: string;
+  text: string;
+  surface: string;
+  diverging: readonly string[];
+  sequential: readonly string[];
+}
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** `a` mezclado con `b` (t = peso de `a`), en hex; si no son hex, devuelve `a`. */
+function mixHex(a: string, b: string, t: number): string {
+  const ra = hexToRgb(a);
+  const rb = hexToRgb(b);
+  if (!ra || !rb) return a;
+  const c = ra.map((v, i) => Math.round(v * t + rb[i] * (1 - t)));
+  return `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Teatro conserva su paleta exacta; los demás diseños leen los tokens del tema activo. */
+function tokensFor(themeKey: string, scheme: "light" | "dark"): ThemeTokens {
+  if (themeKey.startsWith("teatro:")) return TOKENS[scheme];
+  const series = [1, 2, 3, 4, 5, 6].map((i) => readCssVar(`--chart-${i}`, TOKENS[scheme].series[i - 1]));
+  const surface = readCssVar("--artifact-canvas", TOKENS[scheme].surface);
+  const text = readCssVar("--chart-label", TOKENS[scheme].text);
+  const rgb = hexToRgb(series[0]);
+  return {
+    series,
+    soft: rgb ? `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.2)` : TOKENS[scheme].soft,
+    muted: readCssVar("--chart-tick", TOKENS[scheme].muted),
+    text,
+    surface,
+    diverging: [series[4], mixHex(surface, text, 0.9), series[0]],
+    sequential: [mixHex(surface, series[0], 0.9), mixHex(surface, series[0], 0.55), series[0], mixHex(series[0], text, 0.7)],
+  };
+}
 
 function resolveTokens(value: unknown, t: ThemeTokens): unknown {
   if (typeof value === "string" && value.startsWith("$")) {
@@ -105,7 +148,7 @@ const KpiStrip: React.FC<{ kpis: AnalysisKpi[] }> = ({ kpis }) => (
     {kpis.slice(0, kpis.length > 4 ? 4 : kpis.length).map((k, i) => (
       <div
         key={`${k.label}-${i}`}
-        className="rounded-xl px-3 py-2 border border-fg/8 bg-fg/[0.03] min-w-0"
+        className="art-kpi rounded-xl px-3 py-2 border border-fg/8 bg-fg/[0.03] min-w-0"
         title={k.hint || undefined}
       >
         <div className="text-[10px] uppercase tracking-[0.08em] text-fg-2 truncate">{k.label}</div>
@@ -193,6 +236,7 @@ interface AnalysisArtifactProps {
 
 export const AnalysisArtifact: React.FC<AnalysisArtifactProps> = ({ payload, title, height }) => {
   const theme = useDocumentTheme();
+  const themeKey = useDocumentThemeKey();
   const data = payload as AnalysisPayload;
   const charts = Array.isArray(data.charts) ? data.charts : [];
   const kpis = Array.isArray(data.kpis) ? data.kpis : [];
@@ -202,8 +246,8 @@ export const AnalysisArtifact: React.FC<AnalysisArtifactProps> = ({ payload, tit
   const active = charts[Math.min(tab, Math.max(0, charts.length - 1))];
 
   const resolved = useMemo(
-    () => (active ? (resolveTokens(active.option, TOKENS[theme]) as Record<string, unknown>) : null),
-    [active, theme],
+    () => (active ? (resolveTokens(active.option, tokensFor(themeKey, theme)) as Record<string, unknown>) : null),
+    [active, theme, themeKey],
   );
   const chartHeight = height ? Math.max(active?.height ?? 320, height - 120) : active?.height ?? 320;
   const tabsId = useMemo(() => `ana-${Math.random().toString(36).slice(2, 8)}`, []);
@@ -229,7 +273,7 @@ export const AnalysisArtifact: React.FC<AnalysisArtifactProps> = ({ payload, tit
                 aria-selected={selected}
                 aria-controls={`${tabsId}-panel`}
                 onClick={() => setTab(i)}
-                className={`pressable shrink-0 px-2.5 py-1 rounded-lg text-[11.5px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                className={`art-tab pressable shrink-0 px-2.5 py-1 rounded-lg text-[11.5px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
                   selected
                     ? "bg-amber-500/15 border-amber-400/30 text-fg"
                     : "border-transparent text-fg-2 hover:text-fg hover:bg-fg/[0.05]"
@@ -250,7 +294,7 @@ export const AnalysisArtifact: React.FC<AnalysisArtifactProps> = ({ payload, tit
         >
           <Suspense fallback={<div style={{ height: chartHeight }} className="flex items-center justify-center text-xs text-fg-3">Cargando gráfica…</div>}>
             <EChartsArtifact
-              key={`${tab}-${theme}`}
+              key={`${tab}-${themeKey}`}
               payload={{ option: resolved }}
               title={`${title} · ${active.title}`}
               height={chartHeight}

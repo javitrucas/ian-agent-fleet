@@ -1,0 +1,1191 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   tokens.css — los 10 temas de color de la web (generado a partir de las demos aprobadas).
+
+   Contrato (docs/rediseno-vision-juguete.md):
+     <html data-design="teatro|vision|juguete" data-theme="…" data-scheme="light|dark">
+   Cada tema redefine TODOS los tokens semánticos de abajo; los componentes solo usan estos tokens
+   (y las utilidades text-fg, bg-surface, border-line…). Valores en hex/rgba: los lee JS (gráficas, canvas).
+
+   Teatro (oscuro/claro) conserva exactamente los valores originales; su bloque oscuro es también
+   el de `:root`, así que cualquier token que falte en otro tema cae a Terciopelo.
+
+   Molas (--mola-*): ian = Orquestador, val = Valencia (ingeniero), nat = Natalia (analista),
+   eli = Elias (navegador). Por agente: -body (cuerpo) · -eyes (ojos y boca) · -tile (fondo de tarjeta)
+   · -ink (texto sobre la tesela) · -fg (color de texto/acento sobre el lienzo).
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+@layer base {
+  /* Teatro · Terciopelo (oscuro) — valores originales, intactos. */
+  :root,
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --bg-canvas: #100f14;
+    --text-primary: #f6f1e7;
+    --text-secondary: #b9b0a2;
+    --text-muted: #8a8174;
+    --glass-bg: rgba(24, 22, 30, 0.8);
+    --glass-border: rgba(246, 241, 231, 0.11);
+    --drawer-bg: rgba(20, 18, 26, 0.94);
+    --dropdown-bg: rgba(24, 22, 30, 0.97);
+    --surface-subtle: rgba(246, 241, 231, 0.04);
+    --surface-select: #18161e;
+    --border-subtle: rgba(246, 241, 231, 0.1);
+    --border-strong: rgba(246, 241, 231, 0.18);
+    --artifact-canvas: #14121a;
+
+    --orb-bg: rgba(18, 16, 23, 0.92);
+    --halo-edge: rgba(16, 15, 20, 0);
+    --stage-spot: rgba(232, 155, 72, 0.15);
+    --stage-spot-edge: rgba(223, 108, 79, 0.05);
+    --stage-arc: rgba(246, 241, 231, 0.075);
+    --accent-amber: #e89b48;
+    --accent-terracotta: #df6c4f;
+
+    --chart-grid: rgba(246, 241, 231, 0.07);
+    --chart-label: #f6f1e7;
+    --chart-tick: #b9b0a2;
+    --chart-bar-track: rgba(246, 241, 231, 0.08);
+    --chart-1: #e89b48;
+    --chart-2: #df6c4f;
+    --chart-3: #e6ba73;
+    --chart-4: #63a389;
+    --chart-5: #8b7eb8;
+    --chart-6: #788496;
+
+    --ink-cyan: #f4c686;
+    --ink-sky: #93c5fd;
+    --ink-emerald: #6ee7b7;
+    --ink-rose: #fda4af;
+    --ink-amber: #fde68a;
+    --ink-indigo: #c4b5fd;
+    --well-bg: rgba(0, 0, 0, 0.26);
+    --scrollbar-thumb: rgba(246, 241, 231, 0.14);
+    --scrollbar-thumb-hover: rgba(246, 241, 231, 0.28);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #f6f1e7;
+    --on-primary: #100f14;
+    --accent-fill: #e89b48;
+    --on-accent-fill: #1c1917;
+    --focus-ring: #e89b48;
+    --field-1: #100f14;
+    --field-2: #100f14;
+    --field-sky: none;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --code-bg: rgba(16, 15, 20, 0.86);
+    --code-fg: #f6f1e7;
+    --md-th-bg: rgba(232, 155, 72, 0.08);
+    --shadow-rgb: 0, 0, 0;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #2c2018;
+    --mola-ian-eyes: #f6f1e7;
+    --mola-ian-tile: #2a2119;
+    --mola-ian-ink: #fde68a;
+    --mola-ian-fg: #e89b48;
+    --mola-val-body: #272238;
+    --mola-val-eyes: #ddd6fe;
+    --mola-val-tile: #231f33;
+    --mola-val-ink: #ede9fe;
+    --mola-val-fg: #a78bfa;
+    --mola-nat-body: #33212a;
+    --mola-nat-eyes: #fecdd3;
+    --mola-nat-tile: #2e1e24;
+    --mola-nat-ink: #ffe4e6;
+    --mola-nat-fg: #fb7185;
+    --mola-eli-body: #17302f;
+    --mola-eli-eyes: #ccfbf1;
+    --mola-eli-tile: #16292a;
+    --mola-eli-ink: #f0fdfa;
+    --mola-eli-fg: #2dd4bf;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #f6f1e7;
+    --mola-hi-p: 0%;
+    --mola-lo: #100f14;
+    --mola-lo-p: 0%;
+    --mola-halo: 18;
+    --mola-rim: rgba(246, 241, 231, 0.18);
+  }
+
+  /* Teatro · Alabastro (claro) — valores originales, intactos. */
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg-canvas: #f7f4ee;
+    --text-primary: #1c1917;
+    --text-secondary: #57534e;
+    --text-muted: #78716c;
+    --glass-bg: rgba(255, 252, 246, 0.88);
+    --glass-border: rgba(28, 25, 23, 0.11);
+    --drawer-bg: rgba(250, 247, 240, 0.97);
+    --dropdown-bg: rgba(255, 252, 247, 0.98);
+    --surface-subtle: rgba(28, 25, 23, 0.045);
+    --surface-select: #faf7f0;
+    --border-subtle: rgba(28, 25, 23, 0.11);
+    --border-strong: rgba(28, 25, 23, 0.22);
+    --artifact-canvas: #faf7f0;
+
+    --orb-bg: #fcf9f2;
+    --halo-edge: rgba(247, 244, 238, 0);
+    --stage-spot: rgba(217, 119, 6, 0.14);
+    --stage-spot-edge: rgba(194, 65, 12, 0.04);
+    --stage-arc: rgba(28, 25, 23, 0.12);
+    --accent-amber: #c27422;
+    --accent-terracotta: #c25338;
+
+    --chart-grid: rgba(28, 25, 23, 0.09);
+    --chart-label: #1c1917;
+    --chart-tick: #57534e;
+    --chart-bar-track: rgba(28, 25, 23, 0.08);
+    --chart-1: #c27422;
+    --chart-2: #c25338;
+    --chart-3: #b38333;
+    --chart-4: #2b7a5b;
+    --chart-5: #645896;
+    --chart-6: #57534e;
+
+    --ink-cyan: #9a5514;
+    --ink-sky: #0369a1;
+    --ink-emerald: #047857;
+    --ink-rose: #be123c;
+    --ink-amber: #9a5514;
+    --ink-indigo: #4338ca;
+    --well-bg: rgba(28, 25, 23, 0.05);
+    --scrollbar-thumb: rgba(28, 25, 23, 0.18);
+    --scrollbar-thumb-hover: rgba(28, 25, 23, 0.34);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #1c1917;
+    --on-primary: #f7f4ee;
+    --accent-fill: #c27422;
+    --on-accent-fill: #ffffff;
+    --focus-ring: #c27422;
+    --field-1: #f7f4ee;
+    --field-2: #f7f4ee;
+    --field-sky: none;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --code-bg: rgba(16, 15, 20, 0.86);
+    --code-fg: #f6f1e7;
+    --md-th-bg: rgba(232, 155, 72, 0.08);
+    --shadow-rgb: 38, 28, 18;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #f6e7d2;
+    --mola-ian-eyes: #b45309;
+    --mola-ian-tile: #f3e3cb;
+    --mola-ian-ink: #7c3a06;
+    --mola-ian-fg: #b45309;
+    --mola-val-body: #e4defa;
+    --mola-val-eyes: #7c3aed;
+    --mola-val-tile: #e8e2f7;
+    --mola-val-ink: #4c1d95;
+    --mola-val-fg: #7c3aed;
+    --mola-nat-body: #fbdde2;
+    --mola-nat-eyes: #e11d48;
+    --mola-nat-tile: #f8dfe3;
+    --mola-nat-ink: #9f1239;
+    --mola-nat-fg: #e11d48;
+    --mola-eli-body: #d3f2ec;
+    --mola-eli-eyes: #0f766e;
+    --mola-eli-tile: #d8f0eb;
+    --mola-eli-ink: #115e59;
+    --mola-eli-fg: #0f766e;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 0%;
+    --mola-lo: #e9dcc6;
+    --mola-lo-p: 0%;
+    --mola-halo: 14;
+    --mola-rim: rgba(28, 25, 23, 0.12);
+  }
+
+  /* Visión · Alba — perla clara, luz cálida de ámbar. */
+  [data-theme="alba"] {
+    color-scheme: light;
+    --bg-canvas: #eeeef5;
+    --text-primary: #14141d;
+    --text-secondary: #464659;
+    --text-muted: #5a5a70;
+    --glass-bg: rgba(255, 255, 255, 0.6);
+    --glass-border: rgba(26, 26, 60, 0.12);
+    --drawer-bg: rgba(255, 255, 255, 0.8);
+    --dropdown-bg: rgba(255, 255, 255, 0.92);
+    --surface-subtle: rgba(26, 26, 60, 0.055);
+    --surface-select: #f6f6fa;
+    --border-subtle: rgba(26, 26, 60, 0.12);
+    --border-strong: rgba(26, 26, 60, 0.22);
+    --artifact-canvas: #f8f8fc;
+
+    --orb-bg: #fbfbfe;
+    --halo-edge: rgba(238, 238, 245, 0);
+    --stage-spot: rgba(240, 162, 58, 0.2);
+    --stage-spot-edge: rgba(141, 108, 240, 0.06);
+    --stage-arc: rgba(26, 26, 60, 0.12);
+    --accent-amber: #2f46d8;
+    --accent-terracotta: #b8481f;
+
+    --chart-grid: rgba(26, 26, 60, 0.09);
+    --chart-label: #14141d;
+    --chart-tick: #464659;
+    --chart-bar-track: rgba(26, 26, 60, 0.09);
+    --chart-1: #2f46d8;
+    --chart-2: #d9693f;
+    --chart-3: #1f9d8a;
+    --chart-4: #e2a22b;
+    --chart-5: #a35a9c;
+    --chart-6: #8a93a8;
+
+    --ink-cyan: #2a3fc4;
+    --ink-sky: #0b5cab;
+    --ink-emerald: #0f6a40;
+    --ink-rose: #b3263f;
+    --ink-amber: #2a3fc4;
+    --ink-indigo: #5a3ec2;
+    --well-bg: rgba(26, 26, 60, 0.05);
+    --scrollbar-thumb: rgba(26, 26, 60, 0.2);
+    --scrollbar-thumb-hover: rgba(26, 26, 60, 0.36);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #16161f;
+    --on-primary: #ffffff;
+    --accent-fill: #2f46d8;
+    --on-accent-fill: #ffffff;
+    --focus-ring: #2f46d8;
+    --field-1: #f1f1f7;
+    --field-2: #e4e2ee;
+    --field-sky: linear-gradient(180deg, rgba(255, 255, 255, 0.5), transparent 40%);
+    --scrim: rgba(20, 20, 44, 0.34);
+    --code-bg: #1c1d30;
+    --code-fg: #ecedf8;
+    --md-th-bg: rgba(47, 70, 216, 0.08);
+    --shadow-rgb: 40, 38, 84;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #f0a23a;
+    --mola-ian-eyes: #fffaf0;
+    --mola-ian-tile: #fcecd8;
+    --mola-ian-ink: #8a5200;
+    --mola-ian-fg: #8a5200;
+    --mola-val-body: #8d6cf0;
+    --mola-val-eyes: #fffaf0;
+    --mola-val-tile: #e8e2fc;
+    --mola-val-ink: #5a3ec2;
+    --mola-val-fg: #5a3ec2;
+    --mola-nat-body: #ee5b80;
+    --mola-nat-eyes: #fffaf0;
+    --mola-nat-tile: #fcdee6;
+    --mola-nat-ink: #ad1f4d;
+    --mola-nat-fg: #ad1f4d;
+    --mola-eli-body: #19ad9c;
+    --mola-eli-eyes: #fffaf0;
+    --mola-eli-tile: #d1efeb;
+    --mola-eli-ink: #06625a;
+    --mola-eli-fg: #06625a;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 24%;
+    --mola-lo: #2c1745;
+    --mola-lo-p: 30%;
+    --mola-halo: 44;
+    --mola-rim: rgba(255, 255, 255, 0.5);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #eaedfb;
+    --color-amber-200: #acb5ef;
+    --color-amber-300: #7887e6;
+    --color-amber-400: #2f46d8;
+    --color-amber-500: #2a3fc2;
+    --color-rose-50: #fbeceb;
+    --color-rose-200: #efb5b1;
+    --color-rose-300: #e68680;
+    --color-rose-400: #d8453b;
+    --color-rose-500: #c23e35;
+    --color-emerald-50: #e9f5f0;
+    --color-emerald-200: #a5d8c3;
+    --color-emerald-300: #6dbf9e;
+    --color-emerald-400: #1f9d6a;
+    --color-emerald-500: #1c8d5f;
+    --color-sky-50: #eaf2fb;
+    --color-sky-200: #acccef;
+    --color-sky-300: #78ace6;
+    --color-sky-400: #2f7fd8;
+    --color-sky-500: #2a72c2;
+    --color-indigo-50: #f4f0fe;
+    --color-indigo-200: #d1c4f9;
+    --color-indigo-300: #b59ff5;
+    --color-indigo-400: #8d6cf0;
+    --color-indigo-500: #7f61d8;
+    --color-orange-50: #fbf0ec;
+    --color-orange-200: #f0c3b2;
+    --color-orange-300: #e69e82;
+    --color-orange-400: #d9693f;
+    --color-orange-500: #c35f39;
+    --color-slate-950: #ffffff;
+  }
+
+  /* Visión · Medianoche — tinta índigo donde las luces brillan. */
+  [data-theme="medianoche"] {
+    color-scheme: dark;
+    --bg-canvas: #0a0c18;
+    --text-primary: #f4f5fb;
+    --text-secondary: #d3d6e7;
+    --text-muted: #b6bad2;
+    --glass-bg: rgba(30, 33, 56, 0.6);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --drawer-bg: rgba(30, 33, 58, 0.84);
+    --dropdown-bg: rgba(34, 37, 62, 0.95);
+    --surface-subtle: rgba(255, 255, 255, 0.065);
+    --surface-select: #1b1e34;
+    --border-subtle: rgba(255, 255, 255, 0.14);
+    --border-strong: rgba(255, 255, 255, 0.26);
+    --artifact-canvas: #161830;
+
+    --orb-bg: #1b1e34;
+    --halo-edge: rgba(10, 12, 24, 0);
+    --stage-spot: rgba(255, 180, 69, 0.16);
+    --stage-spot-edge: rgba(154, 125, 255, 0.07);
+    --stage-arc: rgba(255, 255, 255, 0.1);
+    --accent-amber: #a8bbff;
+    --accent-terracotta: #ffb445;
+
+    --chart-grid: rgba(255, 255, 255, 0.09);
+    --chart-label: #f4f5fb;
+    --chart-tick: #d3d6e7;
+    --chart-bar-track: rgba(255, 255, 255, 0.1);
+    --chart-1: #a8bbff;
+    --chart-2: #f0845b;
+    --chart-3: #43d1b9;
+    --chart-4: #f2bd4a;
+    --chart-5: #c58bd0;
+    --chart-6: #98a1bd;
+
+    --ink-cyan: #b9c8ff;
+    --ink-sky: #8ec5ff;
+    --ink-emerald: #6fe0a6;
+    --ink-rose: #ff8f9c;
+    --ink-amber: #b9c8ff;
+    --ink-indigo: #c0b1ff;
+    --well-bg: rgba(0, 0, 0, 0.26);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #f4f5fb;
+    --on-primary: #0c0e1b;
+    --accent-fill: #a8bbff;
+    --on-accent-fill: #0c0e1b;
+    --focus-ring: #a8bbff;
+    --field-1: #0a0c18;
+    --field-2: #151832;
+    --field-sky: radial-gradient(120% 60% at 50% 0, rgba(120, 130, 255, 0.1), transparent 70%);
+    --scrim: rgba(2, 3, 12, 0.6);
+    --code-bg: #1c1d30;
+    --code-fg: #ecedf8;
+    --md-th-bg: rgba(168, 187, 255, 0.1);
+    --shadow-rgb: 0, 0, 10;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #ffb445;
+    --mola-ian-eyes: #fff8ee;
+    --mola-ian-tile: #493c37;
+    --mola-ian-ink: #f4f5fb;
+    --mola-ian-fg: #ffc46b;
+    --mola-val-body: #9a7dff;
+    --mola-val-eyes: #fff8ee;
+    --mola-val-tile: #34315d;
+    --mola-val-ink: #f4f5fb;
+    --mola-val-fg: #c0b1ff;
+    --mola-nat-body: #ff5f8a;
+    --mola-nat-eyes: #fff8ee;
+    --mola-nat-tile: #492b45;
+    --mola-nat-ink: #f4f5fb;
+    --mola-nat-fg: #ff9db7;
+    --mola-eli-body: #2fd4bf;
+    --mola-eli-eyes: #fff8ee;
+    --mola-eli-tile: #1f4250;
+    --mola-eli-ink: #f4f5fb;
+    --mola-eli-fg: #62e6d3;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #d4dbff;
+    --mola-hi-p: 15%;
+    --mola-lo: #05071a;
+    --mola-lo-p: 46%;
+    --mola-halo: 62;
+    --mola-rim: rgba(190, 205, 255, 0.42);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #f6f8ff;
+    --color-amber-200: #dce4ff;
+    --color-amber-300: #c6d3ff;
+    --color-amber-400: #a8bbff;
+    --color-amber-500: #97a8e6;
+    --color-rose-50: #fff4f3;
+    --color-rose-200: #ffd2cf;
+    --color-rose-300: #ffb6b0;
+    --color-rose-400: #ff8f86;
+    --color-rose-500: #e68179;
+    --color-emerald-50: #ecf9f3;
+    --color-emerald-200: #b4e8d0;
+    --color-emerald-300: #85d9b3;
+    --color-emerald-400: #43c58a;
+    --color-emerald-500: #3cb17c;
+    --color-sky-50: #f1f7ff;
+    --color-sky-200: #c5dfff;
+    --color-sky-300: #a1ccff;
+    --color-sky-400: #6fb0ff;
+    --color-sky-500: #649ee6;
+    --color-indigo-50: #f5f2ff;
+    --color-indigo-200: #d7cbff;
+    --color-indigo-300: #bdabff;
+    --color-indigo-400: #9a7dff;
+    --color-indigo-500: #8b71e6;
+    --color-orange-50: #fef3ef;
+    --color-orange-200: #f9cebd;
+    --color-orange-300: #f5af94;
+    --color-orange-400: #f0845b;
+    --color-orange-500: #d87752;
+    --color-slate-950: #090909;
+  }
+
+  /* Visión · Aurora — amanecer coral, redondeada y cálida. */
+  [data-theme="aurora"] {
+    color-scheme: light;
+    --bg-canvas: #fbe6da;
+    --text-primary: #2b1719;
+    --text-secondary: #4d3234;
+    --text-muted: #664546;
+    --glass-bg: rgba(255, 251, 247, 0.62);
+    --glass-border: rgba(90, 30, 20, 0.14);
+    --drawer-bg: rgba(255, 251, 247, 0.82);
+    --dropdown-bg: rgba(255, 252, 249, 0.94);
+    --surface-subtle: rgba(90, 30, 20, 0.055);
+    --surface-select: #fdf3ec;
+    --border-subtle: rgba(90, 30, 20, 0.14);
+    --border-strong: rgba(90, 30, 20, 0.26);
+    --artifact-canvas: #fdf6f0;
+
+    --orb-bg: #fffaf6;
+    --halo-edge: rgba(251, 230, 218, 0);
+    --stage-spot: rgba(245, 154, 43, 0.22);
+    --stage-spot-edge: rgba(234, 74, 111, 0.06);
+    --stage-arc: rgba(90, 30, 20, 0.12);
+    --accent-amber: #b83322;
+    --accent-terracotta: #8a4e00;
+
+    --chart-grid: rgba(90, 30, 20, 0.1);
+    --chart-label: #2b1719;
+    --chart-tick: #4d3234;
+    --chart-bar-track: rgba(90, 30, 20, 0.09);
+    --chart-1: #c43c27;
+    --chart-2: #e8a02a;
+    --chart-3: #1b9a86;
+    --chart-4: #b0508f;
+    --chart-5: #85a05f;
+    --chart-6: #9a8a90;
+
+    --ink-cyan: #a8301f;
+    --ink-sky: #0b5a9c;
+    --ink-emerald: #0a5a33;
+    --ink-rose: #a8203f;
+    --ink-amber: #a8301f;
+    --ink-indigo: #5f3aa3;
+    --well-bg: rgba(90, 30, 20, 0.05);
+    --scrollbar-thumb: rgba(90, 30, 20, 0.2);
+    --scrollbar-thumb-hover: rgba(90, 30, 20, 0.36);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #bd3c2a;
+    --on-primary: #ffffff;
+    --accent-fill: #bd3c2a;
+    --on-accent-fill: #ffffff;
+    --focus-ring: #a8261f;
+    --field-1: #fdeee4;
+    --field-2: #f8d5c8;
+    --field-sky: linear-gradient(0deg, rgba(255, 138, 96, 0.4), transparent 55%);
+    --scrim: rgba(60, 20, 14, 0.36);
+    --code-bg: #1c1d30;
+    --code-fg: #ecedf8;
+    --md-th-bg: rgba(189, 60, 42, 0.09);
+    --shadow-rgb: 120, 50, 30;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #f59a2b;
+    --mola-ian-eyes: #fffaf3;
+    --mola-ian-tile: #fde7cd;
+    --mola-ian-ink: #8a4e00;
+    --mola-ian-fg: #8a4e00;
+    --mola-val-body: #a073d9;
+    --mola-val-eyes: #fffaf3;
+    --mola-val-tile: #ecdff0;
+    --mola-val-ink: #5f3aa3;
+    --mola-val-fg: #5f3aa3;
+    --mola-nat-body: #ea4a6f;
+    --mola-nat-eyes: #fffaf3;
+    --mola-nat-tile: #fbd7db;
+    --mola-nat-ink: #a81f48;
+    --mola-nat-fg: #a81f48;
+    --mola-eli-body: #17a392;
+    --mola-eli-eyes: #fffaf3;
+    --mola-eli-tile: #d1e9e2;
+    --mola-eli-ink: #055c52;
+    --mola-eli-fg: #055c52;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 26%;
+    --mola-lo: #5e1826;
+    --mola-lo-p: 30%;
+    --mola-halo: 48;
+    --mola-rim: rgba(255, 255, 255, 0.6);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #f9ece9;
+    --color-amber-200: #e7b1a9;
+    --color-amber-300: #d98073;
+    --color-amber-400: #c43c27;
+    --color-amber-500: #b03623;
+    --color-rose-50: #fbeceb;
+    --color-rose-200: #efb5b1;
+    --color-rose-300: #e68680;
+    --color-rose-400: #d8453b;
+    --color-rose-500: #c23e35;
+    --color-emerald-50: #e9f5f0;
+    --color-emerald-200: #a5d8c3;
+    --color-emerald-300: #6dbf9e;
+    --color-emerald-400: #1f9d6a;
+    --color-emerald-500: #1c8d5f;
+    --color-sky-50: #eaf2fb;
+    --color-sky-200: #acccef;
+    --color-sky-300: #78ace6;
+    --color-sky-400: #2f7fd8;
+    --color-sky-500: #2a72c2;
+    --color-indigo-50: #f6f1fb;
+    --color-indigo-200: #d9c7f0;
+    --color-indigo-300: #c1a4e6;
+    --color-indigo-400: #a073d9;
+    --color-indigo-500: #9068c3;
+    --color-orange-50: #fdf6ea;
+    --color-orange-200: #f6d9aa;
+    --color-orange-300: #f0c175;
+    --color-orange-400: #e8a02a;
+    --color-orange-500: #d19026;
+    --color-slate-950: #ffffff;
+  }
+
+  /* Visión · Salvia — piedra y verde mineral, display con serif. */
+  [data-theme="salvia"] {
+    color-scheme: light;
+    --bg-canvas: #c4d3c4;
+    --text-primary: #0f2219;
+    --text-secondary: #2c4235;
+    --text-muted: #3a4f42;
+    --glass-bg: rgba(244, 249, 241, 0.64);
+    --glass-border: rgba(15, 50, 30, 0.16);
+    --drawer-bg: rgba(246, 250, 243, 0.84);
+    --dropdown-bg: rgba(246, 250, 243, 0.95);
+    --surface-subtle: rgba(15, 50, 30, 0.07);
+    --surface-select: #e4ede0;
+    --border-subtle: rgba(15, 50, 30, 0.16);
+    --border-strong: rgba(15, 50, 30, 0.28);
+    --artifact-canvas: #eef4eb;
+
+    --orb-bg: #f4f9f1;
+    --halo-edge: rgba(196, 211, 196, 0);
+    --stage-spot: rgba(217, 165, 61, 0.22);
+    --stage-spot-edge: rgba(47, 156, 134, 0.06);
+    --stage-arc: rgba(15, 50, 30, 0.14);
+    --accent-amber: #164b36;
+    --accent-terracotta: #7f3c1c;
+
+    --chart-grid: rgba(15, 50, 30, 0.12);
+    --chart-label: #0f2219;
+    --chart-tick: #2c4235;
+    --chart-bar-track: rgba(15, 50, 30, 0.1);
+    --chart-1: #1d5a41;
+    --chart-2: #c0623d;
+    --chart-3: #2a8f7d;
+    --chart-4: #c99a2e;
+    --chart-5: #8c5a8a;
+    --chart-6: #76847c;
+
+    --ink-cyan: #124530;
+    --ink-sky: #075985;
+    --ink-emerald: #07502c;
+    --ink-rose: #9b2a2a;
+    --ink-amber: #124530;
+    --ink-indigo: #4f48a0;
+    --well-bg: rgba(15, 50, 30, 0.07);
+    --scrollbar-thumb: rgba(15, 50, 30, 0.22);
+    --scrollbar-thumb-hover: rgba(15, 50, 30, 0.4);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #1d4a37;
+    --on-primary: #f4faf2;
+    --accent-fill: #1d5a41;
+    --on-accent-fill: #f4faf2;
+    --focus-ring: #14533a;
+    --field-1: #b3c7b6;
+    --field-2: #d3dfd0;
+    --field-sky: radial-gradient(90% 60% at 20% 0, rgba(255, 255, 240, 0.55), transparent 70%);
+    --scrim: rgba(10, 32, 20, 0.38);
+    --code-bg: #1c1d30;
+    --code-fg: #ecedf8;
+    --md-th-bg: rgba(29, 90, 65, 0.1);
+    --shadow-rgb: 20, 60, 40;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #d9a53d;
+    --mola-ian-eyes: #fbfff6;
+    --mola-ian-tile: #efe8cd;
+    --mola-ian-ink: #7a4d00;
+    --mola-ian-fg: #7a4d00;
+    --mola-val-body: #7f79c2;
+    --mola-val-eyes: #fbfff6;
+    --mola-val-tile: #dddfe8;
+    --mola-val-ink: #4f48a0;
+    --mola-val-fg: #4f48a0;
+    --mola-nat-body: #cf6a85;
+    --mola-nat-eyes: #fbfff6;
+    --mola-nat-tile: #eddcdb;
+    --mola-nat-ink: #a02a50;
+    --mola-nat-fg: #a02a50;
+    --mola-eli-body: #2f9c86;
+    --mola-eli-eyes: #fbfff6;
+    --mola-eli-tile: #cde6dc;
+    --mola-eli-ink: #07574a;
+    --mola-eli-fg: #07574a;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 18%;
+    --mola-lo: #0e2a1b;
+    --mola-lo-p: 36%;
+    --mola-halo: 36;
+    --mola-rim: rgba(255, 255, 255, 0.5);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #e8efec;
+    --color-amber-200: #a5bdb3;
+    --color-amber-300: #6c9484;
+    --color-amber-400: #1d5a41;
+    --color-amber-500: #1a513b;
+    --color-rose-50: #f9ebea;
+    --color-rose-200: #e6b0ac;
+    --color-rose-300: #d67e78;
+    --color-rose-400: #c0392f;
+    --color-rose-500: #ad332a;
+    --color-emerald-50: #e9f3ef;
+    --color-emerald-200: #a5d0be;
+    --color-emerald-300: #6db395;
+    --color-emerald-400: #1f8a5c;
+    --color-emerald-500: #1c7c53;
+    --color-sky-50: #eaf2f8;
+    --color-sky-200: #aac9e3;
+    --color-sky-300: #75a7d1;
+    --color-sky-400: #2a78b8;
+    --color-sky-500: #266ca6;
+    --color-indigo-50: #f2f2f9;
+    --color-indigo-200: #ccc9e7;
+    --color-indigo-300: #aca8d7;
+    --color-indigo-400: #7f79c2;
+    --color-indigo-500: #726daf;
+    --color-orange-50: #f9efec;
+    --color-orange-200: #e6c0b1;
+    --color-orange-300: #d69981;
+    --color-orange-400: #c0623d;
+    --color-orange-500: #ad5837;
+    --color-slate-950: #ffffff;
+  }
+
+  /* Juguete · Crema — papel cálido y tinta marrón. */
+  [data-theme="crema"] {
+    color-scheme: light;
+    --bg-canvas: #f7f0e0;
+    --text-primary: #2b1b0d;
+    --text-secondary: #564335;
+    --text-muted: #6a5647;
+    --glass-bg: #fefbf6;
+    --glass-border: rgba(43, 27, 13, 0.1);
+    --drawer-bg: #fefbf6;
+    --dropdown-bg: #fefbf6;
+    --surface-subtle: rgba(43, 27, 13, 0.055);
+    --surface-select: #f7f1e5;
+    --border-subtle: rgba(43, 27, 13, 0.13);
+    --border-strong: rgba(43, 27, 13, 0.28);
+    --artifact-canvas: #fefbf6;
+
+    --orb-bg: #fefbf6;
+    --halo-edge: rgba(247, 240, 224, 0);
+    --stage-spot: rgba(242, 155, 29, 0.22);
+    --stage-spot-edge: rgba(190, 96, 0, 0.06);
+    --stage-arc: rgba(43, 27, 13, 0.12);
+    --accent-amber: #a45700;
+    --accent-terracotta: #6d47b8;
+
+    --chart-grid: rgba(43, 27, 13, 0.1);
+    --chart-label: #2b1b0d;
+    --chart-tick: #564335;
+    --chart-bar-track: rgba(43, 27, 13, 0.09);
+    --chart-1: #be6000;
+    --chart-2: #cf3452;
+    --chart-3: #6d47b8;
+    --chart-4: #007a7b;
+    --chart-5: #f29b1d;
+    --chart-6: #6a5647;
+
+    --ink-cyan: #8c4400;
+    --ink-sky: #1d4ed8;
+    --ink-emerald: #006b39;
+    --ink-rose: #b31220;
+    --ink-amber: #8c4400;
+    --ink-indigo: #613ea6;
+    --well-bg: rgba(43, 27, 13, 0.05);
+    --scrollbar-thumb: rgba(43, 27, 13, 0.2);
+    --scrollbar-thumb-hover: rgba(43, 27, 13, 0.36);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #2b1b0d;
+    --on-primary: #fbf4e6;
+    --accent-fill: #f29b1d;
+    --on-accent-fill: #301904;
+    --focus-ring: #2f40c2;
+    --field-1: #f7f0e0;
+    --field-2: #ede1cd;
+    --field-sky: none;
+    --scrim: rgba(43, 27, 13, 0.4);
+    --code-bg: #241b2e;
+    --code-fg: #f6efe6;
+    --md-th-bg: rgba(242, 155, 29, 0.14);
+    --shadow-rgb: 64, 39, 18;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #be6000;
+    --mola-ian-eyes: #fef8ea;
+    --mola-ian-tile: #fad27b;
+    --mola-ian-ink: #371801;
+    --mola-ian-fg: #8c4400;
+    --mola-val-body: #6d47b8;
+    --mola-val-eyes: #faf6ff;
+    --mola-val-tile: #deceff;
+    --mola-val-ink: #28174a;
+    --mola-val-fg: #613ea6;
+    --mola-nat-body: #cf3452;
+    --mola-nat-eyes: #fff3f4;
+    --mola-nat-tile: #ffc7ce;
+    --mola-nat-ink: #480c1a;
+    --mola-nat-fg: #b20d3c;
+    --mola-eli-body: #007a7b;
+    --mola-eli-eyes: #eafdfd;
+    --mola-eli-tile: #a3eae9;
+    --mola-eli-ink: #002c2d;
+    --mola-eli-fg: #006364;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 0%;
+    --mola-lo: #000000;
+    --mola-lo-p: 0%;
+    --mola-halo: 0;
+    --mola-rim: rgba(0, 0, 0, 0);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #fcf3e7;
+    --color-amber-200: #f3d09f;
+    --color-amber-300: #ebb364;
+    --color-amber-400: #e08a10;
+    --color-amber-500: #ca7c0e;
+    --color-rose-50: #faeaeb;
+    --color-rose-200: #ecaaaf;
+    --color-rose-300: #e0757e;
+    --color-rose-400: #d02a38;
+    --color-rose-500: #bb2632;
+    --color-emerald-50: #e9f5ef;
+    --color-emerald-200: #a5d7c0;
+    --color-emerald-300: #6dbd99;
+    --color-emerald-400: #1f9a62;
+    --color-emerald-500: #1c8b58;
+    --color-sky-50: #eaf1fb;
+    --color-sky-200: #acc5ef;
+    --color-sky-300: #78a1e6;
+    --color-sky-400: #2f6fd8;
+    --color-sky-500: #2a64c2;
+    --color-indigo-50: #f0edf8;
+    --color-indigo-200: #c5b5e3;
+    --color-indigo-300: #a087d1;
+    --color-indigo-400: #6d47b8;
+    --color-indigo-500: #6240a6;
+    --color-orange-50: #f9efe6;
+    --color-orange-200: #e5bf99;
+    --color-orange-300: #d59859;
+    --color-orange-400: #be6000;
+    --color-orange-500: #ab5600;
+    --color-slate-950: #090909;
+  }
+
+  /* Juguete · Tinta — noche violeta con amarillo vivo. */
+  [data-theme="tinta"] {
+    color-scheme: dark;
+    --bg-canvas: #0d0d19;
+    --text-primary: #f1f1f8;
+    --text-secondary: #c2c3d1;
+    --text-muted: #a2a3b4;
+    --glass-bg: #191928;
+    --glass-border: rgba(241, 241, 248, 0.1);
+    --drawer-bg: #191928;
+    --dropdown-bg: #1d1d2f;
+    --surface-subtle: rgba(241, 241, 248, 0.06);
+    --surface-select: #232336;
+    --border-subtle: rgba(241, 241, 248, 0.13);
+    --border-strong: rgba(241, 241, 248, 0.26);
+    --artifact-canvas: #141422;
+
+    --orb-bg: #05050d;
+    --halo-edge: rgba(13, 13, 25, 0);
+    --stage-spot: rgba(250, 183, 42, 0.14);
+    --stage-spot-edge: rgba(203, 161, 255, 0.06);
+    --stage-arc: rgba(241, 241, 248, 0.1);
+    --accent-amber: #fab72a;
+    --accent-terracotta: #ff809d;
+
+    --chart-grid: rgba(241, 241, 248, 0.09);
+    --chart-label: #f1f1f8;
+    --chart-tick: #c2c3d1;
+    --chart-bar-track: rgba(241, 241, 248, 0.1);
+    --chart-1: #fab72a;
+    --chart-2: #ff809d;
+    --chart-3: #cba1ff;
+    --chart-4: #54e0d8;
+    --chart-5: #83d4ff;
+    --chart-6: #a2a3b4;
+
+    --ink-cyan: #ffc04b;
+    --ink-sky: #83d4ff;
+    --ink-emerald: #61da92;
+    --ink-rose: #ff8079;
+    --ink-amber: #ffc04b;
+    --ink-indigo: #cba1ff;
+    --well-bg: rgba(0, 0, 0, 0.3);
+    --scrollbar-thumb: rgba(241, 241, 248, 0.16);
+    --scrollbar-thumb-hover: rgba(241, 241, 248, 0.3);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #fab72a;
+    --on-primary: #1f1401;
+    --accent-fill: #fab72a;
+    --on-accent-fill: #1f1401;
+    --focus-ring: #83d4ff;
+    --field-1: #0d0d19;
+    --field-2: #07060f;
+    --field-sky: none;
+    --scrim: rgba(1, 1, 5, 0.66);
+    --code-bg: #241b2e;
+    --code-fg: #f6efe6;
+    --md-th-bg: rgba(250, 183, 42, 0.12);
+    --shadow-rgb: 0, 0, 0;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #4f2c00;
+    --mola-ian-eyes: #ffbf3b;
+    --mola-ian-tile: #432700;
+    --mola-ian-ink: #fdecd1;
+    --mola-ian-fg: #ffc04b;
+    --mola-val-body: #382264;
+    --mola-val-eyes: #cba1ff;
+    --mola-val-tile: #301d57;
+    --mola-val-ink: #f1eaff;
+    --mola-val-fg: #d1b0ff;
+    --mola-nat-body: #640c27;
+    --mola-nat-eyes: #ff809d;
+    --mola-nat-tile: #540f22;
+    --mola-nat-ink: #ffe7ea;
+    --mola-nat-fg: #ff9fb1;
+    --mola-eli-body: #003b3b;
+    --mola-eli-eyes: #54e0d8;
+    --mola-eli-tile: #003435;
+    --mola-eli-ink: #d9f5f3;
+    --mola-eli-fg: #67e2da;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 0%;
+    --mola-lo: #000000;
+    --mola-lo-p: 0%;
+    --mola-halo: 0;
+    --mola-rim: rgba(0, 0, 0, 0);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #fff8ea;
+    --color-amber-200: #fde2aa;
+    --color-amber-300: #fcd075;
+    --color-amber-400: #fab72a;
+    --color-amber-500: #e1a526;
+    --color-rose-50: #fff2f2;
+    --color-rose-200: #ffccc9;
+    --color-rose-300: #ffaca8;
+    --color-rose-400: #ff8079;
+    --color-rose-500: #e6736d;
+    --color-emerald-50: #effbf4;
+    --color-emerald-200: #c0f0d3;
+    --color-emerald-300: #98e7b8;
+    --color-emerald-400: #61da92;
+    --color-emerald-500: #57c483;
+    --color-sky-50: #f3fbff;
+    --color-sky-200: #cdeeff;
+    --color-sky-300: #aee3ff;
+    --color-sky-400: #83d4ff;
+    --color-sky-500: #76bfe6;
+    --color-indigo-50: #faf6ff;
+    --color-indigo-200: #ead9ff;
+    --color-indigo-300: #ddc2ff;
+    --color-indigo-400: #cba1ff;
+    --color-indigo-500: #b791e6;
+    --color-orange-50: #fff5ef;
+    --color-orange-200: #ffd9bd;
+    --color-orange-300: #ffc194;
+    --color-orange-400: #ff9f5a;
+    --color-orange-500: #e68f51;
+    --color-slate-950: #090909;
+  }
+
+  /* Juguete · Caramelo — rosa dulce con ciruela y limón. */
+  [data-theme="caramelo"] {
+    color-scheme: light;
+    --bg-canvas: #ffdddf;
+    --text-primary: #3b092f;
+    --text-secondary: #5e2a4e;
+    --text-muted: #764065;
+    --glass-bg: #fff6f6;
+    --glass-border: rgba(59, 9, 47, 0.1);
+    --drawer-bg: #fff6f6;
+    --dropdown-bg: #fff6f6;
+    --surface-subtle: rgba(59, 9, 47, 0.06);
+    --surface-select: #ffe6e6;
+    --border-subtle: rgba(59, 9, 47, 0.14);
+    --border-strong: rgba(59, 9, 47, 0.3);
+    --artifact-canvas: #fff6f6;
+
+    --orb-bg: #fff6f6;
+    --halo-edge: rgba(255, 221, 223, 0);
+    --stage-spot: rgba(248, 194, 13, 0.24);
+    --stage-spot-edge: rgba(183, 0, 44, 0.05);
+    --stage-arc: rgba(59, 9, 47, 0.12);
+    --accent-amber: #9b2c7a;
+    --accent-terracotta: #8a4c00;
+
+    --chart-grid: rgba(59, 9, 47, 0.11);
+    --chart-label: #3b092f;
+    --chart-tick: #5e2a4e;
+    --chart-bar-track: rgba(59, 9, 47, 0.1);
+    --chart-1: #d19c00;
+    --chart-2: #e55d7e;
+    --chart-3: #8f68cb;
+    --chart-4: #32a88e;
+    --chart-5: #561047;
+    --chart-6: #764065;
+
+    --ink-cyan: #8a4c00;
+    --ink-sky: #1e40af;
+    --ink-emerald: #006a3b;
+    --ink-rose: #b7002c;
+    --ink-amber: #8a4c00;
+    --ink-indigo: #5c11a0;
+    --well-bg: rgba(59, 9, 47, 0.05);
+    --scrollbar-thumb: rgba(59, 9, 47, 0.2);
+    --scrollbar-thumb-hover: rgba(59, 9, 47, 0.36);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #561047;
+    --on-primary: #ffeeed;
+    --accent-fill: #f8c20d;
+    --on-accent-fill: #3b092f;
+    --focus-ring: #5c11a0;
+    --field-1: #ffdddf;
+    --field-2: #ffc7cd;
+    --field-sky: none;
+    --scrim: rgba(59, 9, 47, 0.42);
+    --code-bg: #241b2e;
+    --code-fg: #f6efe6;
+    --md-th-bg: rgba(248, 194, 13, 0.18);
+    --shadow-rgb: 96, 25, 78;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #460d38;
+    --mola-ian-eyes: #ffe042;
+    --mola-ian-tile: #fdca3a;
+    --mola-ian-ink: #3b092f;
+    --mola-ian-fg: #6f285c;
+    --mola-val-body: #460d38;
+    --mola-val-eyes: #e3c5ff;
+    --mola-val-tile: #caacff;
+    --mola-val-ink: #3b092f;
+    --mola-val-fg: #602782;
+    --mola-nat-body: #460d38;
+    --mola-nat-eyes: #ffbccc;
+    --mola-nat-tile: #ff9fb4;
+    --mola-nat-ink: #3b092f;
+    --mola-nat-fg: #920037;
+    --mola-eli-body: #460d38;
+    --mola-eli-eyes: #84ffe0;
+    --mola-eli-tile: #7be9cd;
+    --mola-eli-ink: #3b092f;
+    --mola-eli-fg: #005745;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 0%;
+    --mola-lo: #000000;
+    --mola-lo-p: 0%;
+    --mola-halo: 0;
+    --mola-rim: rgba(0, 0, 0, 0);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #f6ebf3;
+    --color-amber-200: #dcadd0;
+    --color-amber-300: #c67ab3;
+    --color-amber-400: #a8338a;
+    --color-amber-500: #972e7c;
+    --color-rose-50: #fae7eb;
+    --color-rose-200: #ed9fb0;
+    --color-rose-300: #e1647f;
+    --color-rose-400: #d1103a;
+    --color-rose-500: #bc0e34;
+    --color-emerald-50: #e9f5ef;
+    --color-emerald-200: #a5d7c0;
+    --color-emerald-300: #6dbd99;
+    --color-emerald-400: #1f9a62;
+    --color-emerald-500: #1c8b58;
+    --color-sky-50: #ebeffa;
+    --color-sky-200: #b0bfec;
+    --color-sky-300: #7f97e0;
+    --color-sky-400: #3a5fd0;
+    --color-sky-500: #3456bb;
+    --color-indigo-50: #f2ecf9;
+    --color-indigo-200: #cab2e7;
+    --color-indigo-300: #a982d9;
+    --color-indigo-400: #7a3fc4;
+    --color-indigo-500: #6e39b0;
+    --color-orange-50: #f9f0e6;
+    --color-orange-200: #e7c399;
+    --color-orange-300: #d79e59;
+    --color-orange-400: #c26a00;
+    --color-orange-500: #af5f00;
+    --color-slate-950: #ffffff;
+  }
+
+  /* Juguete · Mono — blanco y negro con un toque naranja. */
+  [data-theme="mono"] {
+    color-scheme: light;
+    --bg-canvas: #e9e9e9;
+    --text-primary: #090909;
+    --text-secondary: #353535;
+    --text-muted: #4a4a4a;
+    --glass-bg: #fcfcfc;
+    --glass-border: rgba(9, 9, 9, 0.85);
+    --drawer-bg: #fcfcfc;
+    --dropdown-bg: #fcfcfc;
+    --surface-subtle: rgba(9, 9, 9, 0.06);
+    --surface-select: #eeeeee;
+    --border-subtle: rgba(9, 9, 9, 0.3);
+    --border-strong: rgba(9, 9, 9, 0.85);
+    --artifact-canvas: #fcfcfc;
+
+    --orb-bg: #fcfcfc;
+    --halo-edge: rgba(233, 233, 233, 0);
+    --stage-spot: rgba(255, 98, 26, 0.16);
+    --stage-spot-edge: rgba(255, 98, 26, 0.04);
+    --stage-arc: rgba(9, 9, 9, 0.2);
+    --accent-amber: #a33200;
+    --accent-terracotta: #090909;
+
+    --chart-grid: rgba(9, 9, 9, 0.14);
+    --chart-label: #090909;
+    --chart-tick: #353535;
+    --chart-bar-track: rgba(9, 9, 9, 0.12);
+    --chart-1: #090909;
+    --chart-2: #ff621a;
+    --chart-3: #707070;
+    --chart-4: #be0000;
+    --chart-5: #b0b0b0;
+    --chart-6: #4a4a4a;
+
+    --ink-cyan: #a33200;
+    --ink-sky: #353535;
+    --ink-emerald: #090909;
+    --ink-rose: #be0000;
+    --ink-amber: #a33200;
+    --ink-indigo: #353535;
+    --well-bg: rgba(9, 9, 9, 0.06);
+    --scrollbar-thumb: rgba(9, 9, 9, 0.4);
+    --scrollbar-thumb-hover: rgba(9, 9, 9, 0.7);
+
+    /* Nuevos: botón sólido, acento sólido, foco, campo de luz, velo, código */
+    --primary: #090909;
+    --on-primary: #fcfcfc;
+    --accent-fill: #ff621a;
+    --on-accent-fill: #090909;
+    --focus-ring: #be0000;
+    --field-1: #e9e9e9;
+    --field-2: #d7d7d7;
+    --field-sky: none;
+    --scrim: rgba(9, 9, 9, 0.5);
+    --code-bg: #241b2e;
+    --code-fg: #f6efe6;
+    --md-th-bg: rgba(255, 98, 26, 0.16);
+    --shadow-rgb: 0, 0, 0;
+
+    /* Molas: cuerpo · ojos y boca · tesela de tarjeta · tinta sobre la tesela · color de texto/acento */
+    --mola-ian-body: #090909;
+    --mola-ian-eyes: #fcfcfc;
+    --mola-ian-tile: #ff621a;
+    --mola-ian-ink: #090909;
+    --mola-ian-fg: #090909;
+    --mola-val-body: #090909;
+    --mola-val-eyes: #fcfcfc;
+    --mola-val-tile: #d1d1d1;
+    --mola-val-ink: #090909;
+    --mola-val-fg: #090909;
+    --mola-nat-body: #090909;
+    --mola-nat-eyes: #fcfcfc;
+    --mola-nat-tile: #fcfcfc;
+    --mola-nat-ink: #090909;
+    --mola-nat-fg: #090909;
+    --mola-eli-body: #090909;
+    --mola-eli-eyes: #fcfcfc;
+    --mola-eli-tile: #b7b7b7;
+    --mola-eli-ink: #090909;
+    --mola-eli-fg: #090909;
+    /* Material de la mola: luz alta, núcleo hondo, halo (%) y borde de luz */
+    --mola-hi: #ffffff;
+    --mola-hi-p: 0%;
+    --mola-lo: #000000;
+    --mola-lo-p: 0%;
+    --mola-halo: 0;
+    --mola-rim: rgba(0, 0, 0, 0);
+
+    /* Paleta Tailwind remapeada al tema: los colores fijos (amber/rose/emerald/sky/indigo/orange) siguen al tema */
+    --color-amber-50: #ffefe8;
+    --color-amber-200: #ffc0a3;
+    --color-amber-300: #ff996a;
+    --color-amber-400: #ff621a;
+    --color-amber-500: #e65817;
+    --color-rose-50: #f9e6e6;
+    --color-rose-200: #e59999;
+    --color-rose-300: #d55959;
+    --color-rose-400: #be0000;
+    --color-rose-500: #ab0000;
+    --color-emerald-50: #e6e6e6;
+    --color-emerald-200: #9d9d9d;
+    --color-emerald-300: #5f5f5f;
+    --color-emerald-400: #090909;
+    --color-emerald-500: #080808;
+    --color-sky-50: #ededed;
+    --color-sky-200: #b7b7b7;
+    --color-sky-300: #898989;
+    --color-sky-400: #4a4a4a;
+    --color-sky-500: #434343;
+    --color-indigo-50: #ededed;
+    --color-indigo-200: #b7b7b7;
+    --color-indigo-300: #898989;
+    --color-indigo-400: #4a4a4a;
+    --color-indigo-500: #434343;
+    --color-orange-50: #ffefe8;
+    --color-orange-200: #ffc0a3;
+    --color-orange-300: #ff996a;
+    --color-orange-400: #ff621a;
+    --color-orange-500: #e65817;
+    --color-slate-950: #090909;
+  }
+}

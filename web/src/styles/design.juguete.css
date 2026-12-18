@@ -1,0 +1,230 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   design.juguete.css — diseño «Juguete»: teselas cálidas, opacas y muy redondeadas (bento).
+
+   Reglas de diseño (forma, material, tipografía y base de controles). Los colores de cada tema
+   (Crema · Tinta · Caramelo · Mono) viven en tokens.css. Todo aquí cuelga de
+   `[data-design="juguete"]`; sin capa (@layer) a propósito: gana a las utilidades de Tailwind.
+
+   Principios de la demo aprobada (design-demos/juguete.html):
+   · Tesela opaca + sombra suave con desplazamiento (sin blur de cristal); en Mono, borde de tinta.
+   · Radios muy generosos que cambian con el tema (Caramelo el más redondo, Mono el más recto).
+   · Controles en píldora, tipografía redondeada y gruesa en los títulos, números tabulares.
+   · Selección = relleno de tinta (primary); el acento brillante se reserva para lo que invita a actuar.
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+html[data-design="juguete"] {
+  /* Tipografía: ui-rounded con respaldo a pilas del sistema (sin peticiones). */
+  --font-ui: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Hiragino Maru Gothic ProN", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Forma: radios de la demo para Crema (r-xl 34 · r-l 26 · r-m 18 · r-s 12). */
+  --radius-tile: 26px;
+  --radius-control: 18px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: var(--radius-control);
+  --radius-2xl: var(--radius-tile);
+  --radius-3xl: calc(var(--radius-tile) + 8px);
+
+  /* Material: tesela opaca. El borde solo existe en Mono (tinta de 1,5 px). */
+  --material-bg: var(--glass-bg);
+  --material-blur: 0px;
+  --material-blur-sm: 0px;
+  --tile-border-w: 0px;
+  --shadow-tile: 0 2px 4px rgba(var(--shadow-rgb), 0.07), 0 16px 30px -18px rgba(var(--shadow-rgb), 0.4);
+  --shadow-float: 0 4px 8px rgba(var(--shadow-rgb), 0.08), 0 30px 50px -22px rgba(var(--shadow-rgb), 0.5);
+
+  /* Muelles con rebote juguetón */
+  --motion-spring-soft: linear(0, 0.028, 0.095, 0.183, 0.279, 0.376, 0.467, 0.551, 0.625, 0.691, 0.747, 0.794, 0.834, 0.867, 0.894, 0.916, 0.934, 0.949, 0.96, 0.969, 0.977, 0.982, 0.987, 0.99, 0.993, 0.995, 1);
+  --motion-spring-soft-duration: 520ms;
+  --motion-spring-snappy: linear(0, 0.035, 0.121, 0.232, 0.353, 0.471, 0.581, 0.678, 0.76, 0.828, 0.882, 0.924, 0.955, 0.978, 0.994, 1.004, 1.011, 1.014, 1.015, 1.015, 1.014, 1.012, 1.01, 1.008, 1.007, 1.005, 1);
+  --motion-spring-snappy-duration: 380ms;
+  --motion-spring-bouncy: linear(0, 0.057, 0.196, 0.375, 0.562, 0.734, 0.878, 0.988, 1.063, 1.107, 1.125, 1.124, 1.11, 1.088, 1.065, 1.042, 1.022, 1.007, 0.995, 0.988, 0.985, 0.984, 0.985, 0.988, 0.991, 0.994, 1);
+  --motion-spring-bouncy-duration: 600ms;
+}
+
+/* Formas y sombras por tema */
+html[data-design="juguete"][data-theme="tinta"] {
+  --radius-tile: 24px;
+  --radius-control: 16px;
+  --shadow-tile: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 20px 36px -22px rgba(0, 0, 0, 0.8);
+  --shadow-float: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 34px 60px -26px rgba(0, 0, 0, 0.9);
+}
+html[data-design="juguete"][data-theme="caramelo"] {
+  --radius-tile: 32px;
+  --radius-control: 22px;
+}
+html[data-design="juguete"][data-theme="mono"] {
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-ui);
+  --radius-tile: 14px;
+  --radius-control: 10px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --tile-border-w: 1.5px;
+  --shadow-tile: none;
+  --shadow-float: none;
+}
+
+/* ── Base: papel liso, texto redondeado ──────────────────────────────────────────────────────── */
+html[data-design="juguete"] {
+  background: var(--field-1);
+}
+html[data-design="juguete"] body {
+  background-color: var(--field-1);
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+html[data-design="juguete"] .font-display,
+html[data-design="juguete"] h1,
+html[data-design="juguete"] h2,
+html[data-design="juguete"] h3 {
+  font-family: var(--font-display);
+  font-variation-settings: normal;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+html[data-design="juguete"] .font-mono-tabular,
+html[data-design="juguete"] .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+html[data-design="juguete"] ::selection {
+  background: color-mix(in srgb, var(--accent-fill) 55%, transparent);
+  color: var(--text-primary);
+}
+html[data-design="juguete"] { accent-color: var(--primary); }
+html[data-design="juguete"] input,
+html[data-design="juguete"] textarea { caret-color: var(--accent-fill); }
+html[data-design="juguete"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-design="juguete"] ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 9px;
+}
+html[data-design="juguete"] :focus-visible { outline-color: var(--focus-ring); }
+
+/* ── Material: teselas opacas ────────────────────────────────────────────────────────────────── */
+html[data-design="juguete"] .glass-pill,
+html[data-design="juguete"] .glass-drawer,
+html[data-design="juguete"] .glass-dropdown {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-width: var(--tile-border-w);
+  border-style: solid;
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-tile);
+}
+html[data-design="juguete"] .glass-pill { background: var(--material-bg); }
+html[data-design="juguete"] .glass-dropdown,
+html[data-design="juguete"] .glass-pill.shadow-2xl,
+html[data-design="juguete"] .glass-drawer.shadow-2xl,
+html[data-design="juguete"] .glass-dropdown.shadow-2xl { box-shadow: var(--shadow-float); }
+html[data-design="juguete"] .glass-drawer { border-left-width: var(--tile-border-w); }
+
+@media (min-width: 768px) {
+  html[data-design="juguete"] .drawer-panel {
+    top: 12px;
+    bottom: 12px;
+    right: 12px;
+    height: auto;
+    width: calc(100% - 24px);
+    border-radius: var(--radius-3xl);
+    overflow: hidden;
+  }
+  html[data-design="juguete"] .drawer-panel[data-state="closed"] {
+    transform: translate3d(calc(100% + 24px), 0, 0);
+  }
+}
+html[data-design="juguete"] .drawer-backdrop,
+html[data-design="juguete"] .modal-backdrop { background: var(--scrim); }
+html[data-design="juguete"] .modal-panel[data-state="open"] {
+  transition-duration: 380ms;
+  transition-timing-function: var(--motion-spring-snappy);
+}
+
+/* ── Controles (ganchos semánticos de components/ui/kit.tsx) ────────────────────────────────── */
+html[data-design="juguete"] .pressable {
+  transition:
+    transform var(--motion-spring-snappy-duration) var(--motion-spring-snappy),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    opacity 180ms ease;
+}
+html[data-design="juguete"] .pressable:active:not(:disabled) { transform: scale(0.95); }
+
+html[data-design="juguete"] .ui-btn {
+  border-radius: 999px;
+  border-width: var(--tile-border-w);
+  border-color: var(--text-primary);
+  font-weight: 700;
+}
+html[data-design="juguete"] .ui-btn--primary { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+html[data-design="juguete"] .ui-btn--secondary {
+  background: color-mix(in srgb, var(--text-primary) 9%, var(--glass-bg));
+  color: var(--text-primary);
+}
+html[data-design="juguete"] .ui-btn--ghost { background: transparent; color: var(--text-secondary); border-color: transparent; }
+html[data-design="juguete"] .ui-btn--danger {
+  background: color-mix(in srgb, var(--ink-rose) 14%, var(--glass-bg));
+  color: var(--ink-rose);
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-design="juguete"] .ui-btn--primary:hover { filter: brightness(1.08); }
+  html[data-design="juguete"] .ui-btn--secondary:hover { background: color-mix(in srgb, var(--text-primary) 16%, var(--glass-bg)); }
+  html[data-design="juguete"] .ui-btn--ghost:hover { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
+  html[data-design="juguete"] .ui-btn--danger:hover { background: color-mix(in srgb, var(--ink-rose) 22%, var(--glass-bg)); }
+}
+html[data-design="juguete"] .ui-icon-btn { border-radius: 999px; }
+
+html[data-design="juguete"] .ui-seg {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px;
+  background: var(--surface-subtle);
+}
+html[data-design="juguete"] .ui-seg__opt { border-radius: 999px; font-weight: 700; }
+html[data-design="juguete"] .ui-seg__opt[aria-selected="true"] {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+  box-shadow: none;
+}
+html[data-design="juguete"] .ui-seg__opt[aria-selected="true"] .font-mono-tabular { color: inherit; }
+
+html[data-design="juguete"] .ui-card {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+}
+html[data-design="juguete"] .ui-option {
+  border-width: var(--tile-border-w);
+  border-color: var(--glass-border);
+  background: var(--surface-select);
+}
+html[data-design="juguete"] .ui-option[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent-fill) 22%, var(--surface-select));
+  box-shadow: inset 0 0 0 2.5px var(--text-primary);
+}
+html[data-design="juguete"] .ui-icon-tile { border-color: transparent; }
+
+/* ── Contenido de chat / markdown ────────────────────────────────────────────────────────────── */
+html[data-design="juguete"] .chat-markdown pre { border-radius: var(--radius-control); border-color: transparent; }
+html[data-design="juguete"] .chat-markdown table { border-radius: var(--radius-control); border-color: var(--border-subtle); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="juguete"] {
+    --motion-spring-soft: ease-out;
+    --motion-spring-snappy: ease-out;
+    --motion-spring-bouncy: ease-out;
+    --motion-spring-soft-duration: 160ms;
+    --motion-spring-snappy-duration: 160ms;
+    --motion-spring-bouncy-duration: 160ms;
+  }
+}

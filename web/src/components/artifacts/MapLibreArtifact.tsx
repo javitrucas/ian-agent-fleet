@@ -5,7 +5,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // no emite: sin esto el mapa queda en blanco ("Worker failed to load"). Lo emitimos como asset.
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { ExternalLink, MapPin, Mountain, Navigation } from "lucide-react";
-import { useDocumentTheme } from "../../hooks/useDocumentTheme";
+import { useDocumentTheme, useDocumentThemeKey } from "../../hooks/useDocumentTheme";
+import { readCssVar } from "../../utils/design";
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
@@ -31,11 +32,12 @@ interface MapLibreArtifactProps {
 const CARTO_DARK_STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 const CARTO_LIGHT_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
 
+/** Colores del mapa: salen de los tokens del tema activo (origen · parada · destino · ruta). */
 function roleColor(role?: string): string {
   const r = (role || "stop").toLowerCase();
-  if (r === "origin") return "#34d399";
-  if (r === "destination") return "#df6c4f";
-  return "#e89b48";
+  if (r === "origin") return readCssVar("--ink-emerald", "#34d399");
+  if (r === "destination") return readCssVar("--ink-rose", "#df6c4f");
+  return readCssVar("--accent-amber", "#e89b48");
 }
 
 function escapeHtml(text: string): string {
@@ -71,6 +73,7 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
   height = 320,
 }) => {
   const theme = useDocumentTheme();
+  const themeKey = useDocumentThemeKey();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
 
@@ -146,7 +149,7 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
             filter: ["==", ["geometry-type"], "LineString"],
             layout: { "line-join": "round", "line-cap": "round" },
             paint: {
-              "line-color": theme === "light" ? "#1c1917" : "#100f14",
+              "line-color": theme === "light" ? readCssVar("--text-primary", "#1c1917") : readCssVar("--bg-canvas", "#100f14"),
               "line-opacity": 0.45,
               "line-width": 7,
             },
@@ -160,7 +163,7 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
             filter: ["==", ["geometry-type"], "LineString"],
             layout: { "line-join": "round", "line-cap": "round" },
             paint: {
-              "line-color": "#e89b48",
+              "line-color": readCssVar("--accent-amber", "#e89b48"),
               "line-width": 4,
               "line-opacity": 0.95,
             },
@@ -185,13 +188,13 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
         dot.style.height = "14px";
         dot.style.borderRadius = "9999px";
         dot.style.backgroundColor = roleColor(m.role);
-        dot.style.border = "2px solid #f6f1e7";
+        dot.style.border = `2px solid ${readCssVar("--surface-select", "#f6f1e7")}`;
         dot.style.boxShadow = "0 2px 8px rgba(0,0,0,0.45)";
         dot.style.cursor = "pointer";
 
-        const popupHtml = `<div style="font-family:var(--font-sans,system-ui,sans-serif);color:#1c1917;font-size:12px;line-height:1.35">
+        const popupHtml = `<div style="font-family:var(--font-ui,system-ui,sans-serif);color:var(--text-primary);font-size:12px;line-height:1.35">
           <strong>${escapeHtml(m.name)}</strong>
-          ${m.detail ? `<div style="color:#57534e;margin-top:2px">${escapeHtml(m.detail)}</div>` : ""}
+          ${m.detail ? `<div style="color:var(--text-secondary);margin-top:2px">${escapeHtml(m.detail)}</div>` : ""}
         </div>`;
 
         const marker = new maplibregl.Marker({ element: dot })
@@ -226,11 +229,11 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
       setMapError(err instanceof Error ? err.message : "WebGL no disponible para el mapa interactivo.");
       return undefined;
     }
-  }, [bounds, center, geojson, markers, theme]);
+  }, [bounds, center, geojson, markers, theme, themeKey]);
 
   return (
-    <div className="w-full flex flex-col">
-      <div className="px-3.5 py-2.5 border-b border-fg/8 flex flex-wrap items-center justify-between gap-2 text-xs bg-fg/[0.02]">
+    <div className="art-map w-full flex flex-col">
+      <div className="art-map__head px-3.5 py-2.5 border-b border-fg/8 flex flex-wrap items-center justify-between gap-2 text-xs bg-fg/[0.02]">
         <div className="flex flex-wrap items-center gap-3">
           {distanceKm > 0 && (
             <span className="inline-flex items-center gap-1.5 font-mono-tabular text-fg font-medium">
@@ -311,8 +314,8 @@ export const MapLibreArtifact: React.FC<MapLibreArtifactProps> = ({
             </span>
           </div>
           <svg viewBox="0 0 320 44" className="w-full h-9 overflow-visible" aria-hidden="true">
-            <path d={elevationSvg.area} fill="rgba(232, 155, 72, 0.16)" />
-            <path d={elevationSvg.line} fill="none" stroke="#e89b48" strokeWidth="1.8" />
+            <path d={elevationSvg.area} style={{ fill: "var(--accent-amber)", fillOpacity: 0.16 }} />
+            <path d={elevationSvg.line} fill="none" style={{ stroke: "var(--accent-amber)" }} strokeWidth="1.8" />
           </svg>
         </div>
       )}

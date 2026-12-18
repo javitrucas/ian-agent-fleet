@@ -24,7 +24,7 @@ export const KpiGridArtifact: React.FC<KpiGridArtifactProps> = ({ payload }) => 
         return (
           <div
             key={`${item.label}-${idx}`}
-            className="rounded-xl p-3 border border-fg/10 bg-fg/[0.03] flex flex-col justify-between gap-1.5"
+            className="art-kpi rounded-xl p-3 border border-fg/10 bg-fg/[0.03] flex flex-col justify-between gap-1.5"
           >
             <span className="text-[11px] uppercase tracking-wider text-fg-2 truncate">
               {item.label}
@@ -36,7 +36,7 @@ export const KpiGridArtifact: React.FC<KpiGridArtifactProps> = ({ payload }) => 
               </span>
               {delta && (
                 <span
-                  className={`font-mono-tabular text-[10.5px] px-1.5 py-0.5 rounded-md border ${
+                  className={`art-delta font-mono-tabular text-[10.5px] px-1.5 py-0.5 rounded-md border ${
                     isNegative
                       ? "bg-rose-500/15 text-ink-rose border-rose-400/25"
                       : "bg-emerald-500/15 text-ink-emerald border-emerald-400/25"

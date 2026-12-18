@@ -7,7 +7,11 @@ import type { LiveAgentsSnapshot, RuntimeSettingsResponse } from "../types";
 import { humanToolLabel } from "../utils/toolLabels";
 import { useAgentRoute } from "../utils/route";
 import { plural } from "../utils/format";
-import { groupJobsByAgent, relTime, type AgentJobs, type FleetAgent } from "./agents/agentUtils";
+import { fmtUsd, groupJobsByAgent, relTime, type AgentJobs, type FleetAgent } from "./agents/agentUtils";
+import { useDesignId } from "./agents/useDesignId";
+import { useFleetStats } from "./agents/useFleetStats";
+import { todayStats } from "./agents/activityTypes";
+import { JugueteBento, VisionFleet, type FleetCardData } from "../components/agents/FleetCards";
 
 const AgentDetail = lazy(() => import("./agents/AgentDetail"));
 
@@ -140,32 +144,107 @@ export const AgentsPage: React.FC<AgentsPageProps> = ({
   const jobsByAgent = useMemo(() => groupJobsByAgent(liveJobs), [liveJobs]);
   const isWorking = (id: string) => (jobsByAgent.get(id)?.running.length || 0) > 0 || activeAgents.includes(id);
 
+  const design = useDesignId();
+  const themed = design !== "teatro";
   const ian = agents?.find((a) => a.id === "orchestrator");
   const specialists = (agents || []).filter((a) => a.id !== "orchestrator");
   const workingCount = (agents || []).filter((a) => isWorking(a.id)).length;
+  const ordered = useMemo(() => (agents ? [...(ian ? [ian] : []), ...specialists] : []), [agents, ian, specialists]);
+  const { stats, loaded } = useFleetStats(useMemo(() => (themed ? ordered.map((a) => a.id) : []), [themed, ordered]));
+  const items: FleetCardData[] = ordered.map((a) => ({
+    agent: a,
+    jobs: jobsByAgent.get(a.id),
+    activity: stats.get(a.id),
+    working: isWorking(a.id),
+    model: runtimeSettings?.agent_models?.[a.id] || a.model,
+  }));
+  const fleetCost = items.reduce((s, d) => s + todayStats(d.activity).costUsd, 0);
+  const fleetErrors = items.reduce((s, d) => s + todayStats(d.activity).errors, 0);
+
+  const subagentsToggle = (
+    <label className="ag-toggle inline-flex items-center gap-2 min-h-[40px] text-xs text-fg-2 rounded-xl border border-line bg-surface px-3 py-2 cursor-pointer hover:text-fg focus-within:ring-2 focus-within:ring-accent/70">
+      <input type="checkbox" checked={showSubagents} onChange={(e) => onToggleSubagents(e.target.checked)} className="w-4 h-4 accent-accent" />
+      Mostrar subagentes temporales en el chat
+    </label>
+  );
+  const subtitle =
+    agents === null
+      ? "Reuniendo a la flota…"
+      : workingCount > 0
+        ? `${plural(workingCount, "agente trabajando", "agentes trabajando")} ahora mismo. Toca un agente para ver su ficha.`
+        : "Todos en calma. Toca un agente para ver su ficha.";
+
+  const detail = (id: string, embedded: boolean) => (
+    <Suspense
+      fallback={
+        <div className="flex-1 flex items-center justify-center text-fg-2 py-10">
+          <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+        </div>
+      }
+    >
+      <AgentDetail
+        agentId={id}
+        meta={agents?.find((a) => a.id === id)}
+        jobs={jobsByAgent.get(id)}
+        working={isWorking(id)}
+        embedded={embedded}
+        onBack={() => openAgent(null)}
+        onInspect={onInspect}
+        runtimeSettings={runtimeSettings}
+        onUpdateControl={onUpdateControl}
+        onCancelJob={onCancelJob}
+      />
+    </Suspense>
+  );
+
+  // Visión en escritorio: la flota arriba y, debajo, el detalle de cristal del agente elegido (por defecto Ian).
+  if (design === "vision" && wide && agents !== null) {
+    const sel = agentId || "orchestrator";
+    return (
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto ag-page ag-page--vision">
+        <div className="ag-wrap">
+          <div className="ag-head">
+            <div>
+              <h1 className="font-display ag-title">La flota</h1>
+              <p className="ag-sub">
+                {plural(agents.length, "agente", "agentes")} · {workingCount > 0 ? plural(workingCount, "trabajando", "trabajando") : "todos en calma"}
+                {loaded ? ` · ${fmtUsd(fleetCost)} hoy · ${plural(fleetErrors, "fallo de herramienta", "fallos de herramienta")}` : ""}
+              </p>
+            </div>
+            {subagentsToggle}
+          </div>
+          <VisionFleet items={items} loaded={loaded} showSubagents={showSubagents} reducedMotion={reducedMotion} selectedId={sel} onOpen={openAgent} />
+          <section className="ag-panel glass-dropdown" aria-label={`Detalle de ${agents.find((a) => a.id === sel)?.name || sel}`}>
+            {detail(sel, true)}
+          </section>
+        </div>
+      </div>
+    );
+  }
 
   if (agentId) {
-    const meta = agents?.find((a) => a.id === agentId);
+    return detail(agentId, false);
+  }
+
+  // Juguete (y Visión en móvil): bento / rejilla de tarjetas ricas con las cifras de hoy.
+  if (themed && agents !== null) {
     return (
-      <Suspense
-        fallback={
-          <div className="flex-1 flex items-center justify-center text-fg-2">
-            <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+      <div className={`relative z-10 flex-1 min-h-0 overflow-y-auto ag-page ag-page--${design}`}>
+        <div className="ag-wrap">
+          <div className="ag-head">
+            <div>
+              <h1 className="font-display ag-title max-md:sr-only">La flota</h1>
+              <p className="ag-sub">{subtitle}</p>
+            </div>
+            {subagentsToggle}
           </div>
-        }
-      >
-        <AgentDetail
-          agentId={agentId}
-          meta={meta}
-          jobs={jobsByAgent.get(agentId)}
-          working={isWorking(agentId)}
-          onBack={() => openAgent(null)}
-          onInspect={onInspect}
-          runtimeSettings={runtimeSettings}
-          onUpdateControl={onUpdateControl}
-          onCancelJob={onCancelJob}
-        />
-      </Suspense>
+          {design === "vision" ? (
+            <VisionFleet items={items} loaded={loaded} showSubagents={showSubagents} reducedMotion={reducedMotion} onOpen={openAgent} />
+          ) : (
+            <JugueteBento items={items} loaded={loaded} showSubagents={showSubagents} reducedMotion={reducedMotion} onOpen={openAgent} />
+          )}
+        </div>
+      </div>
     );
   }
 

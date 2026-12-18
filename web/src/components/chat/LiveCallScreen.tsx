@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { AudioLines, Mic, MicOff, PhoneOff } from "lucide-react";
 import { OrganicFaceSvg, ROLE_PROFILES, type AvatarRole } from "../IanFace";
 import { useReducedMotion } from "../uiMotion";
+import { Mola } from "../shell/Mola";
+import { useDesign } from "../shell/useDesign";
 import type { AvatarState } from "../../types";
 import "./liveCallScreen.css";
 
@@ -44,7 +46,9 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   const [interruptedResult, setInterruptedResult] = useState(false);
   const [hasNote, setHasNote] = useState(false);
   const reducedMotion = useReducedMotion();
+  const design = useDesign();
   const voiceEnergy = useRef(0);
+  const haloRef = useRef<HTMLSpanElement | null>(null);
   const mutedRef = useRef(false);
   const connection = useRef<WebSocket | null>(null);
   const playbackContext = useRef<AudioContext | null>(null);
@@ -286,14 +290,37 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
     setMuted(mutedRef.current);
   }
 
+  // El halo de la mola late con la voz (un solo rAF, sin filtros)
+  useEffect(() => {
+    if (design === "teatro" || reducedMotion) return;
+    let raf = 0;
+    let smooth = 0;
+    const tick = () => {
+      smooth += (voiceEnergy.current - smooth) * 0.25;
+      if (haloRef.current) haloRef.current.style.transform = `scale(${(0.94 + smooth * 0.32).toFixed(3)})`;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [design, reducedMotion]);
+
+  // La llamada es siempre oscura: cada diseño usa su tema oscuro (Teatro conserva su estilo propio)
+  const darkTheme = design === "vision" ? "medianoche" : design === "juguete" ? "tinta" : undefined;
   const credited = agent === "orchestrator" ? "" : ROLE_PROFILES[agent].name;
 
   return (
-    <main className="live-call-stage">
+    <main className="live-call-stage" data-theme={darkTheme} data-scheme={darkTheme ? "dark" : undefined}>
       <div className="live-call-top"><AudioLines size={17} aria-hidden="true" /> Llamada</div>
       <section className="live-call-portrait" aria-label="Ian">
-        <OrganicFaceSvg role="orchestrator" state={phase} reducedMotion={reducedMotion}
-          sizeClass="live-call-face" voiceEnergyRef={voiceEnergy} />
+        {design === "teatro" ? (
+          <OrganicFaceSvg role="orchestrator" state={phase} reducedMotion={reducedMotion}
+            sizeClass="live-call-face" voiceEnergyRef={voiceEnergy} />
+        ) : (
+          <div className="live-call-mola">
+            <Mola role="orchestrator" state={phase} size={design === "juguete" ? 280 : 240} reducedMotion={reducedMotion}
+              voiceEnergyRef={voiceEnergy} haloRef={haloRef} haloVoice />
+          </div>
+        )}
         <h1>Ian</h1>
         <p role="status">{muted && phase === "listening" ? "Micrófono silenciado" : status}</p>
         {credited && <p className="live-call-credit">Consulta resuelta por {credited}</p>}

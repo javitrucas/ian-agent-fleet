@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** Top-level pages. Hash-based so the FastAPI SPA catch-all keeps working with no server routes. */
-export type AppPage = "chat" | "agents" | "notes" | "life";
+export type AppPage = "chat" | "agents" | "notes" | "life" | "system";
 
 const HASH_TO_PAGE: Record<string, AppPage> = {
   "": "chat",
@@ -9,9 +9,12 @@ const HASH_TO_PAGE: Record<string, AppPage> = {
   agentes: "agents",
   agents: "agents",
   vida: "life",
+  hoy: "life",
   life: "life",
   notas: "notes",
   notes: "notes",
+  sistema: "system",
+  system: "system",
 };
 
 const PAGE_TO_HASH: Record<AppPage, string> = {
@@ -19,6 +22,7 @@ const PAGE_TO_HASH: Record<AppPage, string> = {
   agents: "#/agentes",
   notes: "#/notas",
   life: "#/vida",
+  system: "#/sistema",
 };
 
 function readPage(): AppPage {
@@ -84,6 +88,12 @@ function readNotePath(): string | null {
     return null;
   }
 }
+
+/** Evento para abrir una nota en la ventana de Notas (si está sacada): `detail` = ruta de la nota. */
+export const OPEN_NOTE_EVENT = "ian:open-note";
+
+/** Ruta de la nota abierta según el hash actual (null si no hay). */
+export const currentNotePath = (): string | null => readNotePath();
 
 /** `#/notas/<ruta>` → the open note (null = the notes home / map). */
 export function useNoteRoute(): [string | null, (path: string | null) => void] {

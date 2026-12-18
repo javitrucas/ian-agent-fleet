@@ -5,7 +5,7 @@ import { useDocumentTheme } from "../hooks/useDocumentTheme";
 import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
 import { ModalShell } from "./uiMotion";
 import { sanitizeSvg } from "../utils/sanitize";
-import { artifactAuthorWithRole } from "../utils/artifactAuthor";
+import { artifactAgentKey, artifactAuthorWithRole } from "../utils/artifactAuthor";
 
 interface VisualArtifactModalProps {
   artifact: VisualArtifactItem | null;
@@ -65,18 +65,18 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
       backdropClassName="bg-black/65 backdrop-blur-sm"
       panelClassName={`${
         expanded ? "w-[95vw] h-[90vh]" : "w-full max-w-3xl max-h-[85vh]"
-      } glass-drawer rounded-3xl border border-rose-400/25 shadow-2xl flex flex-col overflow-hidden`}
+      } art-card art-modal glass-drawer rounded-3xl border border-rose-400/25 shadow-2xl flex flex-col overflow-hidden`}
     >
       {artifact && (
-        <>
-          <div className="flex items-center justify-between px-5 py-4 border-b border-fg/10 gap-3">
+        <div data-agent={artifactAgentKey(artifact)} className="art-agent contents">
+          <div className="art-head flex items-center justify-between px-5 py-4 border-b border-fg/10 gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0" />
-                <h2 id="visual-artifact-title" className="text-sm sm:text-base font-semibold text-fg truncate">
+                <span aria-hidden="true" className="art-dot w-2.5 h-2.5 rounded-full bg-rose-400 shrink-0" />
+                <h2 id="visual-artifact-title" className="art-title text-sm sm:text-base font-semibold text-fg truncate">
                   {artifact.title}
                 </h2>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-ink-rose border border-rose-400/30 shrink-0">
+                <span className="art-role text-[11px] px-2 py-0.5 rounded-full bg-rose-500/15 text-ink-rose border border-rose-400/30 shrink-0">
                   {artifactAuthorWithRole(artifact)}
                 </span>
               </div>
@@ -85,7 +85,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
 
             <div className="flex items-center gap-1.5 shrink-0">
               {artifact.svg && (
-                <div className="glass-pill rounded-lg p-0.5 flex text-[11px]">
+                <div className="art-seg glass-pill rounded-lg p-0.5 flex text-[11px]">
                   <button
                     type="button"
                     aria-pressed={viewMode === "interactive"}
@@ -150,7 +150,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
             </div>
           </div>
 
-          <div className="flex-1 overflow-auto" style={{ backgroundColor: "var(--artifact-canvas)" }}>
+          <div className="art-body flex-1 overflow-auto" style={{ backgroundColor: "var(--artifact-canvas)" }}>
             {viewMode === "interactive" && artifact.spec ? (
               <ArtifactRenderer
                 spec={artifact.spec}
@@ -180,7 +180,7 @@ export const VisualArtifactModal: React.FC<VisualArtifactModalProps> = ({ artifa
               />
             )}
           </div>
-        </>
+        </div>
       )}
     </ModalShell>
   );

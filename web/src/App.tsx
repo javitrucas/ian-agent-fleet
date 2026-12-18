@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { MarkdownContent } from "./components/MarkdownContent";
 import {
   Activity,
+  AppWindow,
+  RefreshCw,
   Bell,
   Bot,
   CalendarDays,
@@ -23,6 +25,7 @@ import {
   Phone,
   PhoneOff,
   Plus,
+  Search,
   Send,
   SlidersHorizontal,
   Volume2,
@@ -33,7 +36,7 @@ import {
 import { AgentTitle } from "./components/AgentTitle";
 import type { CalendarViewMode } from "./components/CalendarDrawer";
 import { AgentSwarmLayer } from "./components/AgentSwarmLayer";
-import { IanFace, ROLE_PROFILES, type SubagentOrbItem } from "./components/IanFace";
+import { IanFace, ROLE_PROFILES, type AvatarRole, type SubagentOrbItem } from "./components/IanFace";
 import { InlineChatVisual } from "./components/InlineChatVisual";
 import { usePresence } from "./components/uiMotion";
 import { useChatStream } from "./hooks/useChatStream";
@@ -42,7 +45,11 @@ import { LiveCallController } from "./utils/liveCallAudio";
 import { BrowserStatusPill } from "./components/BrowserStatusPill";
 import { syncLocationIfGranted } from "./utils/clientLocation";
 import { plural } from "./utils/format";
-import { noteHref, usePage, useShowSubagents, type AppPage } from "./utils/route";
+import { OPEN_NOTE_EVENT, currentNotePath, noteHref, usePage, useShowSubagents, type AppPage } from "./utils/route";
+import { PopoutProvider, WindowLayer, useWindows, type PopOutId, type WinRect, type WindowSpec } from "./components/windows";
+import { AgentDetailWindow } from "./components/windows/AgentDetailWindow";
+import { IconButton } from "./components/ui/kit";
+import { agentProfile } from "./utils/agents";
 import { LiveCallScreen } from "./components/chat/LiveCallScreen";
 import { VoiceNoteRecorder } from "./components/chat/VoiceNoteRecorder";
 import { ConfirmationCard } from "./components/chat/ConfirmationCard";
@@ -53,7 +60,14 @@ import { SuggestionChips } from "./components/chat/SuggestionChips";
 import { TurnSummary } from "./components/chat/TurnSummary";
 import { MiniOrb } from "./components/chat/MiniOrb";
 import { ConversationMenu } from "./components/chat/ConversationMenu";
+import { MENTIONABLE_AGENTS, mentionHandle } from "./components/chat/agentMeta";
 import { MobileTabBar } from "./components/MobileTabBar";
+import { CommandPalette } from "./components/shell/CommandPalette";
+import { DesktopNav, BellButton, SEARCH_SHORTCUT } from "./components/shell/DesignNav";
+import { FloatingStage } from "./components/shell/FloatingStage";
+import { NAV, TEATRO_MENU_GROUPS, type NavEntry } from "./components/shell/navModel";
+import { useAppearanceAttrs } from "./components/shell/useDesign";
+import { applyAppearance } from "./utils/design";
 import type {
   AgentDetailResponse,
   AvatarState,
@@ -63,6 +77,7 @@ import type {
   ChatConversationItem,
   ChatHistoryResponse,
   ChatMessageRecord,
+  DesignId,
   DrawerKind,
   FinancesDashboardResponse,
   LiveAgentJob,
@@ -71,6 +86,7 @@ import type {
   NotificationsResponse,
   PendingConfirmation,
   RuntimeSettingsResponse,
+  ThemeId,
   VisualArtifactItem,
 } from "./types";
 
@@ -100,12 +116,35 @@ const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
 );
 const AgentsPage = lazy(() => import("./pages/AgentsPage").then((m) => ({ default: m.AgentsPage })));
+const SystemPage = lazy(() => import("./pages/SystemPage").then((m) => ({ default: m.SystemPage })));
+// Contenidos reutilizables de cada cajón: los usan las ventanas flotantes (escritorio).
+const CalendarPanel = lazy(() => import("./components/life/CalendarPanel").then((m) => ({ default: m.CalendarPanel })));
+const FinancesPanel = lazy(() => import("./components/life/FinancesPanel").then((m) => ({ default: m.FinancesPanel })));
+const NotificationsPanel = lazy(() => import("./components/NotificationsDrawer").then((m) => ({ default: m.NotificationsPanel })));
+const SchedulesPanel = lazy(() => import("./components/SchedulesDrawer").then((m) => ({ default: m.SchedulesPanel })));
+const WorkshopPanel = lazy(() => import("./components/WorkshopDrawer").then((m) => ({ default: m.WorkshopPanel })));
+const BackendPanel = lazy(() => import("./components/BackendDrawer").then((m) => ({ default: m.BackendPanel })));
+const SettingsPanel = lazy(() => import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsPanel })));
 const LifePage = lazy(() => import("./pages/LifePage").then((m) => ({ default: m.LifePage })));
 const VisualArtifactModal = lazy(() =>
   import("./components/VisualArtifactModal").then((m) => ({ default: m.VisualArtifactModal })),
 );
 
 const DEFAULT_WEB_SESSION_ID = "web:local";
+
+/** Tamaño inicial de cada ventana (luego se recuerda el que dejes). */
+const WINDOW_SIZES: Record<PopOutId, Partial<WinRect>> = {
+  calendar: { w: 960, h: 640 },
+  finances: { w: 940, h: 660 },
+  notes: { w: 1040, h: 660 },
+  notifications: { w: 600, h: 640 },
+  schedules: { w: 720, h: 620 },
+  workshop: { w: 960, h: 640 },
+  backend: { w: 780, h: 660 },
+  settings: { w: 840, h: 660 },
+  system: { w: 1000, h: 660 },
+  agent: { w: 820, h: 660 },
+};
 
 // The views menu is split by purpose: your life vs. the app/fleet itself. Notes are a page (top nav);
 // notifications live behind the bell.
@@ -135,9 +174,23 @@ const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.Compone
   { id: "notes", label: "Notas", icon: NotebookPen },
   { id: "life", label: "Vida", icon: HeartPulse },
   { id: "agents", label: "Agentes", icon: Bot },
+  { id: "system", label: "Sistema", icon: SlidersHorizontal },
 ];
 
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
+
+/** Ancho por defecto del escenario por diseño: Teatro 34 %, Visión ≈ 36 %, Juguete 5fr/7fr (41,7 %). */
+const STAGE_DEFAULT_PCT: Record<DesignId, number> = { teatro: 34, vision: 36, juguete: 41.7 };
+const stageWidthKey = (d: DesignId) => (d === "teatro" ? "ian_stage_width_pct" : `ian_stage_width_pct.${d}`);
+function readStageWidth(d: DesignId): number {
+  try {
+    const raw = window.localStorage.getItem(stageWidthKey(d));
+    const parsed = raw ? Number(raw) : STAGE_DEFAULT_PCT[d];
+    return Number.isFinite(parsed) ? Math.max(20, Math.min(64, parsed)) : STAGE_DEFAULT_PCT[d];
+  } catch {
+    return STAGE_DEFAULT_PCT[d];
+  }
+}
 
 function getSpanishGreeting(): string {
   const h = new Date().getHours();
@@ -192,7 +245,11 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
       : ROLE_PROFILES.orchestrator;
 
     return (
-      <div className="chat-message-item space-y-2 rounded-2xl transition-shadow duration-500" data-message-id={String(m.id)}>
+      <div
+        className={`chat-message-item chat-msg chat-msg--${m.role === "user" ? "user" : "assistant"} space-y-2 rounded-2xl transition-shadow duration-500`}
+        data-message-id={String(m.id)}
+        data-agent-tint={m.role === "user" ? undefined : prof.id}
+      >
         {showContextBoundary && (
           <div className="flex items-center gap-2 py-1 text-[10px] text-ink-sky uppercase tracking-wider">
             <span className="flex-1 h-px bg-accent/20" />
@@ -209,7 +266,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
           )}
           <div
             data-agent-result-anchor={m.role === "assistant" ? "" : undefined}
-            className={`${
+            className={`chat-bubble ${
               m.role === "user"
                 ? "max-w-[82%] bg-accent/15 border border-accent/25 rounded-2xl rounded-br-md px-4 py-2.5 text-sm text-fg"
                 : "flex-1 min-w-0 bg-fg/[0.03] border border-fg/8 border-l-2 rounded-2xl rounded-tl-md px-4 sm:px-5 py-3.5 text-sm text-fg"
@@ -325,6 +382,19 @@ export function App() {
   activeSessionRef.current = activeSessionId;
 
   const [openDrawer, setOpenDrawer] = useState<DrawerKind>(null);
+  // Ventanas flotantes (escritorio): un panel puede vivir en su cajón o en una ventana, nunca en las dos.
+  const wins = useWindows();
+  const winsRef = useRef(wins);
+  winsRef.current = wins;
+  const popOutImplRef = useRef<(id: PopOutId, arg?: string) => void>(() => undefined);
+  const popOut = useCallback((id: PopOutId, arg?: string) => popOutImplRef.current(id, arg), []);
+  const notesInitialPathRef = useRef<string | null>(null);
+  // Las ventanas llaman SIEMPRE a la última versión de estos renderizadores (nunca a la del render en que se abrieron).
+  const renderWindowRef = useRef<(id: PopOutId, arg?: string) => React.ReactNode>(() => null);
+  const windowActionsRef = useRef<(id: PopOutId) => React.ReactNode>(() => null);
+  /** El panel está abierto en su cajón o en una ventana (para refrescar sus datos tras un turno del chat). */
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const panelOpen = useCallback((kind: PopOutId) => openDrawerRef.current === kind || winsRef.current.isOpen(kind), []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [page, setPage] = usePage();
   const [showSubagents, setShowSubagents] = useShowSubagents();
@@ -402,6 +472,7 @@ export function App() {
   const callStartingRef = useRef(false);
   const callBusySendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
   const [livePanelOpen, setLivePanelOpen] = useState(false);
   const [pendingMediaFile, setPendingMediaFile] = useState<File | null>(null);
 
@@ -416,16 +487,25 @@ export function App() {
   const agentLife = useAgentLife();
   const [swarmLanesOk, setSwarmLanesOk] = useState(false);
   const [swarmRoles, setSwarmRoles] = useState<string[]>([]);
-  const [stageWidthPct, setStageWidthPct] = useState<number>(() => {
-    try {
-      const raw = window.localStorage.getItem("ian_stage_width_pct");
-      const parsed = raw ? Number(raw) : 34;
-      return Number.isFinite(parsed) ? Math.max(20, Math.min(64, parsed)) : 34;
-    } catch {
-      return 34;
-    }
-  });
+  const { design, theme: themeId } = useAppearanceAttrs();
+  // Ancho del escenario (% del área de trabajo): cada diseño tiene su valor por defecto y lo recuerda aparte.
+  const [stageWidths, setStageWidths] = useState<Record<DesignId, number>>(() => ({
+    teatro: readStageWidth("teatro"),
+    vision: readStageWidth("vision"),
+    juguete: readStageWidth("juguete"),
+  }));
+  const stageWidthPct = stageWidths[design];
+  const setStageWidthPct = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      setStageWidths((w) => {
+        const value = typeof next === "function" ? next(w[design]) : next;
+        return { ...w, [design]: value };
+      });
+    },
+    [design],
+  );
   const [isResizingStage, setIsResizingStage] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     if (!isResizingStage) return;
@@ -452,21 +532,17 @@ export function App() {
   useEffect(() => {
     if (isResizingStage) return;
     try {
-      window.localStorage.setItem("ian_stage_width_pct", String(stageWidthPct));
+      window.localStorage.setItem(stageWidthKey(design), String(stageWidthPct));
     } catch {
       // ignore storage errors
     }
-  }, [stageWidthPct, isResizingStage]);
+  }, [stageWidthPct, isResizingStage, design]);
 
-  // Apply theme CSS attribute and browser theme-color
+  // Apply design + theme (data-design / data-theme / data-scheme, theme-color and local cache).
   useEffect(() => {
-    const theme = runtimeSettings?.theme || "dark";
-    document.documentElement.setAttribute("data-theme", theme);
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) {
-      meta.content = theme === "light" ? "#f7f4ee" : "#100f14";
-    }
-  }, [runtimeSettings?.theme]);
+    if (!runtimeSettings) return;
+    applyAppearance(runtimeSettings.design, runtimeSettings.theme);
+  }, [runtimeSettings?.design, runtimeSettings?.theme]);
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -711,6 +787,12 @@ export function App() {
   const selectNote = useCallback((path?: string) => {
     setMenuOpen(false);
     setOpenDrawer(null);
+    // Con las Notas sacadas a una ventana, se abre ahí (sin cambiar de página).
+    if (winsRef.current.isOpen("notes")) {
+      winsRef.current.focusWindow("notes");
+      if (path) window.dispatchEvent(new CustomEvent(OPEN_NOTE_EVENT, { detail: path }));
+      return;
+    }
     window.location.hash = path ? noteHref(path) : "#/notas";
   }, []);
 
@@ -802,6 +884,11 @@ export function App() {
       selectNote();
       return;
     }
+    // Ya está sacado a una ventana: se enfoca en vez de abrir el cajón.
+    if (wins.isOpen(kind)) {
+      wins.focusWindow(kind);
+      return;
+    }
     if (openDrawer === kind) {
       setOpenDrawer(null);
       return;
@@ -820,7 +907,8 @@ export function App() {
       if (!window.location.hash.includes("avisos=1")) return;
       window.history.replaceState(null, "", window.location.pathname + window.location.hash.replace(/[?&]avisos=1/, ""));
       setPage("chat");
-      setOpenDrawer("notifications");
+      if (winsRef.current.isOpen("notifications")) winsRef.current.focusWindow("notifications");
+      else setOpenDrawer("notifications");
       fetchNotifications();
     };
     const onMessage = (event: MessageEvent) => {
@@ -854,14 +942,43 @@ export function App() {
     }
   };
 
+  /** Cambio rápido de diseño/tema (paleta, selector de la cabecera): se ve al instante y se guarda en el servidor. */
+  const handleSetAppearance = useCallback(async (nextDesign: DesignId, nextTheme: ThemeId) => {
+    applyAppearance(nextDesign, nextTheme);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ design: nextDesign, theme: nextTheme }),
+      });
+      if (res.ok) setRuntimeSettings((await res.json()) as RuntimeSettingsResponse);
+    } catch {
+      // sin conexión: el cambio se queda solo en este navegador (caché local)
+    }
+  }, []);
+
+  // ⌘K / Ctrl+K: paleta de comandos (en Notas, ⌘K sigue siendo el conmutador de notas de esa página).
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+      if (pageRef.current === "notes") return;
+      e.preventDefault();
+      setPaletteOpen((v) => !v);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const handleClearHistory = useCallback(async () => {
     const sid = activeSessionRef.current;
     await fetch(`/api/chat/history?session_id=${encodeURIComponent(sid)}`, { method: "DELETE" });
     setMessages([]);
     setPendingConfs([]);
     fetchConversations();
-    if (openDrawerRef.current === "backend") fetchBackend();
-  }, [fetchBackend, fetchConversations]);
+    if (panelOpen("backend")) fetchBackend();
+  }, [fetchBackend, fetchConversations, panelOpen]);
 
   const handleCreateConversation = useCallback(async () => {
     const res = await fetch("/api/conversations", {
@@ -969,7 +1086,7 @@ export function App() {
       await fetchChatHistory();
       const confAgents: string[] = Array.isArray(data.agents_used) && data.agents_used.length ? data.agents_used : ["orchestrator"];
       playReplyVoice(String(data.reply || ""), null, null, confAgents);
-      if (openDrawerRef.current === "calendar") fetchCalendar();
+      if (panelOpen("calendar")) fetchCalendar();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Error resolviendo confirmación");
       setAvatarState("error");
@@ -978,11 +1095,10 @@ export function App() {
 
   const refreshOpenDrawer = useCallback(() => {
     fetchNotifications();
-    const d = openDrawerRef.current;
-    if (d === "calendar") fetchCalendar();
-    if (d === "finances") fetchFinances();
-    if (d === "backend") fetchBackend();
-  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotifications]);
+    if (panelOpen("calendar")) fetchCalendar();
+    if (panelOpen("finances")) fetchFinances();
+    if (panelOpen("backend")) fetchBackend();
+  }, [fetchBackend, fetchCalendar, fetchFinances, fetchNotifications, panelOpen]);
 
   const { streamingContent, streamingAgent, streamingArtifacts, sendStreamingMessage } = useChatStream({
     activeSessionRef,
@@ -1157,7 +1273,8 @@ export function App() {
 
   const handleOpenCalendar = useCallback(() => {
     setMenuOpen(false);
-    setOpenDrawer("calendar");
+    if (winsRef.current.isOpen("calendar")) winsRef.current.focusWindow("calendar");
+    else setOpenDrawer("calendar");
     fetchCalendar();
   }, [fetchCalendar]);
 
@@ -1423,7 +1540,32 @@ export function App() {
   />
   );
 
-  const bellButton = (
+  const unreadCount = notificationsData?.unread_count || 0;
+  const handleNavigate = (entry: NavEntry) => {
+    if (entry.target.kind === "page") {
+      setMenuOpen(false);
+      setOpenDrawer(null);
+      if ((entry.target.page === "notes" || entry.target.page === "system") && wins.isOpen(entry.target.page)) {
+        wins.focusWindow(entry.target.page);
+        return;
+      }
+      setPage(entry.target.page);
+    } else {
+      toggleDrawer(entry.target.drawer);
+    }
+  };
+  const openCallScreen = () => {
+    stopAudioPlayback(false);
+    setLivePanelOpen(true);
+  };
+  const openSearchHistory = () => {
+    setHistoryOpen(true);
+    setSearchFocusToken((n) => n + 1);
+  };
+
+  const bellButton = design !== "teatro" ? (
+    <BellButton unread={unreadCount} active={openDrawer === "notifications"} onClick={() => toggleDrawer("notifications")} />
+  ) : (
     <button
       type="button"
       onClick={() => toggleDrawer("notifications")}
@@ -1435,11 +1577,22 @@ export function App() {
       }`}
     >
       <Bell className="w-4 h-4" aria-hidden="true" />
-      {(notificationsData?.unread_count || 0) > 0 && (
+      {unreadCount > 0 && (
         <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[10px] font-semibold flex items-center justify-center leading-none shadow">
-          {notificationsData!.unread_count > 9 ? "9+" : notificationsData!.unread_count}
+          {unreadCount > 9 ? "9+" : unreadCount}
         </span>
       )}
+    </button>
+  );
+
+  const searchButtonMobile = design !== "teatro" && (
+    <button
+      type="button"
+      onClick={() => setPaletteOpen(true)}
+      aria-label="Buscar o pedir algo"
+      className="nav-bell pressable"
+    >
+      <Search className="w-[18px] h-[18px]" aria-hidden="true" />
     </button>
   );
 
@@ -1468,6 +1621,215 @@ export function App() {
     />
   );
 
+  // ── Ventanas flotantes (escritorio ≥ 1024 px) ────────────────────────────────────────────────
+  // Los contenidos de cada cajón son paneles reutilizables; el cajón y la ventana comparten exactamente las mismas props.
+  // `WindowLayer` se pinta dentro de App: cada render de la app vuelve a llamar a `renderWindow`, así que no hay closures obsoletas.
+  const calendarPanelProps = {
+    loading: calendarLoading,
+    data: calendarData,
+    viewMode: calendarView,
+    anchorDate: calendarAnchor,
+    onChangeView: (v: CalendarViewMode, nextDate?: Date) => {
+      const targetDate = nextDate || calendarAnchor;
+      setCalendarView(v);
+      setCalendarAnchor(targetDate);
+      fetchCalendar(v, targetDate);
+    },
+    onResolveConfirmation: handleResolveConfirmation,
+    onQuickCreateEvent: async (payload: { title: string; start_iso: string; end_iso: string; description: string; calendar_id: string }) => {
+      const res = await fetch("/api/calendar/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, session_id: activeSessionRef.current }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.status !== "created") {
+        const conflicts = Array.isArray(data?.conflicts)
+          ? data.conflicts.map((c: { title?: string }) => c.title || "?").join(", ")
+          : "";
+        throw new Error(
+          data?.status === "conflict_detected"
+            ? `Se solapa con: ${conflicts || "otro evento"}. Cambia la hora o pídeselo a Ian.`
+            : String(data?.message || data?.detail || "No se pudo crear el evento."),
+        );
+      }
+      await fetchCalendar(calendarView, calendarAnchor);
+    },
+    onAskClaudiaDelete: (ev: CalendarEventItem) => {
+      if (openDrawerRef.current === "calendar") setOpenDrawer(null);
+      sendTextMessage(`Elimina el evento "${ev.title}" del ${ev.start.slice(0, 10)}`);
+    },
+  };
+
+  const financesPanelProps = {
+    loading: financesLoading,
+    data: financesData,
+    selectedMonth,
+    onChangeMonth: (m: string) => {
+      setSelectedMonth(m);
+      fetchFinances(m);
+    },
+  };
+
+  const backendPanelProps = {
+    loading: backendLoading,
+    data: backendData,
+    onRefresh: fetchBackend,
+    onClearHistory: handleClearHistory,
+    onLearnFromChat: async () => {
+      await fetch("/api/memory/learn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: activeSessionRef.current, limit: 12 }),
+      });
+      await fetchBackend();
+    },
+    onAddPreference: async (payload: { scope: string; pref_key: string; rule_text: string }) => {
+      const res = await fetch("/api/memory/preferences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "No se pudo guardar la preferencia.");
+      }
+      await fetchBackend();
+    },
+    onSupersedePreference: async (id: number) => {
+      await fetch(`/api/memory/preferences/${id}`, { method: "DELETE" });
+      await fetchBackend();
+    },
+    onAddFact: async (payload: { category: string; fact_key: string; summary: string }) => {
+      const res = await fetch("/api/memory/facts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "No se pudo guardar el hecho.");
+      }
+      await fetchBackend();
+    },
+    onInvalidateFact: async (id: number) => {
+      await fetch(`/api/memory/facts/${id}`, { method: "DELETE" });
+      await fetchBackend();
+    },
+  };
+
+  const notificationsPanelProps = {
+    loading: notificationsLoading,
+    data: notificationsData,
+    onRefresh: fetchNotifications,
+    onMarkRead: async (id: number) => {
+      await fetch(`/api/notifications/${id}/read`, { method: "POST" });
+      fetchNotifications();
+    },
+    onMarkAllRead: async () => {
+      await fetch("/api/notifications/read-all", { method: "POST" });
+      fetchNotifications();
+    },
+    onMuteSender: async (id: number) => {
+      await fetch(`/api/notifications/${id}/mute-sender`, { method: "POST" });
+      fetchNotifications();
+    },
+    onCompleteReminder: async (id: number) => {
+      await fetch(`/api/reminders/${id}/complete`, { method: "POST" });
+      fetchNotifications();
+    },
+    onOpenNote: (path: string) => {
+      selectNote(path);
+    },
+  };
+
+  const cancelAgentJob = async (jobId: string) => {
+    await fetch(`/api/agents/live/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+    fetchLiveAgents();
+  };
+
+  /** Contenido de una ventana (se vuelve a llamar en cada render: datos y closures al día). */
+  const renderWindow = (id: PopOutId, arg?: string): React.ReactNode => {
+    switch (id) {
+      case "calendar":
+        return <CalendarPanel {...calendarPanelProps} />;
+      case "finances":
+        return <FinancesPanel {...financesPanelProps} />;
+      case "notes":
+        return <NotesPage windowed initialPath={notesInitialPathRef.current} />;
+      case "notifications":
+        return <NotificationsPanel {...notificationsPanelProps} />;
+      case "schedules":
+        return <SchedulesPanel />;
+      case "workshop":
+        return <WorkshopPanel />;
+      case "backend":
+        return <BackendPanel {...backendPanelProps} />;
+      case "settings":
+        return <SettingsPanel settings={runtimeSettings} onSave={handleSaveSettings} onRefreshQuotas={() => fetchSettings(true)} />;
+      case "system":
+        return <SystemPage />;
+      case "agent":
+        return (
+          <AgentDetailWindow
+            agentId={arg || "orchestrator"}
+            liveJobs={liveJobsSnap}
+            activeAgents={activeAgents}
+            runtimeSettings={runtimeSettings}
+            onUpdateControl={updateAgentControl}
+            onCancelJob={cancelAgentJob}
+          />
+        );
+    }
+  };
+
+  const windowActions = (id: PopOutId): React.ReactNode => {
+    if (id === "calendar")
+      return (
+        <IconButton label="Actualizar" size="sm" onClick={() => fetchCalendar(calendarView, calendarAnchor)}>
+          <RefreshCw className={`w-4 h-4 ${calendarLoading ? "animate-spin" : ""}`} aria-hidden="true" />
+        </IconButton>
+      );
+    if (id === "finances")
+      return (
+        <IconButton label="Actualizar" size="sm" onClick={() => fetchFinances(selectedMonth)}>
+          <RefreshCw className={`w-4 h-4 ${financesLoading ? "animate-spin" : ""}`} aria-hidden="true" />
+        </IconButton>
+      );
+    return null;
+  };
+
+  renderWindowRef.current = renderWindow;
+  windowActionsRef.current = windowActions;
+
+  /** Saca un panel a una ventana: cierra su cajón (o deja la página) y carga sus datos. */
+  popOutImplRef.current = (id: PopOutId, arg?: string) => {
+    const w = winsRef.current;
+    if (!w.enabled) return;
+    const winId = id === "agent" ? `agent:${arg || "orchestrator"}` : id;
+    const nav = id === "agent" ? null : NAV[id];
+    const profile = id === "agent" ? agentProfile(arg) : null;
+    const spec: WindowSpec = {
+      id: winId,
+      title: profile ? `Agente · ${profile.name}` : nav ? (nav.labels?.[design] ?? nav.label) : id,
+      icon: nav?.icon ?? Bot,
+      render: () => renderWindowRef.current(id, arg),
+      actions: () => windowActionsRef.current(id),
+      defaultRect: WINDOW_SIZES[id],
+    };
+    if (id === "notes") notesInitialPathRef.current = page === "notes" ? currentNotePath() : null;
+    if (!w.openWindow(spec)) return;
+    setMenuOpen(false);
+    if (openDrawerRef.current === id) setOpenDrawer(null);
+    if ((id === "notes" || id === "system") && page === id) setPage("chat");
+    if (id === "agent" && /^#\/agen(tes|ts)\//i.test(window.location.hash)) window.location.hash = "#/agentes";
+    if (id === "calendar") fetchCalendar(calendarView, calendarAnchor);
+    if (id === "finances") fetchFinances(selectedMonth);
+    if (id === "backend") fetchBackend();
+    if (id === "settings") fetchSettings();
+    if (id === "notifications") fetchNotifications();
+  };
+
   if (livePanelOpen) {
     const leaveCall = () => {
       setLivePanelOpen(false);
@@ -1486,13 +1848,14 @@ export function App() {
   }
 
   return (
-    <div className="relative h-dvh w-screen overflow-hidden flex flex-col">
+    <PopoutProvider value={popOut}>
+    <div className="app-root relative h-dvh w-screen overflow-hidden flex flex-col">
       {/* Warm atmospheric spotlight layer */}
       <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
       {/* Phone header: one row under the notch (safe-area) */}
-      <header className="md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,var(--sat))] border-b border-fg/8">
+      <header className="mhead md:hidden relative z-20 shrink-0 flex items-center gap-2 px-3 pb-2 pt-[max(0.625rem,var(--sat))] border-b border-fg/8">
         {page === "chat" ? (
           <>
             <button
@@ -1506,11 +1869,31 @@ export function App() {
             <div className="flex-1 min-w-0 text-[13px]">{conversationMenu}</div>
           </>
         ) : (
-          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-fg">{page === "agents" ? "Agentes" : page === "notes" ? "Notas" : "Vida"}</h1>
+          <h1 className="flex-1 min-w-0 pl-1 font-display text-xl text-fg">
+            {page === "agents" ? "Agentes" : page === "notes" ? "Notas" : page === "system" ? "Sistema" : design === "teatro" ? "Vida" : "Hoy"}
+          </h1>
         )}
+        {searchButtonMobile}
         {bellButton}
       </header>
 
+      {design !== "teatro" && (
+        <DesktopNav
+          design={design}
+          theme={themeId}
+          page={page}
+          openDrawer={openDrawer}
+          unread={unreadCount}
+          leadRole={(activeLeadId in ROLE_PROFILES ? activeLeadId : "orchestrator") as AvatarRole}
+          avatarState={avatarState}
+          onNavigate={handleNavigate}
+          onSearch={() => setPaletteOpen(true)}
+          onSetTheme={(t) => void handleSetAppearance(design, t)}
+          onPopOut={wins.enabled ? popOut : undefined}
+        />
+      )}
+
+      {design === "teatro" && (
       <header className="hidden md:flex relative z-20 shrink-0 items-center justify-between px-3.5 sm:px-6 py-2.5 sm:py-3 pt-[max(0.625rem,var(--sat))] border-b border-fg/8">
         <div className="flex items-center gap-2.5 text-xs tracking-[0.18em] uppercase text-fg-2">
           <span
@@ -1589,18 +1972,31 @@ export function App() {
                   const isActive = openDrawer === item.id;
                   const Icon = item.icon;
                   return (
+                    <div key={item.id} className="flex items-center gap-0.5">
                     <button
-                      key={item.id}
                       role="menuitem"
                       type="button"
                       onClick={() => toggleDrawer(item.id)}
-                      className={`pressable w-full text-left px-3 py-2.5 rounded-xl text-[13px] font-medium flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
+                      className={`pressable flex-1 min-w-0 text-left px-3 py-2.5 rounded-xl text-[13px] font-medium flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 ${
                         isActive ? "bg-accent/14 text-fg" : "text-fg-2 hover:bg-fg/[0.06] hover:text-fg"
                       }`}
                     >
                       <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-accent" : "text-fg-3"}`} aria-hidden="true" />
                       <span>{item.label}</span>
                     </button>
+                    {wins.enabled && (
+                      <button
+                        role="menuitem"
+                        type="button"
+                        onClick={() => popOut(item.id as PopOutId)}
+                        aria-label={`Sacar ${item.label} a ventana`}
+                        title="Sacar a ventana"
+                        className="pressable shrink-0 min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center text-fg-3 hover:text-fg hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+                      >
+                        <AppWindow className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                    </div>
                   );
                 })}
                   </div>
@@ -1610,6 +2006,7 @@ export function App() {
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Split Workspace: Resizable Left Living Fleet Stage + Central Hero Chat Column */}
       {page === "agents" && (
@@ -1632,6 +2029,11 @@ export function App() {
       {page === "notes" && (
         <Suspense fallback={<div className="flex-1" />}>
           <NotesPage />
+        </Suspense>
+      )}
+      {page === "system" && (
+        <Suspense fallback={<div className="flex-1" />}>
+          <SystemPage />
         </Suspense>
       )}
       {page === "life" && (
@@ -1659,8 +2061,37 @@ export function App() {
         <aside
           aria-label="Flota de agentes"
           style={{ "--stage-width": `${stageWidthPct}%` } as React.CSSProperties}
-          className="w-full md:w-[var(--stage-width)] md:min-w-[230px] md:max-w-[66vw] shrink-0 p-0 md:p-2 flex flex-col items-center justify-center overflow-hidden"
+          className="stage-aside w-full md:w-[var(--stage-width)] md:min-w-[230px] md:max-w-[66vw] shrink-0 p-0 md:p-2 flex flex-col items-center justify-center overflow-hidden"
         >
+          {design !== "teatro" ? (
+            <FloatingStage
+              state={avatarState}
+              activeAgents={activeAgents}
+              activeSubagents={showSubagents ? [
+                ...sseSubagents,
+                ...liveJobsSnap.running
+                  .filter((j) => j.is_subagent && !sseSubagents.some((s) => s.job_id === j.job_id))
+                  .map((j) => ({
+                    job_id: j.job_id,
+                    parent_agent: j.parent_agent || j.agent_name,
+                    role_name: j.role_name || "Subagente",
+                  })),
+              ] : []}
+              activeToolLabel={activeToolLabel}
+              steps={processSteps}
+              errorMessage={errorMsg}
+              liveJobs={liveJobsSnap}
+              voiceEnergyRef={voiceEnergyRef}
+              auraRef={auraRef}
+              callActive={callActive}
+              paused={stageCovered || page !== "chat"}
+              lifeMode={agentLife.effective}
+              detachedRoles={detachedRoles}
+              onInspectAgent={openAgentInspector}
+              onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
+              onInterruptVoice={() => stopAudioPlayback(true)}
+            />
+          ) : (
           <IanFace
             layoutMode="rail"
             state={avatarState}
@@ -1688,6 +2119,7 @@ export function App() {
             onRetry={lastFailedText ? () => sendTextMessage(lastFailedText) : undefined}
             onInterruptVoice={() => stopAudioPlayback(true)}
           />
+          )}
         </aside>
 
         {/* Tactile Draggable Split Handle (Desktop) */}
@@ -1704,7 +2136,7 @@ export function App() {
             e.preventDefault();
             setIsResizingStage(true);
           }}
-          onDoubleClick={() => setStageWidthPct(34)}
+          onDoubleClick={() => setStageWidthPct(STAGE_DEFAULT_PCT[design])}
           onKeyDown={(e) => {
             if (e.key === "ArrowLeft") {
               e.preventDefault();
@@ -1736,10 +2168,10 @@ export function App() {
         <section
           ref={chatSectionRef}
           aria-label="Conversación con Ian"
-          className={`flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
+          className={`chat-section flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
-          <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <div className="max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-fg-2 border-b border-fg/5 shrink-0">
+          <div className="chat-shell flex-1 min-w-0 min-h-0 flex flex-col">
+          <div className="chat-bar max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-fg-2 border-b border-fg/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
@@ -1754,12 +2186,23 @@ export function App() {
               {conversationMenu}
             </div>
 
-            <span className="text-[10.5px] text-fg-3 shrink-0">
+            <span className="chat-bar__count text-[10.5px] text-fg-3 shrink-0">
               {messages.length > 0 ? plural(messages.length, "mensaje", "mensajes") : "Conversación nueva"}
             </span>
+            {design === "juguete" && !callActive && (
+              <button
+                type="button"
+                onClick={openCallScreen}
+                aria-label="Iniciar llamada de voz"
+                className="chat-call-head pressable"
+              >
+                <Phone className="w-4 h-4" aria-hidden="true" />
+                Llamar
+              </button>
+            )}
           </div>
 
-          <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
+          <div ref={chatScrollRef} className="chat-scroll flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
             {messages.length === 0 ? (
               <div className="h-full max-w-2xl mx-auto flex flex-col items-center justify-center text-center gap-5 py-6 animate-specialist-enter">
                 <div className="space-y-1.5">
@@ -1808,7 +2251,7 @@ export function App() {
                   <div
                     aria-live="polite"
                     data-agent-live-card=""
-                    className="w-full bg-fg/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-fg animate-specialist-enter space-y-3"
+                    className="live-card w-full bg-fg/[0.03] border border-amber-400/25 rounded-2xl px-4 sm:px-5 py-3.5 text-sm text-fg animate-specialist-enter space-y-3"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2 min-w-0">
@@ -1896,7 +2339,7 @@ export function App() {
           </div>
 
           {/* Sticky Centered Composer */}
-          <div className="w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,var(--sab))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
+          <div className="chat-composer-wrap w-full max-w-3xl mx-auto px-3 sm:px-8 pb-2 md:pb-[max(1rem,var(--sab))] pt-1.5 sm:pt-2 shrink-0 space-y-2">
             {liveJobsSnap.running.filter((j) => j.mode === "background").length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 {liveJobsSnap.running
@@ -1959,12 +2402,44 @@ export function App() {
               </div>
             )}
 
+            {design !== "teatro" && !callActive && (
+              <div role="group" aria-label="Atajos del compositor" className="composer-chips no-scrollbar">
+                {MENTIONABLE_AGENTS.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => {
+                      setInputText(`@${mentionHandle(a.name)} `);
+                      composerInputRef.current?.focus();
+                    }}
+                    className="composer-chip pressable"
+                    data-agent-tint={a.id}
+                  >
+                    @{a.name}
+                  </button>
+                ))}
+                {["/gasto", "/pendientes", "/briefing", "/buscar"].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      setInputText(`${c} `);
+                      composerInputRef.current?.focus();
+                    }}
+                    className="composer-chip composer-chip--cmd pressable"
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 sendTextMessage();
               }}
-              className="relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-accent/45"
+              className="chat-composer relative glass-pill rounded-full px-3 py-2 flex items-center gap-2 shadow-2xl focus-within:border-accent/45"
             >
               {!callActive && <ComposerAssistMenu assist={composerAssist} />}
               <input
@@ -1992,10 +2467,10 @@ export function App() {
               {!callActive && !livePanelOpen && <VoiceNoteRecorder onSend={submitAudioBlob} />}
               <button
                 type="button"
-                onClick={callActive ? hangUpCall : () => { stopAudioPlayback(false); setLivePanelOpen(true); }}
+                onClick={callActive ? hangUpCall : openCallScreen}
                 aria-label={callActive ? "Colgar llamada en vivo" : "Iniciar llamada de voz"}
                 aria-pressed={callActive}
-                className={`pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/75 ${
+                className={`composer-call pressable px-3 py-2 rounded-full flex items-center gap-1.5 text-xs font-medium shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/75 ${
                   callActive
                     ? "bg-rose-500/25 text-ink-rose border border-rose-400/50 animate-pulse"
                     : "text-fg-2 hover:text-ink-sky hover:bg-fg/5"
@@ -2063,6 +2538,7 @@ export function App() {
                 </div>
               ) : (
                 <input
+                  ref={composerInputRef}
                   type="text"
                   enterKeyHint="send"
                   aria-label="Escribe un mensaje para Ian"
@@ -2108,7 +2584,7 @@ export function App() {
                   type="submit"
                   disabled={(!inputText.trim() && !pendingMediaFile) || avatarState === "thinking" || avatarState === "working"}
                   aria-label="Enviar mensaje"
-                  className="pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-ink-amber disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+                  className="composer-send pressable min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-ink-amber disabled:opacity-40 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
                   title="Enviar mensaje"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
@@ -2125,6 +2601,9 @@ export function App() {
         page={page}
         openDrawer={openDrawer}
         groups={DRAWER_MENU_GROUPS}
+        design={design}
+        unread={unreadCount}
+        onSearch={() => setPaletteOpen(true)}
         onPage={(p) => {
           setOpenDrawer(null);
           setPage(p);
@@ -2135,6 +2614,33 @@ export function App() {
       />
 
       {historySidebar}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        design={design}
+        theme={themeId}
+        conversations={conversations}
+        activeSessionId={activeSessionId}
+        onNavigate={handleNavigate}
+        onInspectAgent={(role) => void openAgentInspector(role)}
+        onOpenNote={selectNote}
+        onSelectConversation={(sid) => {
+          setPage("chat");
+          handleSelectConversation(sid);
+        }}
+        onNewConversation={() => {
+          setPage("chat");
+          void handleCreateConversation();
+        }}
+        onCall={openCallScreen}
+        onOpenHistory={() => {
+          setPage("chat");
+          openSearchHistory();
+        }}
+        onSetAppearance={(d, t) => void handleSetAppearance(d, t)}
+        onPopOut={wins.enabled ? (id) => popOut(id) : undefined}
+      />
 
       <AgentSwarmLayer
         enabled={swarmEnabled}
@@ -2161,53 +2667,14 @@ export function App() {
       <Suspense fallback={null}>
         <CalendarDrawer
           open={openDrawer === "calendar"}
-          loading={calendarLoading}
-          data={calendarData}
-          viewMode={calendarView}
-          anchorDate={calendarAnchor}
-          onChangeView={(v, nextDate) => {
-            const targetDate = nextDate || calendarAnchor;
-            setCalendarView(v);
-            setCalendarAnchor(targetDate);
-            fetchCalendar(v, targetDate);
-          }}
+          {...calendarPanelProps}
           onClose={() => setOpenDrawer(null)}
           onRefresh={() => fetchCalendar(calendarView, calendarAnchor)}
-          onResolveConfirmation={handleResolveConfirmation}
-          onQuickCreateEvent={async (payload) => {
-            const res = await fetch("/api/calendar/events", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...payload, session_id: activeSessionRef.current }),
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok || data?.status !== "created") {
-              const conflicts = Array.isArray(data?.conflicts)
-                ? data.conflicts.map((c: { title?: string }) => c.title || "?").join(", ")
-                : "";
-              throw new Error(
-                data?.status === "conflict_detected"
-                  ? `Se solapa con: ${conflicts || "otro evento"}. Cambia la hora o pídeselo a Ian.`
-                  : String(data?.message || data?.detail || "No se pudo crear el evento."),
-              );
-            }
-            await fetchCalendar(calendarView, calendarAnchor);
-          }}
-          onAskClaudiaDelete={(ev: CalendarEventItem) => {
-            setOpenDrawer(null);
-            sendTextMessage(`Elimina el evento "${ev.title}" del ${ev.start.slice(0, 10)}`);
-          }}
         />
 
         <FinancesDrawer
           open={openDrawer === "finances"}
-          loading={financesLoading}
-          data={financesData}
-          selectedMonth={selectedMonth}
-          onChangeMonth={(m) => {
-            setSelectedMonth(m);
-            fetchFinances(m);
-          }}
+          {...financesPanelProps}
           onRefresh={() => fetchFinances(selectedMonth)}
           onClose={() => setOpenDrawer(null)}
         />
@@ -2215,54 +2682,7 @@ export function App() {
         <SchedulesDrawer open={openDrawer === "schedules"} onClose={() => setOpenDrawer(null)} />
         <WorkshopDrawer open={openDrawer === "workshop"} onClose={() => setOpenDrawer(null)} />
 
-        <BackendDrawer
-          open={openDrawer === "backend"}
-          loading={backendLoading}
-          data={backendData}
-          onRefresh={fetchBackend}
-          onClearHistory={handleClearHistory}
-          onLearnFromChat={async () => {
-            await fetch("/api/memory/learn", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ session_id: activeSessionRef.current, limit: 12 }),
-            });
-            await fetchBackend();
-          }}
-          onAddPreference={async (payload) => {
-            const res = await fetch("/api/memory/preferences", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            if (!res.ok) {
-              const errData = await res.json().catch(() => ({}));
-              throw new Error(errData.detail || "No se pudo guardar la preferencia.");
-            }
-            await fetchBackend();
-          }}
-          onSupersedePreference={async (id) => {
-            await fetch(`/api/memory/preferences/${id}`, { method: "DELETE" });
-            await fetchBackend();
-          }}
-          onAddFact={async (payload) => {
-            const res = await fetch("/api/memory/facts", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            if (!res.ok) {
-              const errData = await res.json().catch(() => ({}));
-              throw new Error(errData.detail || "No se pudo guardar el hecho.");
-            }
-            await fetchBackend();
-          }}
-          onInvalidateFact={async (id) => {
-            await fetch(`/api/memory/facts/${id}`, { method: "DELETE" });
-            await fetchBackend();
-          }}
-          onClose={() => setOpenDrawer(null)}
-        />
+        <BackendDrawer open={openDrawer === "backend"} {...backendPanelProps} onClose={() => setOpenDrawer(null)} />
 
         <SettingsDrawer
           open={openDrawer === "settings"}
@@ -2272,32 +2692,7 @@ export function App() {
           onClose={() => setOpenDrawer(null)}
         />
 
-        <NotificationsDrawer
-          open={openDrawer === "notifications"}
-          loading={notificationsLoading}
-          data={notificationsData}
-          onRefresh={fetchNotifications}
-          onMarkRead={async (id) => {
-            await fetch(`/api/notifications/${id}/read`, { method: "POST" });
-            fetchNotifications();
-          }}
-          onMarkAllRead={async () => {
-            await fetch("/api/notifications/read-all", { method: "POST" });
-            fetchNotifications();
-          }}
-          onMuteSender={async (id) => {
-            await fetch(`/api/notifications/${id}/mute-sender`, { method: "POST" });
-            fetchNotifications();
-          }}
-          onCompleteReminder={async (id) => {
-            await fetch(`/api/reminders/${id}/complete`, { method: "POST" });
-            fetchNotifications();
-          }}
-          onOpenNote={(path) => {
-            selectNote(path);
-          }}
-          onClose={() => setOpenDrawer(null)}
-        />
+        <NotificationsDrawer open={openDrawer === "notifications"} {...notificationsPanelProps} onClose={() => setOpenDrawer(null)} />
 
         <AgentInspectorModal
           open={inspectorOpen}
@@ -2346,7 +2741,10 @@ export function App() {
 
         <VisualArtifactModal artifact={fullscreenVisual} onClose={() => setFullscreenVisual(null)} />
       </Suspense>
+
+      <WindowLayer />
     </div>
+    </PopoutProvider>
   );
 }
 

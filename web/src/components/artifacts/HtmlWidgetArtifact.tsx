@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { useDocumentTheme } from "../../hooks/useDocumentTheme";
+import { useDocumentTheme, useDocumentThemeKey } from "../../hooks/useDocumentTheme";
+import { readCssVar } from "../../utils/design";
 
 interface HtmlWidgetArtifactProps {
   payload: Record<string, unknown>;
@@ -24,19 +25,22 @@ const RESIZE_OBSERVER_SCRIPT = `<script>
 })();
 </script>`;
 
-function buildThemeCss(theme: "dark" | "light"): string {
+/** Teatro conserva sus valores fijos; los demás diseños prestan sus tokens al documento del widget. */
+function buildThemeCss(theme: "dark" | "light", themeKey: string): string {
   const isLight = theme === "light";
+  const teatro = themeKey.startsWith("teatro:");
+  const v = (name: string, fallback: string) => (teatro ? fallback : readCssVar(name, fallback));
   return `<style id="ian-theme-vars">
 :root {
   color-scheme: ${theme};
-  --bg: ${isLight ? "#faf7f0" : "#14121a"};
-  --surface: ${isLight ? "#f2ece1" : "#1c1924"};
-  --text: ${isLight ? "#1c1917" : "#f6f1e7"};
-  --muted: ${isLight ? "#57534e" : "#b9b0a2"};
-  --accent: ${isLight ? "#c27422" : "#e89b48"};
-  --border: ${isLight ? "rgba(28, 25, 23, 0.14)" : "rgba(246, 241, 231, 0.12)"};
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --bg: ${v("--artifact-canvas", isLight ? "#faf7f0" : "#14121a")};
+  --surface: ${v("--surface-select", isLight ? "#f2ece1" : "#1c1924")};
+  --text: ${v("--text-primary", isLight ? "#1c1917" : "#f6f1e7")};
+  --muted: ${v("--text-secondary", isLight ? "#57534e" : "#b9b0a2")};
+  --accent: ${v("--accent-amber", isLight ? "#c27422" : "#e89b48")};
+  --border: ${v("--border-strong", isLight ? "rgba(28, 25, 23, 0.14)" : "rgba(246, 241, 231, 0.12)")};
+  --font-sans: ${teatro ? '"Plus Jakarta Sans", system-ui, sans-serif' : v("--font-ui", "system-ui, sans-serif")};
+  --font-mono: ${teatro ? '"JetBrains Mono", ui-monospace, monospace' : v("--font-mono", "ui-monospace, monospace")};
 }
 html, body {
   margin: 0;
@@ -47,8 +51,8 @@ html, body {
 </style>`;
 }
 
-function prepareWidgetHtml(rawHtml: string, theme: "dark" | "light"): string {
-  const cssBlock = buildThemeCss(theme);
+function prepareWidgetHtml(rawHtml: string, theme: "dark" | "light", themeKey: string): string {
+  const cssBlock = buildThemeCss(theme, themeKey);
   let html = (rawHtml || "").trim();
   if (!/<html\b/i.test(html)) {
     return `<!doctype html><html data-theme="${theme}"><head><meta charset="utf-8">${cssBlock}</head><body>${html}${RESIZE_OBSERVER_SCRIPT}</body></html>`;
@@ -76,6 +80,7 @@ export const HtmlWidgetArtifact: React.FC<HtmlWidgetArtifactProps> = ({
   height,
 }) => {
   const theme = useDocumentTheme();
+  const themeKey = useDocumentThemeKey();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const columns = Array.isArray(payload.columns) ? (payload.columns as unknown[]).map(String) : null;
   const rows = Array.isArray(payload.rows)
@@ -105,8 +110,8 @@ export const HtmlWidgetArtifact: React.FC<HtmlWidgetArtifactProps> = ({
   }, []);
 
   const srcDoc = useMemo(
-    () => prepareWidgetHtml(String(payload.html || ""), theme),
-    [payload.html, theme],
+    () => prepareWidgetHtml(String(payload.html || ""), theme, themeKey),
+    [payload.html, theme, themeKey],
   );
 
   if (columns && rows && columns.length > 0 && rows.length > 0) {
@@ -128,13 +133,13 @@ export const HtmlWidgetArtifact: React.FC<HtmlWidgetArtifactProps> = ({
           <button
             type="button"
             onClick={copyCsv}
-            className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-fg/[0.05] hover:bg-fg/[0.1] border border-fg/10 text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
+            className="art-action pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-fg/[0.05] hover:bg-fg/[0.1] border border-fg/10 text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/75"
           >
             {copiedCsv ? <Check className="w-3 h-3 text-ink-emerald" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
             {copiedCsv ? "CSV copiado" : "Copiar CSV"}
           </button>
         </div>
-        <div className="overflow-x-auto rounded-xl border border-fg/10">
+        <div className="art-table overflow-x-auto rounded-xl border border-fg/10">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-fg/[0.04] border-b border-fg/10">

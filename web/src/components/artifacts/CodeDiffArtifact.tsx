@@ -59,14 +59,14 @@ export const CodeDiffArtifact: React.FC<CodeDiffArtifactProps> = ({ payload, act
           {branch && (
             <span
               title={branch}
-              className="font-mono-tabular px-2 py-0.5 rounded-md bg-fg/[0.05] border border-line text-ink-indigo truncate max-w-[18rem]"
+              className="art-chip font-mono-tabular px-2 py-0.5 rounded-md bg-fg/[0.05] border border-line text-ink-indigo truncate max-w-[18rem]"
             >
               {branch}
             </span>
           )}
           {testsResult && (
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
+              className={`art-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
                 testsPassed
                   ? "bg-emerald-500/15 text-ink-emerald border-emerald-400/25"
                   : "bg-rose-500/15 text-ink-rose border-rose-400/25"
@@ -89,7 +89,7 @@ export const CodeDiffArtifact: React.FC<CodeDiffArtifactProps> = ({ payload, act
                 type="button"
                 disabled={Boolean(runningId)}
                 onClick={() => runAction(act)}
-                className="pressable inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl font-medium bg-accent/20 hover:bg-accent/30 border border-accent/40 text-fg disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+                className="art-action pressable inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl font-medium bg-accent/20 hover:bg-accent/30 border border-accent/40 text-fg disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
               >
                 <Play className="w-3 h-3" aria-hidden="true" />
                 {runningId === act.id ? "Ejecutando…" : act.label}
@@ -104,7 +104,7 @@ export const CodeDiffArtifact: React.FC<CodeDiffArtifactProps> = ({ payload, act
           {files.map((f) => (
             <span
               key={f}
-              className="inline-flex items-center gap-1 font-mono-tabular text-[11px] px-2 py-0.5 rounded bg-fg/[0.04] border border-line text-fg-2"
+              className="art-chip inline-flex items-center gap-1 font-mono-tabular text-[11px] px-2 py-0.5 rounded bg-fg/[0.04] border border-line text-fg-2"
             >
               <FileCode2 className="w-3 h-3 text-ink-indigo" aria-hidden="true" />
               {f}
@@ -114,7 +114,7 @@ export const CodeDiffArtifact: React.FC<CodeDiffArtifactProps> = ({ payload, act
       )}
 
       {diff && (
-        <pre className="p-3 rounded-xl bg-well border border-line overflow-x-auto max-h-72 text-[11px] leading-relaxed font-mono">
+        <pre className="art-diff p-3 rounded-xl bg-well border border-line overflow-x-auto max-h-72 text-[11px] leading-relaxed font-mono">
           {diff.split(/\r?\n/).map((line, i) => {
             const cls = line.startsWith("+") && !line.startsWith("+++")
               ? "text-ink-emerald"

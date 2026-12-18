@@ -1,0 +1,738 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   area.stage.css — parcial de área (propiedad del agente de «escena + chat + molas»).
+   Ámbito: escena de agentes (FloatingStage), molas, enjambre, chat (mensajes, confirmaciones,
+   compositor), historial y pantalla de llamada, en Visión y Juguete. Teatro no cambia.
+
+   Todo cuelga de `[data-design="vision"]` / `[data-design="juguete"]` (salvo los ganchos de color
+   por agente, que solo definen variables). Colores solo desde tokens (`--mola-*`, `--text-*`…).
+   Sin capa (@layer) a propósito: gana a las utilidades de Tailwind.
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+
+/* ═════ Identidad de color por agente (variables; las usan molas, burbujas, chips y nombres) ═════ */
+[data-agent-tint="orchestrator"],
+.mola-orb[data-role="orchestrator"],
+.agent-orb-surface:has([data-mola="orchestrator"]) {
+  --a-body: var(--mola-ian-body);
+  --a-eyes: var(--mola-ian-eyes);
+  --a-tile: var(--mola-ian-tile);
+  --a-ink: var(--mola-ian-ink);
+  --a-fg: var(--mola-ian-fg);
+}
+[data-agent-tint="engineer"],
+.mola-orb[data-role="engineer"],
+.agent-orb-surface:has([data-mola="engineer"]) {
+  --a-body: var(--mola-val-body);
+  --a-eyes: var(--mola-val-eyes);
+  --a-tile: var(--mola-val-tile);
+  --a-ink: var(--mola-val-ink);
+  --a-fg: var(--mola-val-fg);
+}
+[data-agent-tint="graphics"],
+.mola-orb[data-role="graphics"],
+.agent-orb-surface:has([data-mola="graphics"]) {
+  --a-body: var(--mola-nat-body);
+  --a-eyes: var(--mola-nat-eyes);
+  --a-tile: var(--mola-nat-tile);
+  --a-ink: var(--mola-nat-ink);
+  --a-fg: var(--mola-nat-fg);
+}
+[data-agent-tint="browser"],
+.mola-orb[data-role="browser"],
+.agent-orb-surface:has([data-mola="browser"]) {
+  --a-body: var(--mola-eli-body);
+  --a-eyes: var(--mola-eli-eyes);
+  --a-tile: var(--mola-eli-tile);
+  --a-ink: var(--mola-eli-ink);
+  --a-fg: var(--mola-eli-fg);
+}
+
+/* ═════ Mola: estructura común (solo se pinta en Visión y Juguete) ═════ */
+.mola-orb {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--sz, 100px);
+  height: var(--sz, 100px);
+  font-size: var(--sz, 100px); /* 1em = diámetro: los trazos finos se escalan con la mola */
+  vertical-align: middle;
+  border-radius: 50%;
+}
+.mola-orb__float { position: absolute; inset: 0; display: block; }
+.mola-orb__body { position: absolute; inset: 0; display: block; border-radius: 50%; }
+.mola-orb__face {
+  position: absolute;
+  left: 9%;
+  top: 21%;
+  width: 82%;
+  height: 58%;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+.mola-orb__halo {
+  position: absolute;
+  inset: -34%;
+  display: block;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.mola-orb__ring,
+.mola-orb__spin {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+}
+.mola-orb__ring { inset: 4%; border: max(1.5px, 0.012em) solid color-mix(in srgb, var(--halo, var(--a-body)) 70%, #fff); }
+.mola-orb__spin {
+  inset: -1%;
+  background: conic-gradient(from 0deg, transparent 0 58%, color-mix(in srgb, var(--a-body) 60%, #fff) 90%, transparent 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 0.026em), #000 calc(100% - 0.02em));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 0.026em), #000 calc(100% - 0.02em));
+}
+/* Sombra de suelo: la mola flota sobre ella */
+.mola-orb:not(.mola-orb--mini)::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: -13%;
+  height: 9%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--shadow-rgb, 0, 0, 0), 0.3), transparent);
+  pointer-events: none;
+}
+/* Luz de los ojos y la boca: un resplandor estático detrás (nada de filtros en bucle) */
+.mola-orb__body::after {
+  content: "";
+  position: absolute;
+  inset: 22% 10% 20%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--a-eyes) 24%, transparent), transparent);
+  pointer-events: none;
+}
+.mola-orb--mini .mola-orb__body::after { display: none; }
+
+/* ═════ Cara: color de ojos y boca por agente ═════ */
+html[data-design="vision"] .mola-orb .agent-face-shape,
+html[data-design="juguete"] .mola-orb .agent-face-shape,
+html[data-design="vision"] .agent-orb-surface:has([data-mola]) .agent-face-shape,
+html[data-design="juguete"] .agent-orb-surface:has([data-mola]) .agent-face-shape {
+  fill: var(--a-eyes);
+  filter: none;
+}
+
+/* ═════ VISIÓN · volumen mate con luz suave y halo que respira (sin esferas de caramelo) ═════ */
+html[data-design="vision"] .mola-orb__body,
+html[data-design="vision"] .agent-orb-surface:has([data-mola]) {
+  /* volumen mate: luz suave arriba-izquierda, cuerpo liso y sombra de forma abajo-derecha (sin brillo de caramelo) */
+  background:
+    radial-gradient(64% 50% at 32% 22%, color-mix(in srgb, var(--mola-hi) calc(var(--mola-hi-p) * 0.7), transparent), transparent 72%),
+    radial-gradient(90% 90% at 36% 30%, color-mix(in srgb, var(--a-body) 90%, var(--mola-hi)) 0, var(--a-body) 52%, color-mix(in srgb, var(--a-body) calc(100% - var(--mola-lo-p) * 0.8), var(--mola-lo)) 100%);
+  box-shadow:
+    inset 0 0 0 0.006em var(--mola-rim),
+    0 0.05em 0.14em -0.05em rgba(var(--shadow-rgb), 0.34);
+}
+html[data-design="vision"] .agent-orb-surface:has([data-mola]) {
+  border: 0 !important;
+  box-shadow:
+    inset 0 0 0 1px var(--mola-rim),
+    0 4px 10px -4px rgba(var(--shadow-rgb), 0.34) !important;
+}
+html[data-design="vision"] .mola-orb__halo {
+  --halo: var(--a-body);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--halo) calc(var(--mola-halo) * 1%), transparent) 0,
+    color-mix(in srgb, var(--halo) calc(var(--mola-halo) * 0.34%), transparent) 40%,
+    transparent 70%
+  );
+  animation: mo-halo 6s ease-in-out infinite;
+}
+html[data-design="vision"] .mola-orb[data-state="error"] { --halo: var(--ink-rose); }
+html[data-design="vision"] .mola-orb[data-state="error"] .mola-orb__body { filter: saturate(0.55) brightness(0.94); }
+
+/* ═════ JUGUETE · color pleno, ojos y boca claros, sombra de suelo; Mono con borde de tinta ═════ */
+html[data-design="juguete"] .mola-orb__body,
+html[data-design="juguete"] .agent-orb-surface:has([data-mola]) {
+  background: var(--a-body);
+  box-shadow: inset 0 0 0 var(--tile-border-w, 0px) var(--text-primary);
+}
+html[data-design="juguete"] .agent-orb-surface:has([data-mola]) {
+  border: var(--tile-border-w, 0px) solid var(--text-primary) !important;
+  box-shadow: none !important;
+}
+html[data-design="juguete"] .mola-orb__body::after {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--a-eyes) 30%, transparent), transparent);
+}
+html[data-design="juguete"] .mola-orb__halo {
+  inset: -22%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--a-body) 42%, transparent) 0, color-mix(in srgb, var(--a-body) 16%, transparent) 48%, transparent 72%);
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 0.35s ease, transform 0.5s var(--motion-spring-bouncy, ease);
+}
+html[data-design="juguete"] .mola-orb:not([data-state="idle"]) .mola-orb__halo { opacity: 1; transform: scale(1); }
+html[data-design="juguete"] .mola-orb[data-state="speaking"] .mola-orb__halo { animation: mo-halo-talk 1.05s ease-in-out infinite; }
+html[data-design="juguete"] .mola-orb[data-state="error"] .mola-orb__body { filter: saturate(0.6) brightness(0.92); }
+html[data-design="juguete"] .mola-orb[data-state="error"] .mola-orb__halo {
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink-rose) 38%, transparent) 0, transparent 70%);
+}
+html[data-design="juguete"] .mola-orb__ring { border-color: var(--a-body); border-width: max(2px, 0.02em); }
+html[data-design="juguete"] .mola-orb__spin { background: conic-gradient(from 0deg, transparent 0 58%, var(--a-body) 92%, transparent 100%); }
+
+/* ═════ Estados de la mola (comunes; el rostro ya cambia por dentro en OrganicFaceSvg) ═════ */
+/* Flotar: cada agente tiene su ritmo y su gesto */
+html[data-design="vision"] .mola-orb:not([data-calm]) .mola-orb__float,
+html[data-design="juguete"] .mola-orb:not([data-calm]):not(.mola-orb--mini) .mola-orb__float { animation: mo-fl-ian 7s ease-in-out infinite; }
+.mola-orb[data-role="engineer"]:not([data-calm]):not(.mola-orb--mini) .mola-orb__float { animation-name: mo-fl-val; animation-duration: 3.4s; }
+.mola-orb[data-role="graphics"]:not([data-calm]):not(.mola-orb--mini) .mola-orb__float { animation-name: mo-fl-nat; animation-duration: 9s; }
+.mola-orb[data-role="browser"]:not([data-calm]):not(.mola-orb--mini) .mola-orb__float { animation-name: mo-fl-eli; animation-duration: 6.5s; }
+.mola-orb[data-state="listening"]:not([data-calm]) .mola-orb__float { animation-name: mo-lean; animation-duration: 3.2s; }
+.mola-orb[data-state="thinking"]:not([data-calm]) .mola-orb__float,
+.mola-orb[data-state="working"]:not([data-calm]) .mola-orb__float { animation-name: mo-bob-fast; animation-duration: 1.7s; }
+.mola-orb[data-state="speaking"]:not([data-calm]) .mola-orb__float { animation-name: mo-bob-fast; animation-duration: 1.1s; }
+.mola-orb[data-state="error"]:not([data-calm]) .mola-orb__float { animation-name: mo-sad; animation-duration: 5s; }
+html[data-design="juguete"] .mola-orb[data-state="error"] .mola-orb__float { scale: 0.9; transition: scale 0.4s var(--motion-spring-bouncy, ease); }
+
+/* escuchando: un anillo sale hacia ti */
+.mola-orb[data-state="listening"] .mola-orb__ring { animation: mo-ring 2.6s var(--ease-out, ease-out) infinite; }
+/* pensando / trabajando: una luz orbita el contorno */
+.mola-orb[data-state="thinking"] .mola-orb__spin,
+.mola-orb[data-state="working"] .mola-orb__spin { opacity: 0.9; animation: mo-spin 2.6s linear infinite; }
+.mola-orb[data-state="working"] .mola-orb__spin { animation-duration: 1.7s; }
+/* hablando: el halo late al ritmo de la voz */
+html[data-design="vision"] .mola-orb[data-state="speaking"] .mola-orb__halo { animation: mo-halo-talk 1.1s ease-in-out infinite; }
+html[data-design="vision"] .mola-orb[data-state="thinking"] .mola-orb__halo,
+html[data-design="vision"] .mola-orb[data-state="working"] .mola-orb__halo { animation-duration: 2s; }
+html[data-design="vision"] .mola-orb[data-state="listening"] .mola-orb__halo { animation-duration: 2.6s; }
+html[data-design="vision"] .mola-orb[data-state="error"] .mola-orb__halo { animation-duration: 1.6s; }
+/* error: anillo lento */
+.mola-orb[data-state="error"] .mola-orb__ring { --halo: var(--ink-rose); animation: mo-ring 3.4s var(--ease-out, ease-out) infinite; }
+/* la llamada mueve el halo con la voz: sin animación de respirar */
+.mola-orb__halo.is-voice { animation: none !important; transition: transform 0.08s linear; }
+.mola-orb[data-calm] .mola-orb__halo,
+.mola-orb[data-calm] .mola-orb__ring,
+.mola-orb[data-calm] .mola-orb__spin { animation: none !important; }
+.mola-orb--mini .mola-orb__float { animation: none !important; }
+
+@keyframes mo-halo { 0%, 100% { transform: scale(0.92); opacity: 0.8; } 50% { transform: scale(1.05); opacity: 1; } }
+@keyframes mo-halo-talk { 0%, 100% { transform: scale(0.94); opacity: 0.82; } 35% { transform: scale(1.08); opacity: 1; } 70% { transform: scale(0.98); opacity: 0.9; } }
+@keyframes mo-ring { 0% { transform: scale(0.96); opacity: 0.55; } 100% { transform: scale(1.42); opacity: 0; } }
+@keyframes mo-spin { to { transform: rotate(360deg); } }
+@keyframes mo-fl-ian { 0%, 100% { transform: translateY(2px) scale(1); } 50% { transform: translateY(-6px) scale(1.016); } }
+@keyframes mo-fl-val { 0%, 100% { transform: translateY(0) rotate(-1.4deg); } 50% { transform: translateY(-3px) rotate(1.6deg); } }
+@keyframes mo-fl-nat { 0%, 100% { transform: translate(-4px, 1px) rotate(-3deg); } 50% { transform: translate(4px, -5px) rotate(3deg); } }
+@keyframes mo-fl-eli { 0% { transform: translate(0, 0); } 25% { transform: translate(3px, -4px); } 50% { transform: translate(0, -6px); } 75% { transform: translate(-3px, -3px); } 100% { transform: translate(0, 0); } }
+@keyframes mo-lean { 0%, 100% { transform: rotate(-2deg) translateY(0); } 50% { transform: rotate(3deg) translateY(-2px); } }
+@keyframes mo-bob-fast { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-5px) scale(1.025); } }
+@keyframes mo-sad { 0%, 100% { transform: translateY(3px) rotate(-2deg); } 50% { transform: translateY(5px) rotate(-3deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mola-orb__float,
+  .mola-orb__halo,
+  .mola-orb__ring,
+  .mola-orb__spin { animation: none !important; }
+}
+
+/* ═════ Escena flotante (FloatingStage): sin tarjetas, texto de estado bajo cada agente ═════ */
+.fstage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px 10px;
+  container-type: inline-size;
+}
+.fstage__beams { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.fstage__focus {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.fstage__crew {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: clamp(6px, 1.4vw, 22px);
+  width: 100%;
+  padding-bottom: 4px;
+}
+.fstage__crew > .sf-agent:nth-child(2) { margin-top: 26px; }
+
+.sf-agent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 6px 2px 8px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  text-align: center;
+  cursor: pointer;
+  border-radius: 28px;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s var(--ease-out, ease-out), opacity 0.4s ease;
+}
+.sf-agent:active { transform: scale(0.96); }
+.sf-agent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.sf-agent--crew { width: 112px; }
+.sf-agent--focus { max-width: 100%; gap: clamp(14px, 2.6vh, 28px); }
+.sf-agent[data-detached] { opacity: 0.4; }
+.sf-agent[data-detached] .mola-orb__body { outline: 2px dashed color-mix(in srgb, var(--a-body) 60%, transparent); outline-offset: 3px; }
+.sf-agent__mola { position: relative; display: block; flex: none; }
+.sf-agent .mola-orb { transition: transform 0.5s var(--motion-spring-bouncy, ease); }
+@media (hover: hover) and (pointer: fine) {
+  .sf-agent:hover .mola-orb { transform: scale(1.07); }
+}
+.sf-agent__prop {
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  z-index: 30;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.sf-agent__cheer {
+  position: absolute;
+  top: 2%;
+  right: 2%;
+  z-index: 30;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-emerald-500, #10b981);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(var(--shadow-rgb), 0.35);
+}
+.sf-agent__label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  /* texto sobre el campo de luz: un halo suave lo separa del fondo sin caja */
+  text-shadow: 0 0 12px color-mix(in srgb, var(--field-1) 80%, transparent), 0 0 3px color-mix(in srgb, var(--field-1) 60%, transparent);
+}
+.sf-agent__name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+.sf-agent__name b { font-weight: 700; font-size: 14.5px; line-height: 1.2; }
+.sf-agent__role { font-size: 12px; font-weight: 500; color: var(--text-secondary); font-family: var(--font-ui); letter-spacing: 0; }
+.sf-agent__dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--a-body);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--a-body) 30%, transparent);
+}
+.sf-agent[data-state="error"] .sf-agent__dot { background: var(--ink-rose); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-rose) 30%, transparent); }
+.sf-agent[data-state="thinking"] .sf-agent__dot,
+.sf-agent[data-state="working"] .sf-agent__dot,
+.sf-agent[data-state="speaking"] .sf-agent__dot { animation: mo-halo 1.4s ease-in-out infinite; }
+.sf-agent__voice { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sf-agent__voice i { display: block; width: 2px; border-radius: 2px; background: var(--a-body); }
+.sf-agent__line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.sf-agent--focus .sf-agent__name b { font-size: 20px; }
+.sf-agent--focus .sf-agent__role { font-size: 13px; }
+.sf-agent--focus .sf-agent__line { font-size: 15px; line-height: 1.45; color: var(--text-primary); max-width: 320px; }
+.sf-agent[data-state="error"] .sf-agent__line { color: var(--ink-rose); }
+/* el aviso de error ya sale en el chip con «Reintentar»: no se repite bajo la mola */
+.fstage:has(.sf-chip--err) .sf-agent--focus[data-state="error"] .sf-agent__line { display: none; }
+
+/* Subagentes: pelotitas que orbitan a su agente */
+.sf-sat { position: absolute; inset: -14px; border-radius: 50%; pointer-events: none; display: block; }
+.sf-sat__orbit { display: block; width: 100%; height: 100%; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--a-body) 45%, transparent); position: relative; }
+.sf-sat__dot {
+  position: absolute;
+  top: -11px;
+  left: calc(50% - 11px);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: var(--a-body);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--a-body) 50%, transparent);
+}
+.sf-sat__dot i { display: block; width: 3px; height: 6px; border-radius: 2px; background: var(--a-eyes); }
+
+/* Bloque de estado (escuchando · cortar voz · error + reintentar) */
+.sf-status { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 26px; width: 100%; padding: 0 6px; }
+.sf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 6px 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--material-bg);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-tile);
+}
+.sf-chip:not(:has(button)) { padding-right: 12px; }
+.sf-chip > i { display: block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--focus-ring); }
+.sf-chip--ok > i { background: var(--ink-emerald); }
+.sf-chip--err { color: var(--ink-rose); border-radius: 16px; }
+.sf-chip--err > i { background: var(--ink-rose); }
+.sf-chip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-chip__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: var(--text-primary);
+  flex: none;
+}
+.sf-chip--err .sf-chip__btn { background: color-mix(in srgb, var(--ink-rose) 16%, transparent); color: var(--ink-rose); }
+.sf-chip__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* — Visión: columna más estrecha, texto fino y luz — */
+html[data-design="vision"] .stage-aside { padding: 0 6px; }
+html[data-design="vision"] .sf-agent--crew { width: 118px; }
+/* — Juguete: molas grandes, nombres gruesos — */
+html[data-design="juguete"] .stage-aside { padding: 0 4px; }
+html[data-design="juguete"] .sf-agent--crew { width: clamp(100px, 29%, 150px); }
+html[data-design="juguete"] .sf-agent__name b { font-size: 17px; font-weight: 800; }
+html[data-design="juguete"] .sf-agent--focus .sf-agent__name b { font-size: 28px; }
+html[data-design="juguete"] .sf-agent--focus .sf-agent__role {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--a-body) 18%, var(--surface-select));
+  color: var(--a-fg);
+  font-weight: 700;
+}
+html[data-design="juguete"] .sf-agent__label { text-shadow: none; }
+html[data-design="juguete"] .sf-agent__line { font-weight: 500; }
+html[data-design="juguete"] .sf-agent--crew .sf-agent__line {
+  padding: 2px 10px;
+  border-radius: 12px;
+}
+html[data-design="juguete"] .sf-chip { box-shadow: var(--shadow-tile); border: var(--tile-border-w, 0px) solid var(--text-primary); }
+
+/* — Móvil: agentes compactos arriba y el chat manda — */
+@media (max-width: 767px) {
+  .fstage {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px 6px;
+    padding: 8px 10px 4px;
+  }
+  .fstage__focus { flex: 0 0 auto; width: auto; align-items: flex-start; }
+  .fstage__crew { flex: 1 1 0; min-width: 0; gap: 2px; justify-content: space-between; padding-bottom: 0; }
+  .fstage__crew > .sf-agent:nth-child(2) { margin-top: 0; }
+  .sf-agent { gap: 6px; padding: 2px 0 4px; }
+  .sf-agent--crew,
+  html[data-design="juguete"] .sf-agent--crew { width: auto; flex: 1 1 0; }
+  .sf-agent--focus { gap: 6px; }
+  .sf-agent__role { display: none; }
+  .sf-agent__name b,
+  html[data-design="juguete"] .sf-agent__name b,
+  html[data-design="juguete"] .sf-agent--focus .sf-agent__name b { font-size: 13px; }
+  .sf-agent__line,
+  .sf-agent--focus .sf-agent__line {
+    font-size: 11px;
+    line-height: 1.25;
+    -webkit-line-clamp: 1;
+    max-width: 92px;
+    color: var(--text-secondary);
+  }
+  .sf-agent--focus .sf-agent__line { max-width: 110px; }
+  .sf-agent__prop { display: none; }
+  .sf-status { flex: 1 0 100%; order: 3; }
+}
+
+/* ═════ CHAT · Visión: panel de cristal; el chat manda ═════ */
+html[data-design="vision"] .chat-shell {
+  background: var(--material-bg);
+  -webkit-backdrop-filter: blur(var(--material-blur)) saturate(var(--material-sat));
+  backdrop-filter: blur(var(--material-blur)) saturate(var(--material-sat));
+  border-radius: 34px;
+  box-shadow: inset 0 1px 0 var(--material-rim), inset 1px 0 0 var(--material-rim-soft), var(--shadow-float);
+  overflow: hidden;
+}
+@media (max-width: 767px) {
+  html[data-design="vision"] .chat-shell {
+    border-radius: 28px;
+    margin: 0 10px 8px;
+  }
+}
+html[data-design="vision"] .chat-bar { border-bottom: 0; padding-top: 16px; }
+html[data-design="vision"] .chat-bar .glass-pill { box-shadow: none; background: var(--surface-subtle); }
+html[data-design="vision"] .chat-scroll { scroll-behavior: smooth; }
+/* Nunca cristal sobre cristal: dentro del panel, relleno plano */
+html[data-design="vision"] .chat-shell .glass-pill,
+html[data-design="vision"] .chat-shell .glass-dropdown {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-design="vision"] .chat-composer {
+  background: var(--surface-subtle);
+  border: 0;
+  box-shadow: none;
+  border-radius: 28px;
+}
+html[data-design="vision"] .chat-composer:focus-within { box-shadow: 0 0 0 2px var(--focus-ring); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+html[data-design="vision"] .composer-send {
+  background: var(--primary);
+  border: 0;
+  color: var(--on-primary);
+  min-width: 44px;
+  min-height: 44px;
+}
+html[data-design="vision"] .composer-send:hover:not(:disabled) { background: var(--primary); filter: brightness(1.12); }
+html[data-design="vision"] .composer-send:disabled { opacity: 0.35; }
+html[data-design="vision"] .composer-call:not(.animate-pulse) { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); font-weight: 650; }
+/* Mensajes: tú = píldora de tinta; ellos = texto sobre el cristal, con su mola */
+html[data-design="vision"] .chat-msg--user .chat-bubble {
+  background: var(--primary);
+  border: 0;
+  color: var(--on-primary);
+  border-radius: 20px 20px 6px 20px;
+  box-shadow: 0 6px 14px -8px rgba(var(--shadow-rgb), 0.5);
+}
+html[data-design="vision"] .chat-msg--user .chat-bubble :where(p, span, .text-fg, .text-ink-sky) { color: var(--on-primary); }
+html[data-design="vision"] .chat-msg--assistant .chat-bubble {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+html[data-design="vision"] .chat-msg--assistant .chat-bubble > :first-child :where(span[translate="no"] > span:first-child) { color: var(--a-fg); }
+
+/* ═════ CHAT · Juguete: teselas pastel por agente, píldora de compositor ═════ */
+html[data-design="juguete"] .chat-bar { border-bottom: 0; padding-top: 6px; }
+html[data-design="juguete"] .chat-bar .glass-pill { box-shadow: var(--shadow-tile); }
+html[data-design="juguete"] .chat-call-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: var(--tile-border-w, 0px) solid var(--text-primary);
+  background: var(--accent-fill);
+  color: var(--on-accent-fill);
+  font: 800 15px/1 var(--font-ui);
+  flex: none;
+}
+html[data-design="juguete"] .chat-bar { justify-content: flex-start; }
+html[data-design="juguete"] .chat-bar .chat-bar__count { margin-left: auto; }
+html[data-design="juguete"] .chat-bar .composer-call { display: none; }
+@media (min-width: 768px) {
+  html[data-design="juguete"] .chat-composer .composer-call { display: none; }
+}
+html[data-design="juguete"] .chat-composer {
+  background: var(--glass-bg);
+  border: var(--tile-border-w, 0px) solid var(--text-primary);
+  box-shadow: var(--shadow-tile);
+  min-height: 60px;
+  padding-left: 14px;
+}
+html[data-design="juguete"] .chat-composer:focus-within { box-shadow: 0 0 0 3px var(--focus-ring), var(--shadow-tile); }
+html[data-design="juguete"] .composer-send {
+  background: var(--primary);
+  border: 0;
+  color: var(--on-primary);
+  min-width: 46px;
+  min-height: 46px;
+}
+html[data-design="juguete"] .composer-send:hover:not(:disabled) { background: var(--primary); filter: brightness(1.15); }
+html[data-design="juguete"] .composer-send:disabled { opacity: 0.35; }
+html[data-design="juguete"] .chat-msg--user .chat-bubble {
+  background: var(--primary);
+  border: 0;
+  color: var(--on-primary);
+  border-radius: var(--radius-tile) var(--radius-tile) 8px var(--radius-tile);
+}
+html[data-design="juguete"] .chat-msg--user .chat-bubble :where(p, span, .text-fg, .text-ink-sky) { color: var(--on-primary); }
+html[data-design="juguete"] .chat-msg--assistant .chat-bubble {
+  /* la tesela toma el color del agente: relleno pastel, tinta legible (variables locales de texto) */
+  --text-primary: var(--a-ink);
+  --text-secondary: color-mix(in srgb, var(--a-ink) 82%, transparent);
+  --text-muted: color-mix(in srgb, var(--a-ink) 68%, transparent);
+  --border-subtle: color-mix(in srgb, var(--a-ink) 18%, transparent);
+  --surface-subtle: color-mix(in srgb, var(--a-ink) 8%, transparent);
+  background: var(--a-tile);
+  color: var(--a-ink);
+  border: var(--tile-border-w, 0px) solid var(--text-primary);
+  border-radius: var(--radius-tile);
+  border-top-left-radius: 8px;
+}
+html[data-design="juguete"] .chat-msg--assistant .chat-bubble :where(.text-ink-sky, .text-ink-amber) { color: var(--a-ink); }
+html[data-design="juguete"] .chat-msg--assistant .chat-bubble :where(a) { color: var(--a-ink); text-decoration: underline; }
+
+/* ═════ Atajos del compositor (chips) ═════ */
+.composer-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; }
+.composer-chip {
+  flex: none;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  font: 600 13px/1 var(--font-ui);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-secondary);
+  -webkit-tap-highlight-color: transparent;
+}
+.composer-chip[data-agent-tint] { color: var(--a-fg); }
+.composer-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .composer-chip:hover { background: color-mix(in srgb, var(--text-primary) 14%, transparent); color: var(--text-primary); }
+}
+html[data-design="juguete"] .composer-chip {
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  font-weight: 800;
+  min-height: 40px;
+  border: var(--tile-border-w, 0px) solid var(--text-primary);
+  box-shadow: var(--shadow-tile);
+}
+html[data-design="juguete"] .composer-chip[data-agent-tint] { background: var(--a-tile); color: var(--a-ink); }
+@media (max-width: 767px) {
+  .composer-chip { min-height: 38px; }
+  .composer-chips { margin: 0 -2px; }
+}
+
+/* ═════ Tarjeta de confirmación ═════ */
+html[data-design="vision"] .conf-card {
+  border: 0;
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-terracotta) 50%, transparent);
+  border-radius: 22px;
+  padding: 16px;
+}
+html[data-design="juguete"] .conf-card {
+  border: var(--tile-border-w, 0px) solid var(--text-primary);
+  background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface-select));
+  border-radius: var(--radius-tile);
+  padding: 16px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-fill) 60%, transparent);
+}
+html[data-design="vision"] .conf-card__icon,
+html[data-design="juguete"] .conf-card__icon { background: transparent; padding: 2px; }
+html[data-design="vision"] .conf-card__kicker,
+html[data-design="juguete"] .conf-card__kicker { color: var(--text-secondary); letter-spacing: 0.06em; }
+.conf-card__text { line-height: 1.5; }
+.conf-card__mark {
+  background: color-mix(in srgb, var(--accent-fill, var(--accent-amber)) 30%, transparent);
+  color: var(--text-primary);
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-weight: 650;
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+.conf-card__origin {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.conf-card__origin-title { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 12px; color: var(--text-primary); margin-bottom: 6px; }
+.conf-card__origin-title--solo { margin: 8px 0 0; color: var(--text-secondary); font-weight: 600; }
+.conf-card__origin ul { display: flex; flex-direction: column; gap: 5px; }
+.conf-card__origin li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.conf-card__origin li b { font-family: var(--font-mono); font-weight: 600; font-size: 0.95em; color: var(--text-primary); overflow-wrap: anywhere; }
+html[data-design="vision"] .conf-card__btn,
+html[data-design="juguete"] .conf-card__btn { min-height: 40px; padding: 0 18px; border-radius: 999px; font-weight: 700; border-color: transparent; font-size: 13.5px; }
+html[data-design="vision"] .conf-card__btn--ok,
+html[data-design="juguete"] .conf-card__btn--ok { background: var(--primary); color: var(--on-primary); }
+html[data-design="vision"] .conf-card__btn--no,
+html[data-design="juguete"] .conf-card__btn--no { background: color-mix(in srgb, var(--text-primary) 10%, transparent); color: var(--text-primary); }
+html[data-design="juguete"] .conf-card__btn { border: var(--tile-border-w, 0px) solid var(--text-primary); }
+@media (max-width: 767px) { .conf-card__btn { min-height: 44px !important; } }
+
+/* ═════ Tarjeta de trabajo en vivo y pasos ═════ */
+html[data-design="vision"] .live-card {
+  border: 0;
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent-terracotta) 40%, transparent);
+  border-radius: 22px;
+}
+html[data-design="juguete"] .live-card {
+  border: var(--tile-border-w, 0px) solid var(--text-primary);
+  background: var(--glass-bg);
+  box-shadow: var(--shadow-tile);
+  border-radius: var(--radius-tile);
+}
+
+/* ═════ Bocadillo de herramienta y títulos de agente ═════ */
+html[data-design="vision"] .agent-tool-bubble,
+html[data-design="juguete"] .agent-tool-bubble {
+  background: var(--material-bg);
+  box-shadow: var(--shadow-tile);
+  border: var(--tile-border-w, 0px) solid var(--text-primary) !important;
+  border-color: var(--glass-border);
+}
+html[data-design="vision"] .agent-tool-bubble { border: 0 !important; }
+
+/* ═════ Enjambre (capa libre): sprites con el cuerpo de la mola ═════ */
+html[data-design="vision"] .agent-swarm-sprite .agent-orb-surface,
+html[data-design="juguete"] .agent-swarm-sprite .agent-orb-surface { overflow: visible; }
+
+/* ═════ Historial de conversaciones ═════ */
+html[data-design="vision"] [aria-label="Historial de conversaciones"] { border-radius: 0 28px 28px 0; }
+html[data-design="juguete"] [aria-label="Historial de conversaciones"] { border-radius: 0 var(--radius-tile) var(--radius-tile) 0; }
+
+/* ═════ Divisor del escenario ═════ */
+html[data-design="vision"] [role="separator"][aria-orientation="vertical"] > span:first-child,
+html[data-design="juguete"] [role="separator"][aria-orientation="vertical"] > span:first-child { background: transparent; }
+html[data-design="vision"] [role="separator"][aria-orientation="vertical"] > span:last-child,
+html[data-design="juguete"] [role="separator"][aria-orientation="vertical"] > span:last-child { background: color-mix(in srgb, var(--text-primary) 22%, transparent); }
+html[data-design="vision"] [role="separator"][aria-orientation="vertical"]:focus-visible > span:last-child,
+html[data-design="juguete"] [role="separator"][aria-orientation="vertical"]:focus-visible > span:last-child { background: var(--focus-ring); }
+
+/* Foco de luz de la escena en Juguete: nada (papel liso) */
+html[data-design="juguete"] .stage-spotlight { display: none; }

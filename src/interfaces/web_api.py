@@ -55,7 +55,16 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_WEB_SESSION = "web:local"
 _VALID_VOICE_POLICIES = {"match_input", "always", "never"}
-_VALID_THEMES = {"dark", "light"}
+# Diseño de la web → temas que le pertenecen (el primero es el de respaldo). Debe coincidir con
+# `web/src/utils/design.ts`.
+_DESIGN_THEMES: dict[str, tuple[str, ...]] = {
+    "teatro": ("dark", "light"),
+    "vision": ("alba", "medianoche", "aurora", "salvia"),
+    "juguete": ("crema", "tinta", "caramelo", "mono"),
+}
+_DEFAULT_DESIGN = "teatro"
+_VALID_DESIGNS = set(_DESIGN_THEMES)
+_VALID_THEMES = {theme for themes in _DESIGN_THEMES.values() for theme in themes}
 _VALID_WRITING_TONES = {"cercano", "equilibrado", "directo"}
 
 
@@ -115,6 +124,21 @@ class NoteCreateRequest(BaseModel):
     title: str = ""
 
 
+class NoteRestoreRequest(BaseModel):
+    path: str
+    commit: str
+
+
+class NoteRenameRequest(BaseModel):
+    path: str
+    new_title: str
+
+
+class NoteMoveRequest(BaseModel):
+    path: str
+    folder: str
+
+
 class ConfirmationActionRequest(BaseModel):
     session_id: str = _DEFAULT_WEB_SESSION
     approve: bool
@@ -132,7 +156,20 @@ class QuickCalendarEventRequest(BaseModel):
     session_id: str = _DEFAULT_WEB_SESSION
 
 
+def _resolve_design_theme(design: object, theme: object) -> tuple[str, str]:
+    """Normaliza (diseño, tema): diseño desconocido → teatro; tema ajeno al diseño → el primero de ese diseño."""
+    design_clean = str(design or "").strip().lower()
+    if design_clean not in _DESIGN_THEMES:
+        design_clean = _DEFAULT_DESIGN
+    theme_clean = str(theme or "").strip().lower()
+    themes = _DESIGN_THEMES[design_clean]
+    if theme_clean not in themes:
+        theme_clean = themes[0]
+    return design_clean, theme_clean
+
+
 class RuntimeSettingsPatch(BaseModel):
+    design: str | None = None
     theme: str | None = None
     voice_reply_policy: str | None = None
     writing_tone: str | None = None
@@ -203,6 +240,21 @@ class AutonomyUpdateRequest(BaseModel):
     webhook_secret: str | None = None
 
 
+def _tool_entry(tool: Any) -> dict[str, Any]:
+    """Tool card for the agent inspector: name, description and its policy classification."""
+    from src.core.tool_policy import meta_for
+
+    meta = meta_for(tool.name)
+    return {
+        "name": tool.name,
+        "description": tool.description,
+        "effect": meta.effect.value,
+        "confirm": meta.confirm,
+        "taint_gated": meta.taint_gated,
+        "grantable": meta.grantable,
+    }
+
+
 def _sse_line(payload: dict[str, Any]) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -214,14 +266,27 @@ def _get_voice_reply_policy(container: AppContainer) -> str:
     return policy if policy in _VALID_VOICE_POLICIES else "match_input"
 
 
+def _attention_settings(container: AppContainer) -> dict[str, Any]:
+    """Read-only attention schedule (same source as ``/api/attention`` → ``config``)."""
+    from src.interfaces.api_agentic import attention_config
+
+    cfg = attention_config(container)
+    quiet = f"{cfg['quiet_start']}-{cfg['quiet_end']}" if cfg["quiet_start"] and cfg["quiet_end"] else "off"
+    return {
+        "quiet_hours": quiet,
+        "quiet_start": cfg["quiet_start"],
+        "quiet_end": cfg["quiet_end"],
+        "digest_times": cfg["digest_times"],
+        "max_push_per_day": cfg["max_push_per_day"],
+    }
+
+
 def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool = False) -> dict[str, Any]:
     saved = container.db.get_runtime_settings()
     policy = str(saved.get("voice_reply_policy") or "match_input")
     if policy not in _VALID_VOICE_POLICIES:
         policy = "match_input"
-    theme = str(saved.get("theme") or "dark")
-    if theme not in _VALID_THEMES:
-        theme = "dark"
+    design, theme = _resolve_design_theme(saved.get("design"), saved.get("theme"))
     writing_tone = str(saved.get("writing_tone") or "cercano").strip().lower()
     if writing_tone not in _VALID_WRITING_TONES:
         writing_tone = "cercano"
@@ -251,6 +316,7 @@ def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool 
     live_quota = quota_fn() if callable(quota_fn) else None
 
     return {
+        "design": design,
         "theme": theme,
         "voice_reply_policy": policy,
         "writing_tone": writing_tone,
@@ -292,6 +358,7 @@ def _effective_runtime_settings(container: AppContainer, *, refresh_usage: bool 
         "api_quota_summary": container.db.get_today_model_usage_summary(),
         "use_mock_google": container.settings.use_mock_google,
         "use_mock_llm": container.settings.use_mock_llm,
+        "attention": _attention_settings(container),
     }
 
 
@@ -901,6 +968,22 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
 
         return await asyncio.to_thread(_create)
 
+    async def _run_note_op(fn: Any) -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(fn)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _note_result(res: dict[str, Any]) -> dict[str, Any]:
+        status = res.get("status")
+        if status == "not_found":
+            raise HTTPException(status_code=404, detail="Nota no encontrada.")
+        if status == "already_exists":
+            raise HTTPException(status_code=409, detail=res.get("message") or "Ya existe una nota con ese nombre.")
+        if status in {"error", "changed_since"}:
+            raise HTTPException(status_code=400, detail=res.get("message") or "No se pudo completar la operación.")
+        return res
+
     @app.get("/api/notes")
     async def get_notes(folder: str = Query("")) -> dict[str, Any]:
         listed = await asyncio.to_thread(container.vault_service.list_notes, folder)
@@ -982,6 +1065,32 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             return await asyncio.to_thread(container.vault_service.note_history, path)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/notes/restore")
+    async def restore_note_version(req: NoteRestoreRequest) -> dict[str, Any]:
+        """Put a note back as it was at ``commit`` (an id from ``/api/notes/history``)."""
+
+        def _run() -> dict[str, Any]:
+            with personal_writer():
+                return container.vault_service.restore_note_version(req.path, req.commit)
+
+        return _note_result(await _run_note_op(_run))
+
+    @app.post("/api/notes/rename")
+    async def rename_note_file(req: NoteRenameRequest) -> dict[str, Any]:
+        def _run() -> dict[str, Any]:
+            with personal_writer():
+                return container.vault_service.rename_note(req.path, req.new_title)
+
+        return _note_result(await _run_note_op(_run))
+
+    @app.post("/api/notes/move")
+    async def move_note_file(req: NoteMoveRequest) -> dict[str, Any]:
+        def _run() -> dict[str, Any]:
+            with personal_writer():
+                return container.vault_service.move_note(req.path, req.folder)
+
+        return _note_result(await _run_note_op(_run))
 
     @app.post("/api/notes/links/review")
     async def review_note_link(req: NoteLinkReview) -> dict[str, Any]:
@@ -1143,7 +1252,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             model_name = container.orchestrator.orchestrator_model
             description = "Coordina la flota, gestiona la memoria de conversación y delega en los especialistas."
             tools_meta = [
-                {"name": t.name, "description": t.description}
+                _tool_entry(t)
                 for t in container.orchestrator._build_delegation_tools(
                     session_id=_DEFAULT_WEB_SESSION,
                     turn_id="inspect",
@@ -1157,7 +1266,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             spec = container.orchestrator.specialists.get(key)
             model_name = spec.model_name if spec else container.settings.specialist_model
             description = spec.description if spec else f"{profile.name} - {profile.profession}"
-            tools_meta = [{"name": t.name, "description": t.description} for t in (spec.tools if spec else [])]
+            tools_meta = [_tool_entry(t) for t in (spec.tools if spec else [])]
 
         total_cost = sum(
             estimate_cost_usd(m["model_name"], int(m["input_tokens"]), int(m["output_tokens"]))
@@ -1349,10 +1458,25 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     @app.patch("/api/settings")
     async def patch_settings(patch: RuntimeSettingsPatch) -> dict[str, Any]:
         updates: dict[str, Any] = {}
-        if patch.theme is not None:
-            if patch.theme not in _VALID_THEMES:
-                raise HTTPException(status_code=400, detail="Tema inválido (usa 'dark' o 'light').")
-            updates["theme"] = patch.theme
+        if patch.design is not None or patch.theme is not None:
+            saved_now = container.db.get_runtime_settings()
+            if patch.design is not None and patch.design not in _VALID_DESIGNS:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Diseño inválido (usa 'teatro', 'vision' o 'juguete').",
+                )
+            if patch.theme is not None and patch.theme not in _VALID_THEMES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tema inválido (usa uno de: " + ", ".join(sorted(_VALID_THEMES)) + ").",
+                )
+            # Solo `theme`: se valida contra el diseño guardado. Solo `design`: se conserva el tema
+            # si es suyo; si no, cae al primero de ese diseño.
+            design_in = patch.design if patch.design is not None else saved_now.get("design")
+            theme_in = patch.theme if patch.theme is not None else saved_now.get("theme")
+            design_eff, theme_eff = _resolve_design_theme(design_in, theme_in)
+            updates["design"] = design_eff
+            updates["theme"] = theme_eff
 
         if patch.voice_reply_policy is not None:
             if patch.voice_reply_policy not in _VALID_VOICE_POLICIES:

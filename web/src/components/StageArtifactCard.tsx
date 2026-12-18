@@ -2,29 +2,13 @@ import React, { useEffect, useState } from "react";
 import { Download, Maximize2, X } from "lucide-react";
 import type { VisualArtifactItem } from "../types";
 import { sanitizeSvg } from "../utils/sanitize";
-import { artifactAuthor } from "../utils/artifactAuthor";
+import { useDocumentTheme } from "../hooks/useDocumentTheme";
+import { artifactAgentKey, artifactAuthor } from "../utils/artifactAuthor";
 
 interface StageArtifactCardProps {
   artifact: VisualArtifactItem;
   onExpand: () => void;
   onClose: () => void;
-}
-
-function useActiveTheme(): "dark" | "light" {
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "light"
-      ? "light"
-      : "dark",
-  );
-  useEffect(() => {
-    const el = document.documentElement;
-    const sync = () => setTheme(el.dataset.theme === "light" ? "light" : "dark");
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(el, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => obs.disconnect();
-  }, []);
-  return theme;
 }
 
 function withInjectedTheme(html: string, theme: "dark" | "light"): string {
@@ -47,7 +31,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
   const [viewMode, setViewMode] = useState<"interactive" | "svg">(
     artifact.html ? "interactive" : "svg",
   );
-  const activeTheme = useActiveTheme();
+  const activeTheme = useDocumentTheme();
 
   useEffect(() => {
     setViewMode(artifact.html ? "interactive" : "svg");
@@ -83,17 +67,18 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
 
   return (
     <section
+      data-agent={artifactAgentKey(artifact)}
       aria-label={`Visualización en escena: ${artifact.title}`}
-      className="animate-specialist-enter glass-pill rounded-3xl border border-fg/10 shadow-2xl flex flex-col overflow-hidden w-full h-[380px] sm:h-[440px] lg:h-[490px]"
+      className="art-card art-card--stage animate-specialist-enter glass-pill rounded-3xl border border-fg/10 shadow-2xl flex flex-col overflow-hidden w-full h-[380px] sm:h-[440px] lg:h-[490px]"
     >
-      <div className="flex items-center justify-between px-4 py-3 border-b border-fg/10 gap-2">
+      <div className="art-head flex items-center justify-between px-4 py-3 border-b border-fg/10 gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
-            <h2 className="font-display text-sm sm:text-base font-medium text-fg truncate">
+            <span aria-hidden="true" className="art-dot w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+            <h2 className="art-title font-display text-sm sm:text-base font-medium text-fg truncate">
               {artifact.title}
             </h2>
-            <span className="hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-fg/5 text-fg-2 border border-fg/10 shrink-0">
+            <span className="art-role hidden sm:inline-flex text-[10px] px-2 py-0.5 rounded-full bg-fg/5 text-fg-2 border border-fg/10 shrink-0">
               {artifactAuthor(artifact)} · En escena
             </span>
           </div>
@@ -104,7 +89,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
 
         <div className="flex items-center gap-1 shrink-0">
           {artifact.svg && artifact.html && (
-            <div className="glass-pill rounded-lg p-0.5 flex text-[11px]">
+            <div className="art-seg glass-pill rounded-lg p-0.5 flex text-[11px]">
               <button
                 type="button"
                 aria-pressed={viewMode === "interactive"}
@@ -169,7 +154,7 @@ export const StageArtifactCard: React.FC<StageArtifactCardProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto" style={{ backgroundColor: "var(--artifact-canvas)" }}>
+      <div className="art-body flex-1 min-h-0 overflow-auto" style={{ backgroundColor: "var(--artifact-canvas)" }}>
         {viewMode === "interactive" && artifact.html ? (
           <iframe
             title={artifact.title}

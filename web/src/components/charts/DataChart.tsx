@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { Table2 } from "lucide-react";
-import { useDocumentTheme } from "../../hooks/useDocumentTheme";
-import { ensureTeatroThemes } from "../artifacts/EChartsArtifact";
+import { useDocumentTheme, useDocumentThemeKey } from "../../hooks/useDocumentTheme";
+import { echartsThemeName } from "../artifacts/EChartsArtifact";
 import { prefersReducedMotion } from "../../utils/sanitize";
 
 /**
@@ -50,11 +50,11 @@ export function readChartPalette(): ChartPalette {
   };
 }
 
-/** The palette for the current theme; recomputed when `<html data-theme>` changes. */
+/** The palette for the current theme; recomputed when `<html data-design | data-theme>` changes. */
 export function useChartPalette(): ChartPalette {
-  const theme = useDocumentTheme();
+  const themeKey = useDocumentThemeKey();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => readChartPalette(), [theme]);
+  return useMemo(() => readChartPalette(), [themeKey]);
 }
 
 export interface ChartTable {
@@ -75,6 +75,7 @@ interface DataChartProps {
 /** Trusted, app-built ECharts (the artifact renderer strips formatters for model-made charts). */
 export const DataChart: React.FC<DataChartProps> = ({ title, subtitle, option, table, height = 180, className = "" }) => {
   const theme = useDocumentTheme();
+  const themeKey = useDocumentThemeKey();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const [showTable, setShowTable] = useState(false);
@@ -82,8 +83,7 @@ export const DataChart: React.FC<DataChartProps> = ({ title, subtitle, option, t
   useEffect(() => {
     const el = hostRef.current;
     if (!el || showTable) return;
-    ensureTeatroThemes();
-    const instance = echarts.init(el, theme === "light" ? "ian-teatro-light" : "ian-teatro-dark");
+    const instance = echarts.init(el, echartsThemeName(themeKey, theme));
     chartRef.current = instance;
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(el);
@@ -92,13 +92,13 @@ export const DataChart: React.FC<DataChartProps> = ({ title, subtitle, option, t
       instance.dispose();
       chartRef.current = null;
     };
-  }, [theme, showTable]);
+  }, [theme, themeKey, showTable]);
 
   useEffect(() => {
     const instance = chartRef.current;
     if (!instance) return;
     instance.setOption({ animation: !prefersReducedMotion(), ...option } as echarts.EChartsCoreOption, true);
-  }, [option, theme, showTable]);
+  }, [option, theme, themeKey, showTable]);
 
   return (
     <figure className={`min-w-0 ${className}`}>

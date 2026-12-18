@@ -22,8 +22,9 @@ import { Button, Card, DrawerHeader, EmptyState, IconButton, SectionLabel, Segme
 import { fmtDate, fmtDayTime, fmtMoney, fmtNumber, fmtTime, plural } from "../utils/format";
 import { humanToolLabel } from "../utils/toolLabels";
 
-interface BackendDrawerProps {
-  open: boolean;
+interface BackendPanelProps {
+  /** Si es false el panel queda en reposo (no consulta la autonomía). Por defecto, siempre activo. */
+  open?: boolean;
   loading: boolean;
   data: BackendOverviewResponse | null;
   onRefresh: () => void;
@@ -33,12 +34,17 @@ interface BackendDrawerProps {
   onSupersedePreference?: (id: number) => Promise<void>;
   onAddFact?: (payload: { category: string; fact_key: string; summary: string }) => Promise<void>;
   onInvalidateFact?: (id: number) => Promise<void>;
-  onClose: () => void;
+  /** Sin `onClose` la cabecera no pinta la X (p. ej. dentro de una ventana flotante). */
+  onClose?: () => void;
+  /** Pinta la cabecera propia. Por defecto sí. */
+  showHeader?: boolean;
 }
+
+type BackendDrawerProps = Omit<BackendPanelProps, "open" | "onClose" | "showHeader"> & { open: boolean; onClose: () => void };
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
 const FIELD =
-  "w-full min-h-[40px] rounded-xl bg-popover border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/40";
+  "drw-field w-full min-h-[40px] rounded-xl bg-popover border border-line px-3 py-2 text-sm text-fg placeholder:text-fg-3 focus:outline-none focus:border-accent/50 focus-visible:ring-2 focus-visible:ring-accent/40";
 
 /** Área de trabajo interna → nombre humano (la flota es compacta: casi todo lo hace Ian). */
 const AREA_LABELS: Record<string, string> = {
@@ -120,7 +126,7 @@ const Collapsible: React.FC<{
 }> = ({ title, icon: Icon, hint, defaultOpen = false, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <Card>
+    <Card className="drw-card drw-collapsible">
       <button
         type="button"
         aria-expanded={open}
@@ -134,7 +140,7 @@ const Collapsible: React.FC<{
         </span>
         <ChevronDown className={`w-4 h-4 text-fg-3 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
       </button>
-      {open && <div className="px-4 pb-4 space-y-4">{children}</div>}
+      {open && <div className="drw-collapsible__body px-4 pb-4 space-y-4">{children}</div>}
     </Card>
   );
 };
@@ -153,7 +159,7 @@ const Toggle: React.FC<{ label: string; hint?: string; checked: boolean; disable
     aria-checked={checked}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className={`pressable w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl border text-left transition-colors disabled:opacity-50 ${
+    className={`pressable drw-switch drw-toggle-row w-full min-h-[44px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl border text-left transition-colors disabled:opacity-50 ${
       checked ? "bg-accent/10 border-accent/30" : "bg-fg/[0.02] border-line"
     } ${FOCUS}`}
   >
@@ -165,18 +171,18 @@ const Toggle: React.FC<{ label: string; hint?: string; checked: boolean; disable
       <span className={`text-xs ${checked ? "text-ink-emerald" : "text-fg-3"}`}>{checked ? "Activado" : "Desactivado"}</span>
       <span
         aria-hidden="true"
-        className={`relative w-9 h-5 rounded-full transition-colors ${checked ? "bg-accent" : "bg-fg/15"}`}
+        className={`drw-switch__track relative w-9 h-5 rounded-full transition-colors ${checked ? "bg-accent" : "bg-fg/15"}`}
       >
         <span
-          className={`absolute top-0.5 w-4 h-4 rounded-full bg-popover shadow transition-all ${checked ? "left-[18px]" : "left-0.5"}`}
+          className={`drw-switch__thumb absolute top-0.5 w-4 h-4 rounded-full bg-popover shadow transition-all ${checked ? "left-[18px]" : "left-0.5"}`}
         />
       </span>
     </span>
   </button>
 );
 
-const StatTile: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode }> = ({ label, value, hint }) => (
-  <div className="rounded-2xl border border-line bg-surface p-3.5 min-w-0">
+const StatTile: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: string }> = ({ label, value, hint, tone }) => (
+  <div data-tone={tone} className="drw-card drw-stat rounded-2xl border border-line bg-surface p-3.5 min-w-0">
     <p className="text-xs text-fg-2">{label}</p>
     <p className="mt-1 text-lg font-semibold text-fg font-mono-tabular truncate">{value}</p>
     {hint && <p className="text-[11px] text-fg-3 truncate">{hint}</p>}
@@ -190,8 +196,13 @@ const StatusDot: React.FC<{ ok: boolean | null }> = ({ ok }) => (
   />
 );
 
-export const BackendDrawer: React.FC<BackendDrawerProps> = ({
-  open,
+/**
+ * Contenido de «Sistema» (uso, costes, conexiones, memoria, automatismos y trazas), sin marco de
+ * cajón: lo monta `BackendDrawer` (superposición) y podrá montarlo una ventana flotante. Los datos
+ * (`/api/backend/overview`) y las acciones de memoria los inyecta quien lo monta.
+ */
+export const BackendPanel: React.FC<BackendPanelProps> = ({
+  open = true,
   loading,
   data,
   onRefresh,
@@ -202,6 +213,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
   onAddFact,
   onInvalidateFact,
   onClose,
+  showHeader = true,
 }) => {
   const [memTab, setMemTab] = useState<"prefs" | "facts" | "history">("prefs");
   const [learningNow, setLearningNow] = useState(false);
@@ -372,37 +384,43 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
   const memCount = preferences.length + facts.length;
 
   return (
-    <DrawerShell open={open} onClose={onClose} labelledBy="backend-drawer-title" maxWidthClass="max-w-2xl">
-      <DrawerHeader
-        id="backend-drawer-title"
-        icon={Gauge}
-        tint="indigo"
-        title="Sistema"
-        subtitle="Uso, costes, conexiones y memoria de Ian"
-        onRefresh={onRefresh}
-        refreshing={loading}
-        onClose={onClose}
-      />
+    <div className="drw-panel flex-1 min-h-0 flex flex-col" data-drawer="backend">
+      {showHeader && (
+        <DrawerHeader
+          id="backend-drawer-title"
+          icon={Gauge}
+          tint="indigo"
+          title="Sistema"
+          subtitle="Uso, costes, conexiones y memoria de Ian"
+          onRefresh={onRefresh}
+          refreshing={loading}
+          onClose={onClose}
+          popout="backend"
+        />
+      )}
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+      <div className="drw-body flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
         {!data ? (
           <EmptyState icon={Gauge} title="Cargando el estado del sistema…" />
         ) : (
           <>
             {/* Resumen */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="drw-stats grid grid-cols-2 sm:grid-cols-4 gap-3">
               <StatTile
+                tone="amber"
                 label="Coste estimado"
                 value={fmtMoney(data.totals.estimated_cost_usd, "USD")}
                 hint="total registrado"
               />
-              <StatTile label="Llamadas al modelo" value={fmtNumber(totalCalls)} hint={plural(data.totals.total_messages, "mensaje", "mensajes")} />
+              <StatTile tone="sky" label="Llamadas al modelo" value={fmtNumber(totalCalls)} hint={plural(data.totals.total_messages, "mensaje", "mensajes")} />
               <StatTile
+                tone="indigo"
                 label="Tokens"
                 value={fmtNumber(data.totals.input_tokens + data.totals.output_tokens)}
                 hint={`${fmtNumber(data.totals.output_tokens)} de salida`}
               />
               <StatTile
+                tone={connectionsFailing === 0 ? "emerald" : "rose"}
                 label="Conexiones"
                 value={`${connectionsOk}/${connections.length}`}
                 hint={connectionsFailing === 0 ? "todo en orden" : plural(connectionsFailing, "con problemas", "con problemas")}
@@ -410,16 +428,16 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             </div>
 
             {/* Uso y costes */}
-            <section className="space-y-3">
+            <section className="drw-section space-y-3">
               <SectionLabel icon={Activity}>Uso y costes</SectionLabel>
-              <Card className="p-4">
+              <Card className="drw-card p-4">
                 {usageRows.length === 0 ? (
                   <EmptyState title="Aún no hay uso registrado." />
                 ) : (
                   <>
                     <p className="text-xs text-fg-3 mb-3">Agrupado por tarea y modelo. El coste es una estimación en dólares.</p>
                     <div className="overflow-x-auto -mx-1">
-                      <table className="w-full text-sm min-w-[380px]">
+                      <table className="drw-table w-full text-sm min-w-[380px]">
                         <thead>
                           <tr className="text-left text-xs text-fg-3 border-b border-line">
                             <th className="py-2 px-2 font-medium">Tarea · modelo</th>
@@ -488,9 +506,9 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             </section>
 
             {/* Conexiones */}
-            <section className="space-y-3">
+            <section className="drw-section space-y-3">
               <SectionLabel icon={Plug}>Conexiones</SectionLabel>
-              <Card className="divide-y divide-line">
+              <Card className="drw-card divide-y divide-line">
                 {connections.map((c) => (
                   <div key={c.name} className="flex items-center justify-between gap-3 px-4 py-3">
                     <span className="flex items-center gap-2.5 min-w-0">
@@ -504,14 +522,14 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             </section>
 
             {/* Memoria */}
-            <section className="space-y-3">
+            <section className="drw-section space-y-3">
               <SectionLabel
                 icon={Brain}
                 right={<span className="text-xs text-fg-3">{plural(memCount, "recuerdo activo", "recuerdos activos")}</span>}
               >
                 Memoria
               </SectionLabel>
-              <Card className="p-4 space-y-3">
+              <Card className="drw-card p-4 space-y-3">
                 <p className="text-xs text-fg-3">Lo que Ian ha aprendido de ti. Puedes añadir cosas o hacer que olvide algo.</p>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Segmented
@@ -552,7 +570,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                 </div>
 
                 {showAddForm && memTab !== "history" && (
-                  <form onSubmit={handleSubmitMemory} className="rounded-xl p-3 bg-well border border-line space-y-2">
+                  <form onSubmit={handleSubmitMemory} className="drw-subcard rounded-xl p-3 bg-well border border-line space-y-2">
                     <label className="block text-xs text-fg-2 space-y-1">
                       <span>{memTab === "facts" ? "Tipo de dato" : "Se aplica a"}</span>
                       <select value={formScope} onChange={(e) => setFormScope(e.target.value)} className={FIELD}>
@@ -598,7 +616,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                         <li
                           key={p.id}
                           title={`${p.scope}:${p.pref_key}`}
-                          className="rounded-xl px-3 py-2.5 bg-fg/[0.03] border border-line flex items-start justify-between gap-2"
+                          className="drw-subcard rounded-xl px-3 py-2.5 bg-fg/[0.03] border border-line flex items-start justify-between gap-2"
                         >
                           <div className="min-w-0 space-y-1">
                             <p className="text-sm text-fg leading-snug">{p.rule_text}</p>
@@ -627,7 +645,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                         <li
                           key={f.id}
                           title={`${f.category}:${f.fact_key}`}
-                          className="rounded-xl px-3 py-2.5 bg-fg/[0.03] border border-line flex items-start justify-between gap-2"
+                          className="drw-subcard rounded-xl px-3 py-2.5 bg-fg/[0.03] border border-line flex items-start justify-between gap-2"
                         >
                           <div className="min-w-0 space-y-1">
                             <p className="text-sm text-fg leading-snug">{f.summary}</p>
@@ -652,7 +670,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                   ) : (
                     <ul className="space-y-1.5 max-h-60 overflow-y-auto">
                       {historyPrefs.map((h) => (
-                        <li key={`hp-${h.id}`} title={`${h.scope}:${h.pref_key}`} className="rounded-xl px-3 py-2 bg-fg/[0.02] border border-line">
+                        <li key={`hp-${h.id}`} title={`${h.scope}:${h.pref_key}`} className="drw-subcard rounded-xl px-3 py-2 bg-fg/[0.02] border border-line">
                           <p className="text-sm text-fg-2 line-through">{h.rule_text}</p>
                           <p className="text-[11px] text-fg-3">
                             Preferencia · {areaLabel(h.scope)}
@@ -661,7 +679,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                         </li>
                       ))}
                       {historyFacts.map((hf) => (
-                        <li key={`hf-${hf.id}`} title={`${hf.category}:${hf.fact_key}`} className="rounded-xl px-3 py-2 bg-fg/[0.02] border border-line">
+                        <li key={`hf-${hf.id}`} title={`${hf.category}:${hf.fact_key}`} className="drw-subcard rounded-xl px-3 py-2 bg-fg/[0.02] border border-line">
                           <p className="text-sm text-fg-2 line-through">{hf.summary}</p>
                           <p className="text-[11px] text-fg-3">
                             Dato · {FACT_CATEGORIES[hf.category] || areaLabel(hf.category)}
@@ -675,9 +693,9 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             </section>
 
             {/* Conversación */}
-            <section className="space-y-3">
+            <section className="drw-section space-y-3">
               <SectionLabel icon={MessageSquare}>Conversación</SectionLabel>
-              <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <Card className="drw-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm text-fg">Limpiar el contexto de la conversación</p>
                   <p className="text-xs text-fg-3">
@@ -707,7 +725,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
               <Collapsible
                 title="Preferencias del sistema"
                 icon={SlidersHorizontal}
-                hint="Automatismos de Garmin, ciudad para el tiempo… (también en Configuración)"
+                hint="Automatismos de Garmin, ciudad para el tiempo… Se cambian solo aquí; los avisos y la apariencia están en Configuración."
               >
                 <Toggle
                   label="Automatismos"
@@ -736,7 +754,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 sm:items-end gap-3">
                   <label className="block text-xs text-fg-2 space-y-1">
                     <span>Calendario de entrenos</span>
                     <select
@@ -803,7 +821,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                 </div>
 
                 {triggerNote && (
-                  <p role="status" className="text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2">
+                  <p role="status" data-kind="ok" className="drw-note text-xs text-ink-emerald bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2">
                     {triggerNote}
                   </p>
                 )}
@@ -820,7 +838,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                       {autonomy.recent_events.slice(0, 8).map((ev) => (
                         <li
                           key={ev.id}
-                          className="flex items-start justify-between gap-2 text-sm px-3 py-2 rounded-xl bg-fg/[0.02] border border-line"
+                          className="drw-subcard flex items-start justify-between gap-2 text-sm px-3 py-2 rounded-xl bg-fg/[0.02] border border-line"
                         >
                           <span className="min-w-0">
                             <span className="text-xs text-fg-3 mr-1.5">{eventSource(ev.source)}</span>
@@ -839,7 +857,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
             <Collapsible title="Desarrollador" icon={Code2} hint="Cronología de cada turno, registro de herramientas y memoria del proceso">
               <div className="space-y-2">
                 <SectionLabel>Cronología de la traza</SectionLabel>
-                <TraceWaterfall traces={data.recent_traces || []} />
+                <div className="drw-trace"><TraceWaterfall traces={data.recent_traces || []} /></div>
               </div>
 
               <div className="space-y-2">
@@ -849,7 +867,7 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
                 ) : (
                   <ul className="space-y-1.5 max-h-72 overflow-y-auto">
                     {data.recent_tools.map((t, idx) => (
-                      <li key={`${t.created_at}-${idx}`} className="rounded-xl bg-fg/[0.02] border border-line">
+                      <li key={`${t.created_at}-${idx}`} className="drw-subcard rounded-xl bg-fg/[0.02] border border-line">
                         <details className="group">
                           <summary className={`cursor-pointer list-none flex items-center justify-between gap-2 px-3 py-2 rounded-xl ${FOCUS}`}>
                             <span className="min-w-0">
@@ -912,6 +930,12 @@ export const BackendDrawer: React.FC<BackendDrawerProps> = ({
           </>
         )}
       </div>
-    </DrawerShell>
+    </div>
   );
 };
+
+export const BackendDrawer: React.FC<BackendDrawerProps> = ({ open, onClose, ...rest }) => (
+  <DrawerShell open={open} onClose={onClose} labelledBy="backend-drawer-title" maxWidthClass="max-w-2xl">
+    <BackendPanel open={open} onClose={onClose} {...rest} />
+  </DrawerShell>
+);

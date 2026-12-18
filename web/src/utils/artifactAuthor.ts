@@ -36,3 +36,9 @@ export function artifactAuthorWithRole(artifact: VisualArtifactItem): string {
   const name = artifactAuthor(artifact);
   return `${name} · ${ROLE[name] ?? ""}`.replace(/ · $/, "");
 }
+
+/** Clave de color del agente que firma (`nat` · `val` · `eli` · `ian`): enlaza con los tokens `--mola-*`. */
+export function artifactAgentKey(artifact: VisualArtifactItem): "nat" | "val" | "eli" | "ian" {
+  const name = artifactAuthor(artifact);
+  return name === "Valencia" ? "val" : name === "Elias" ? "eli" : name === "Ian" ? "ian" : "nat";
+}

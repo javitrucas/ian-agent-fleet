@@ -264,6 +264,10 @@ interface OrganicFaceSvgProps {
   voiceEnergyRef?: React.MutableRefObject<number>;
   /** Dirección normalizada (-1..1) a la que mirar con prioridad sobre el cursor (p. ej. quien trabaja). */
   lookAt?: { x: number; y: number } | null;
+  /** Flotar con la animación CSS propia de la cara (por defecto sí). Una mola flota entera, no solo su cara. */
+  float?: boolean;
+  /** Volumen: la cara entera gira un poco hacia donde mira (Visión). */
+  turn?: boolean;
 }
 
 export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
@@ -280,8 +284,13 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
     pointerNormRef,
     voiceEnergyRef,
     lookAt = null,
+    float = true,
+    turn = false,
   }) => {
     const profile = ROLE_PROFILES[role];
+    const svgRef = useRef<SVGSVGElement>(null);
+    const turnRef = useRef(turn);
+    turnRef.current = turn;
     const lookAtRef = useRef(lookAt);
     lookAtRef.current = lookAt;
     const leftEyeRef = useRef<SVGPathElement>(null);
@@ -631,6 +640,12 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
         if (headGroupRef.current) {
           headGroupRef.current.setAttribute("transform", `rotate(${curTilt.toFixed(2)} 120 80)`);
         }
+        if (turnRef.current && svgRef.current) {
+          // La cara gira hacia donde mira, como sobre una esfera: se desplaza y se estrecha un pelo.
+          const gx = Math.max(-1, Math.min(1, curGazeX / 13));
+          const gy = Math.max(-1, Math.min(1, curGazeY / 8));
+          svgRef.current.style.transform = `translate(${(gx * 5).toFixed(2)}%, ${(gy * 6).toFixed(2)}%) scale(${(1 - Math.abs(gx) * 0.06).toFixed(3)}, 1)`;
+        }
 
         rafId = window.requestAnimationFrame(tick);
       };
@@ -650,7 +665,7 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
 
     const lightInk = state === "error" ? "#9F1239" : profile.lightInk;
 
-    const wrapperAnim = reducedMotion
+    const wrapperAnim = !float || reducedMotion
       ? ""
       : state === "error"
         ? "animate-ian-shake"
@@ -658,9 +673,15 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
           ? "animate-ian-float-fast"
           : "animate-ian-float";
 
-    return (
-      <div className={wrapperAnim}>
-        <svg viewBox="0 0 240 160" className={sizeClass} role="img" aria-label={`${profile.name} (${state})`}>
+    const faceSvg = (
+        <svg
+          ref={svgRef}
+          viewBox="0 0 240 160"
+          className={sizeClass}
+          role="img"
+          aria-label={`${profile.name} (${state})`}
+          data-mola={role}
+        >
           <g
             ref={headGroupRef}
             style={
@@ -675,8 +696,9 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
             <path ref={mouthRef} className="agent-face-shape transition-colors duration-200" />
           </g>
         </svg>
-      </div>
     );
+
+    return float ? <div className={wrapperAnim}>{faceSvg}</div> : faceSvg;
   },
 );
 

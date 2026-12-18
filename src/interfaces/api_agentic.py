@@ -70,6 +70,47 @@ def approval_stats(db: Any, *, days: int = 30) -> dict[str, Any]:
     }
 
 
+def attention_config(container: Any) -> dict[str, Any]:
+    """Quiet hours, digest times and push cap as the attention policy sees them (runtime override > settings > default)."""
+    from src.core import attention as att
+
+    try:
+        rs = container.db.get_runtime_settings() or {}
+    except Exception:  # noqa: BLE001 - a status page must not fail because of this
+        rs = {}
+    settings = getattr(container, "settings", None)
+
+    def pick(key: str, default: Any) -> Any:
+        if rs.get(key) not in (None, ""):
+            return rs[key]
+        val = getattr(settings, key, None) if settings is not None else None
+        return default if val in (None, "") else val
+
+    quiet = att.parse_quiet_hours(str(pick("quiet_hours", att.DEFAULT_QUIET_HOURS)))
+    digest = att.parse_digest_times(str(pick("digest_times", att.DEFAULT_DIGEST_TIMES))) or att.parse_digest_times(
+        att.DEFAULT_DIGEST_TIMES
+    )
+    try:
+        cap = max(1, int(pick("max_push_per_day", att.DEFAULT_MAX_PUSH_PER_DAY)))
+    except (TypeError, ValueError):
+        cap = att.DEFAULT_MAX_PUSH_PER_DAY
+    tz_name = str(getattr(settings, "timezone", "") or "UTC")
+    try:
+        from zoneinfo import ZoneInfo
+
+        local_time = datetime.now(ZoneInfo(tz_name)).strftime("%H:%M")
+    except Exception:  # noqa: BLE001 - unknown timezone: fall back to UTC
+        tz_name, local_time = "UTC", datetime.now(timezone.utc).strftime("%H:%M")
+    return {
+        "quiet_start": quiet[0].strftime("%H:%M") if quiet else None,
+        "quiet_end": quiet[1].strftime("%H:%M") if quiet else None,
+        "digest_times": [t.strftime("%H:%M") for t in digest],
+        "max_push_per_day": cap,
+        "timezone": tz_name,
+        "local_time": local_time,
+    }
+
+
 def build_agentic_router(container: Any) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["agentic-os"])
 
@@ -167,6 +208,7 @@ def build_agentic_router(container: Any) -> APIRouter:
             "topics": await asyncio.to_thread(att.topic_stats),
             "queued": await asyncio.to_thread(att.pending),
             "pushes_today": await asyncio.to_thread(att.pushes_today),
+            "config": await asyncio.to_thread(attention_config, container),
         }
 
     @router.post("/notifications/{notification_id}/snooze")

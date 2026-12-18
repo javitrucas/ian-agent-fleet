@@ -6,6 +6,10 @@ import { MarkdownContent } from "./MarkdownContent";
 import { ModalShell, useReducedMotion } from "./uiMotion";
 import { Button, IconButton, SectionLabel } from "./ui/kit";
 import { useFocusDialogPanel } from "./agents/focusPanel";
+import { MOLA_KEY } from "../pages/agents/AgentOrb";
+import { useDesignId } from "../pages/agents/useDesignId";
+import { toolDisplayName } from "../pages/agents/agentUtils";
+import { failureReason } from "../pages/agents/activityTypes";
 import { humanToolLabel } from "../utils/toolLabels";
 import { fmtNumber, fmtRelative } from "../utils/format";
 import { AGENT_PERSONA, AGENT_STATE_LABEL, agentColor, agentHref, agentProfile, agentRole } from "../utils/agents";
@@ -33,7 +37,7 @@ const JobRow: React.FC<{ job: LiveAgentJob; accent: string; onCancel?: (jobId: s
   const isError = job.status === "error" || job.status === "cancelled";
   const kind = job.is_subagent ? `Subagente · ${job.role_name || "temporal"}` : job.mode === "background" ? "Segundo plano" : "En el chat";
   return (
-    <li className={`rounded-xl border p-3 space-y-1.5 ${isRunning ? "bg-accent/[0.06] border-accent/30" : isError ? "bg-rose-500/[0.05] border-rose-400/25" : "bg-fg/[0.03] border-line"}`}>
+    <li className={`ag-insp__job rounded-xl border p-3 space-y-1.5 ${isRunning ? "bg-accent/[0.06] border-accent/30" : isError ? "bg-rose-500/[0.05] border-rose-400/25" : "bg-fg/[0.03] border-line"}`}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-fg-2">
@@ -89,6 +93,7 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
   onResolveConfirmation,
 }) => {
   const reducedMotion = useReducedMotion();
+  const themed = useDesignId() !== "teatro";
   const anchorRef = useRef<HTMLDivElement | null>(null);
   useFocusDialogPanel(open, anchorRef);
 
@@ -103,6 +108,8 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
   const running = liveJobs.filter((j) => j.status === "running");
   const finished = liveJobs.filter((j) => j.status !== "running").slice(0, 3);
   const working = running.length > 0 || (agent?.running_jobs?.length || 0) > 0;
+  const recentTools = themed ? agent?.metrics?.recent_tools || [] : [];
+  const failedTools = recentTools.filter((t) => /error|fail|timeout|cancel|interrupt|prevent|block|denied|reject/i.test(t.status));
   const recentRuns = finished.length === 0 ? (agent?.metrics.recent_runs || []).slice(0, 3) : [];
 
   const openFullPage = () => {
@@ -121,9 +128,9 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
       onClose={onClose}
       labelledBy="inspector-agent-title"
       backdropClassName="bg-black/60 backdrop-blur-sm"
-      panelClassName="glass-dropdown w-full max-w-md max-h-[88vh] rounded-2xl overflow-hidden flex flex-col shadow-2xl border border-line"
+      panelClassName="ag-insp glass-dropdown w-full max-w-md max-h-[88vh] rounded-2xl overflow-hidden flex flex-col shadow-2xl border border-line"
     >
-      <div ref={anchorRef} className="relative px-4 sm:px-5 pt-4 pb-3.5 border-b border-line shrink-0" style={{ background: `radial-gradient(90% 120% at 0% 0%, ${accent}1f 0%, transparent 70%)` }}>
+      <div ref={anchorRef} data-mola={MOLA_KEY[role]} className="ag-insp__head relative px-4 sm:px-5 pt-4 pb-3.5 border-b border-line shrink-0" style={{ background: `radial-gradient(90% 120% at 0% 0%, ${accent}1f 0%, transparent 70%)` }}>
         <div className="flex items-center gap-3">
           <div
             className="w-14 h-14 rounded-full flex items-center justify-center agent-orb-surface shrink-0"
@@ -202,6 +209,32 @@ export const AgentInspectorModal: React.FC<AgentInspectorModalProps> = ({
                     <JobRow key={job.job_id} job={job} accent={accent} onCancel={onCancelJob} />
                   ))}
                 </ul>
+              </section>
+            )}
+
+            {recentTools.length > 0 && (
+              <section className="space-y-2 ag-insp__tools" aria-label="Herramientas recientes">
+                <SectionLabel>Herramientas recientes</SectionLabel>
+                <p className="flex flex-wrap items-center gap-2 text-[12.5px] text-fg-2">
+                  <span className="ag-insp__ok">
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="font-mono-tabular">{recentTools.length - failedTools.length}</span> correctas
+                  </span>
+                  <span className={failedTools.length ? "ag-insp__bad" : "ag-insp__ok"}>
+                    <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="font-mono-tabular">{failedTools.length}</span> con error
+                  </span>
+                </p>
+                {failedTools.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {failedTools.slice(0, 3).map((t, i) => (
+                      <li key={`${t.created_at}-${i}`} className="ag-insp__fail">
+                        <b className="first-letter:uppercase">{toolDisplayName(t.tool_name)}</b>
+                        <span>{failureReason({ status: t.status, result_preview: t.result_preview })}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             )}
 

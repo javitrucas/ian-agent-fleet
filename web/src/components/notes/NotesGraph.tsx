@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
 import type { NoteGraphEdge, NoteGraphNode } from "../../types";
-import { AGENT_COLOR, folderColor, isAgentPath } from "../../utils/notes";
+import { folderColorResolver, isAgentPath } from "../../utils/notes";
 
 interface GNode extends SimulationNodeDatum {
   id: string;
@@ -162,6 +162,10 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
       const fg2 = cssVar("--text-secondary", "#b9b0a2");
       const line = cssVar("--border-strong", "rgba(246,241,231,.18)");
       const accent = cssVar("--accent-amber", "#e89b48");
+      const ring = cssVar("--artifact-canvas", "#14121a");
+      const colorOf = folderColorResolver();
+      const agentCol = colorOf("_ian");
+      const fontUi = cssVar("--font-ui", '"Plus Jakarta Sans", system-ui, sans-serif');
       const hv = hoverRef.current;
       const near = hv ? neighbours.get(hv) || new Set<string>() : null;
       const lit = (id: string) => (!hv || id === hv || near!.has(id)) && (!highlight || highlight.has(id) || id === focus);
@@ -173,7 +177,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
         const on = hv ? s.id === hv || t.id === hv : true;
         const faded = (highlight && !(highlight.has(s.id) && highlight.has(t.id))) || !on;
         ctx.globalAlpha = faded ? 0.08 : hv ? 0.9 : 0.45;
-        ctx.strokeStyle = hv && on ? accent : l.kind === "agente" ? AGENT_COLOR : line;
+        ctx.strokeStyle = hv && on ? accent : l.kind === "agente" ? agentCol : line;
         ctx.lineWidth = (hv && on ? 1.6 : 1) / Math.sqrt(k);
         ctx.setLineDash(l.kind === "agente" ? [4 / k, 4 / k] : []);
         ctx.beginPath();
@@ -192,11 +196,25 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
         if (n.x == null) continue;
         const on = lit(n.id);
         ctx.globalAlpha = on ? 1 : 0.14;
-        const color = n.agent ? AGENT_COLOR : folderColor(n.folder);
+        const color = n.agent ? agentCol : colorOf(n.folder);
         ctx.beginPath();
         ctx.arc(n.x, n.y!, n.r, 0, Math.PI * 2);
         ctx.fillStyle = color;
         ctx.fill();
+        // Aro de papel (separa los nodos entre sí) y, en las notas de Ian, un aro discontinuo.
+        ctx.lineWidth = 1.5 / k;
+        ctx.strokeStyle = ring;
+        ctx.stroke();
+        if (n.agent) {
+          ctx.save();
+          ctx.setLineDash([2.5 / k, 2.5 / k]);
+          ctx.lineWidth = 1.2 / k;
+          ctx.strokeStyle = color;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y!, n.r + 3.2 / k, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         if (n.id === focus || n.id === hv) {
           ctx.lineWidth = 2 / k;
           ctx.strokeStyle = fg;
@@ -215,7 +233,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
         const show = isHot || k > (compact ? 1.6 : 1.15) || (!compact && n.degree >= 4 && !hv);
         if (!show || (!lit(n.id) && !isHot)) continue;
         const size = (isHot ? 12.5 : 11) / Math.max(0.85, Math.min(k, 1.6));
-        ctx.font = `${isHot ? 600 : 500} ${size}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.font = `${isHot ? 600 : 500} ${size}px ${fontUi}`;
         ctx.globalAlpha = isHot || !hv ? 1 : 0.4;
         ctx.fillStyle = isHot ? fg : fg2;
         const label = n.title.length > 28 ? `${n.title.slice(0, 27)}…` : n.title;
@@ -337,7 +355,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
     canvas.addEventListener("pointerleave", onLeave);
     canvas.addEventListener("wheel", onWheel, { passive: false });
     const themeObs = new MutationObserver(() => draw());
-    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-design"] });
 
     return () => {
       sim.stop();
@@ -354,7 +372,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
 
   const hovered = hover ? data.gnodes.find((n) => n.id === hover) : null;
   return (
-    <div ref={wrapRef} className={`${/\b(absolute|fixed)\b/.test(className || "") ? "" : "relative"} overflow-hidden ${className || ""}`}>
+    <div ref={wrapRef} className={`notes-graph ${/\b(absolute|fixed)\b/.test(className || "") ? "" : "relative"} overflow-hidden ${className || ""}`}>
       <canvas ref={canvasRef} className="block touch-none" style={{ cursor: "grab" }} aria-label="Grafo de notas: pulsa una nota para abrirla" role="img" />
       {data.gnodes.length <= 1 && (
         <p className="absolute inset-0 flex items-center justify-center text-center px-6 text-xs text-fg-3 pointer-events-none">
@@ -362,7 +380,7 @@ export const NotesGraph: React.FC<NotesGraphProps> = ({
         </p>
       )}
       {hovered && !compact && (
-        <div className="pointer-events-none absolute left-3 bottom-3 max-w-[60%] rounded-xl border border-line bg-popover px-3 py-2 text-xs text-fg-2 shadow-lg">
+        <div className="notes-graph-card pointer-events-none absolute left-3 bottom-3 max-w-[60%] rounded-xl border border-line bg-popover px-3 py-2 text-xs text-fg-2 shadow-lg">
           <p className="font-medium text-fg truncate">{hovered.title}</p>
           <p className="truncate">{hovered.degree} {hovered.degree === 1 ? "conexión" : "conexiones"} · pulsa para abrir</p>
         </div>

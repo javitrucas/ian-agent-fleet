@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import * as echarts from "echarts";
 import { Download } from "lucide-react";
-import { useDocumentTheme } from "../../hooks/useDocumentTheme";
+import { useDocumentTheme, useDocumentThemeKey } from "../../hooks/useDocumentTheme";
+import { readCssVar } from "../../utils/design";
 import { prefersReducedMotion, sanitizeChartOption } from "../../utils/sanitize";
 
 const TEATRO_PALETTE = ["#e89b48", "#df6c4f", "#e6ba73", "#63a389", "#8b7eb8", "#788496"];
@@ -65,6 +66,52 @@ export function ensureTeatroThemes(): void {
   });
 }
 
+/**
+ * Nombre del tema de ECharts para el diseño/tema activo. Teatro conserva sus dos temas registrados
+ * tal cual; el resto se genera una vez por tema leyendo los tokens CSS (`--chart-*`, `--text-*`…).
+ */
+export function echartsThemeName(themeKey: string, scheme: "light" | "dark"): string {
+  if (themeKey.startsWith("teatro:")) {
+    ensureTeatroThemes();
+    return scheme === "light" ? "ian-teatro-light" : "ian-teatro-dark";
+  }
+  const name = `ian-${themeKey.replace(":", "-")}`;
+  if (registeredTokenThemes.has(name)) return name;
+  registeredTokenThemes.add(name);
+  const ink = readCssVar("--chart-label", "#f6f1e7");
+  const tick = readCssVar("--chart-tick", "#b9b0a2");
+  const grid = readCssVar("--chart-grid", "rgba(246, 241, 231, 0.07)");
+  const axis = readCssVar("--border-strong", "rgba(246, 241, 231, 0.16)");
+  const font = readCssVar("--font-ui", '"Plus Jakarta Sans", system-ui, sans-serif');
+  echarts.registerTheme(name, {
+    color: [1, 2, 3, 4, 5, 6].map((i) => readCssVar(`--chart-${i}`, TEATRO_PALETTE[i - 1])),
+    backgroundColor: "transparent",
+    textStyle: { color: ink, fontFamily: font },
+    title: { textStyle: { color: ink }, subtextStyle: { color: tick } },
+    legend: { textStyle: { color: tick, fontSize: 11 } },
+    tooltip: {
+      backgroundColor: readCssVar("--surface-select", "#18161e"),
+      borderColor: axis,
+      borderWidth: 1,
+      textStyle: { color: ink, fontSize: 12, fontFamily: font },
+    },
+    categoryAxis: {
+      axisLine: { lineStyle: { color: axis } },
+      axisTick: { show: false },
+      axisLabel: { color: tick, fontSize: 11 },
+      splitLine: { lineStyle: { color: grid } },
+    },
+    valueAxis: {
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: tick, fontSize: 11 },
+      splitLine: { lineStyle: { color: grid, type: "dashed" } },
+    },
+  });
+  return name;
+}
+const registeredTokenThemes = new Set<string>();
+
 interface EChartsArtifactProps {
   payload: Record<string, unknown>;
   title: string;
@@ -80,6 +127,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
   showExport = true,
 }) => {
   const theme = useDocumentTheme();
+  const themeKey = useDocumentThemeKey();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
@@ -125,6 +173,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
               show: true,
               position: isHorizontal ? "right" : "top",
               fontSize: 11,
+              textBorderWidth: 0,
               formatter: (p: { value: unknown }) => fmt(p.value),
             },
           },
@@ -140,6 +189,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
         return {
           ...s,
           label: {
+            textBorderWidth: 0,
             ...label,
             formatter: (p: { value: unknown }) =>
               fmt(Array.isArray(p.value) ? p.value[p.value.length - 1] : p.value),
@@ -162,9 +212,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
-    ensureTeatroThemes();
-
-    const instance = echarts.init(el, theme === "light" ? "ian-teatro-light" : "ian-teatro-dark");
+    const instance = echarts.init(el, echartsThemeName(themeKey, theme));
     chartRef.current = instance;
     instance.setOption(normalizedOption as echarts.EChartsCoreOption, true);
 
@@ -178,7 +226,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
       instance.dispose();
       chartRef.current = null;
     };
-  }, [normalizedOption, theme]);
+  }, [normalizedOption, theme, themeKey]);
 
   const handleDownloadPng = () => {
     const instance = chartRef.current;
@@ -186,7 +234,7 @@ export const EChartsArtifact: React.FC<EChartsArtifactProps> = ({
     const dataUrl = instance.getDataURL({
       type: "png",
       pixelRatio: 2,
-      backgroundColor: theme === "light" ? "#faf7f0" : "#14121a",
+      backgroundColor: readCssVar("--artifact-canvas", theme === "light" ? "#faf7f0" : "#14121a"),
     });
     const a = document.createElement("a");
     a.href = dataUrl;

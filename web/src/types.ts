@@ -15,7 +15,15 @@ export type DrawerKind =
   | "notifications"
   | null;
 
-export type ThemeMode = "dark" | "light";
+/** Diseño de la web: la piel completa (materiales, formas, tipografía). */
+export type DesignId = "teatro" | "vision" | "juguete";
+export type TeatroThemeId = "dark" | "light";
+export type VisionThemeId = "alba" | "medianoche" | "aurora" | "salvia";
+export type JugueteThemeId = "crema" | "tinta" | "caramelo" | "mono";
+/** Tema de color dentro de un diseño (ver `utils/design.ts`). */
+export type ThemeId = TeatroThemeId | VisionThemeId | JugueteThemeId;
+/** Esquema de color efectivo de un tema: lo que antes era `data-theme="light|dark"`. */
+export type ColorScheme = "light" | "dark";
 export type VoiceReplyPolicy = "match_input" | "always" | "never";
 export type WritingTone = "cercano" | "equilibrado" | "directo";
 
@@ -178,7 +186,8 @@ export interface AgentDetailResponse {
   thinking_level?: string;
   description: string;
   skills: string[];
-  tools: Array<{ name: string; description: string }>;
+  /** `effect/confirm/taint_gated/grantable`: política de herramientas (src/core/tool_policy.py). */
+  tools: Array<{ name: string; description: string; effect?: string; confirm?: boolean; taint_gated?: boolean; grantable?: boolean }>;
   custom_instructions?: string;
   system_prompt_preview?: string;
   learned_preferences: Array<{ id: number; scope: string; pref_key: string; rule_text: string; updated_at: string }>;
@@ -391,7 +400,8 @@ export interface LiveQuotaSnapshot {
 }
 
 export interface RuntimeSettingsResponse {
-  theme: ThemeMode;
+  design: DesignId;
+  theme: ThemeId;
   voice_reply_policy: VoiceReplyPolicy;
   writing_tone?: WritingTone;
   tts_max_chars: number;
@@ -424,6 +434,17 @@ export interface RuntimeSettingsResponse {
   api_quota_summary?: ApiQuotaSummary;
   use_mock_google: boolean;
   use_mock_llm: boolean;
+  /** Horario de avisos del servidor (solo lectura: se cambia en el .env). */
+  attention?: AttentionSchedule;
+}
+
+export interface AttentionSchedule {
+  /** "23:00-07:30" o "off". */
+  quiet_hours: string;
+  quiet_start: string;
+  quiet_end: string;
+  digest_times: string[];
+  max_push_per_day: number;
 }
 
 export interface CalendarEventItem {
@@ -630,6 +651,11 @@ export interface NotificationItem {
   link_path: string;
   is_read: boolean;
   created_at: string;
+  /** Attention plane (optional: older servers do not send them). 1 = P1 … 4 = P4. */
+  urgency?: number;
+  topic?: string;
+  snoozed_until?: string;
+  feedback?: string;
 }
 
 export interface ReminderItem {

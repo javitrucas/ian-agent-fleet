@@ -1,0 +1,361 @@
+# QA · Shell + Escena + Chat + Molas (Área A)
+
+Verificado contra `http://localhost:5180` con datos reales a 1440×900 y 390×844 en Visión (alba, medianoche), Juguete (crema, tinta, caramelo) y Teatro (dark). Capturas en `design-review/fase2/shell-escena-chat/` (sin versionar).
+
+Leyenda: `[x]` comprobado en el navegador, o lógica intacta y cubierta por `tsc -b` verde. `[ ]` no comprobado o con fallo; la frase explica por qué.
+
+## Decisiones de diseño
+
+- **Navegación.** Visión: dock lateral de cristal (Escena, Agentes, Hoy, Calendario, Notas, Finanzas, Sistema + «Más») y dos píldoras flotantes (marca/fecha/ciudad y acciones: buscar ⌘K, campana, navegador, 4 muestras de tema). Juguete: píldora de pestañas (Chat · Agentes · Hoy · Agenda · Notas · Dinero · Sistema · Más), buscar solo como icono por debajo de 1600 px, campana y menú de tema. Teatro: igual que antes + pestaña «Sistema». «Más» agrupa Tareas programadas, Taller, Backend/costes, Configuración y Avisos con teclado (flechas, Inicio/Fin, Escape) y foco devuelto al botón.
+- **Móvil.** Cada diseño tiene su barra inferior flotante (Escena/Chat, Agentes, Hoy, Notas, Más); «Más» abre una hoja con buscador y TODO lo demás (Sistema, Agenda, Dinero, Tareas, Taller, Backend, Configuración, Avisos con contador). Teatro conserva su barra y gana «Sistema» en la hoja.
+- **Paleta ⌘K / Ctrl+K.** Combobox accesible (`aria-activedescendant`) con vistas, agentes, conversaciones, notas (de `/api/notes`) y acciones (nueva conversación, llamar, buscar en historial, cambiar tema/diseño). En la página de Notas no se intercepta ⌘K: allí sigue el conmutador rápido propio de esa área.
+- **Escena.** `FloatingStage` (flex + CSS, sin coordenadas absolutas): agente focal grande y tripulación flotando sin tarjetas, con texto de estado bajo cada uno, haz de delegación medido con `getBoundingClientRect`, satélites de subagentes, chip de estado (escuchando / cortar voz / error + Reintentar). Ancho por diseño: Teatro 34 %, Visión 36 %, Juguete 41,7 % (clave de localStorage por diseño; doble clic restablece).
+- **Molas.** Siguen siendo solo ojos y boca (`OrganicFaceSvg`, con parpadeo, mirada y gestos). Nuevo envoltorio `Mola`: cuerpo CSS desde los tokens `--mola-*` (Visión: volumen mate con luz suave y halo que respira; Juguete: color pleno, sombra de suelo, halo al activarse, se encoge al fallar). Estados distinguibles: reposo, escuchando (anillo hacia fuera), pensando/trabajando (luz orbitando), hablando (halo al ritmo de la voz), error (desaturada + anillo rosa). Sin filtros costosos en bucle.
+- **Chat.** Visión: panel de cristal con composer plano, mensaje del usuario en tinta, respuestas sin burbuja. Juguete: burbujas pastel con el color del agente y composer en píldora con botón de envío oscuro. Chips de atajos en el composer solo en Visión y Juguete.
+- **Confirmaciones.** `ConfirmationCard` interpreta la marca «🔎 Ojo: …» del backend y muestra de qué contenido externo viene cada argumento sospechoso, resaltado en el propio texto.
+- **Llamada.** Siempre oscura: el contenedor fuerza el tema `medianoche` (Visión) o `tinta` (Juguete); la Mola de Ian late con la voz.
+
+## Resultado por ítem
+
+### SHELL
+
+- [x] **SHELL-01** Cabecera escritorio
+- [x] **SHELL-02** Punto de color + nombre del agente activo
+- [x] **SHELL-03** Texto de estado en la cabecera — Ahora el texto de estado vive en la píldora de marca (Visión) y junto al nombre (Juguete); Teatro igual.
+- [x] **SHELL-04** Navegación de páginas (Chat, Notas, Vida, Agentes) — Teatro gana la pestaña «Sistema»; Visión usa dock lateral; Juguete usa píldora de pestañas.
+- [x] **SHELL-05** Botón del buzón de avisos (campana)
+- [x] **SHELL-06** Insignia de no leídos
+- [x] **SHELL-07** Botón «menú de vistas»
+- [x] **SHELL-08** Desplegable del menú de vistas
+- [x] **SHELL-09** Grupo «Personal» del menú
+- [x] **SHELL-10** Grupo «Ian por dentro» del menú
+- [x] **SHELL-11** Ítem activo del menú
+- [x] **SHELL-12** Reclic en ítem cierra el cajón
+- [x] **SHELL-13** Carga de datos al abrir un cajón
+- [x] **SHELL-14** Teclado del menú
+- [x] **SHELL-15** Foco inicial al abrir el menú
+- [x] **SHELL-16** Cierre del menú por clic fuera
+- [x] **SHELL-17** Píldora de navegador de Elias en cabecera
+- [x] **SHELL-18** Cabecera móvil
+- [x] **SHELL-19** Móvil en Chat: botón historial + menú de conversación
+- [x] **SHELL-20** Móvil en otras páginas: título de página
+- [x] **SHELL-21** Campana en cabecera móvil
+- [x] **SHELL-22** Barra de pestañas inferior (5 tabs)
+- [x] **SHELL-23** Pestaña «Calendario» abre el cajón
+- [x] **SHELL-24** Hoja «Más»
+- [x] **SHELL-25** Contenido de «Más»
+- [x] **SHELL-26** Estado activo de «Más»
+- [x] **SHELL-27** Al elegir página en móvil se cierran cajones
+- [x] **SHELL-28** Páginas por hash
+- [ ] **SHELL-29** `setPage` conserva sub-ruta — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [ ] **SHELL-30** Ruta de detalle de agente — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [ ] **SHELL-31** Ruta de nota — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [ ] **SHELL-32** `selectNote` desde cualquier sitio — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [ ] **SHELL-33** Deep link de push `#/chat?avisos=1` — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [ ] **SHELL-34** Mensaje del Service Worker `open-url` — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [ ] **SHELL-35** Preferencia «mostrar subagentes» — Rutas hash conservadas (route.ts ya traía #/sistema); solo se comprobaron #/chat, #/agentes, #/notas y #/sistema; deep links de push y SW sin probar.
+- [x] **SHELL-36** Atajo global Escape
+- [x] **SHELL-37** Escape cierra cajones y modales
+- [x] **SHELL-38** Restauración de foco
+- [x] **SHELL-39** Escape en la hoja «Más» y en el visor de imagen
+- [x] **SHELL-40** No hay otros atajos globales
+- [x] **SHELL-41** Contenedor principal dividido
+- [x] **SHELL-42** Chat siempre montado
+- [x] **SHELL-43** Divisor arrastrable
+- [x] **SHELL-44** Teclado del divisor
+- [x] **SHELL-45** Restablecer divisor
+- [x] **SHELL-46** Persistencia del ancho
+- [x] **SHELL-47** Cursor y selección durante el arrastre
+- [x] **SHELL-48** Foco de escenario cubierto
+- [x] **SHELL-49** Foco y atmósfera: `stage-spotlight`
+- [x] **SHELL-50** Fondo oscuro de cajones
+- [x] **SHELL-51** Cajones cargados en diferido
+- [x] **SHELL-52** Pantalla de llamada en vivo a pantalla completa
+- [x] **SHELL-53** Altura de viewport dinámica
+- [x] **SHELL-54** Saludo de bienvenida por hora
+- [x] **SHELL-55** Marcadores de contexto del agente
+- [x] **SHELL-56** Contador de mensajes
+- [x] **SHELL-57** Detección de móvil
+- [ ] **SHELL-58** Sondeo de avisos cada 30 s — Sondeos y persistencia: lógica sin cambios; no verificados uno a uno.
+- [x] **SHELL-59** Sondeo rápido de agentes en vivo
+- [ ] **SHELL-60** Sondeo del inspector abierto — Sondeos y persistencia: lógica sin cambios; no verificados uno a uno.
+- [ ] **SHELL-61** Sesión activa persistente — Sondeos y persistencia: lógica sin cambios; no verificados uno a uno.
+- [ ] **SHELL-62** Restauración de confirmaciones al cambiar de sesión — Sondeos y persistencia: lógica sin cambios; no verificados uno a uno.
+- [ ] **SHELL-63** Autoscroll del chat — Sondeos y persistencia: lógica sin cambios; no verificados uno a uno.
+- [ ] **SHELL-64** Salto a resultado de búsqueda — Sondeos y persistencia: lógica sin cambios; no verificados uno a uno.
+- [ ] **SHELL-65** Errores de red silenciosos — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [ ] **SHELL-66** No hay indicador global de «sin conexión» — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [ ] **SHELL-67** Sin límite de error (ErrorBoundary) global — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [ ] **SHELL-68** Estado de carga de cajones — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [x] **SHELL-69** Error de turno en el escenario
+- [ ] **SHELL-70** Tarjeta de espera del turno — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [ ] **SHELL-71** Aviso efímero del chat — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [ ] **SHELL-72** Estados vacíos de cajón — Estados de error/carga: solo se verificó el error de turno con «Reintentar» (SHELL-69); el resto no se reprodujo.
+- [ ] **SHELL-73** Cajón «Avisos y recordatorios» — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-74** Pestañas Avisos/Recordatorios — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-75** «Marcar todo leído» — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-76** Tarjeta de aviso — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-77** Marcar un aviso como leído — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-78** «Ver nota» — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-79** «No me interesa este remitente» — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-80** Recordatorios pendientes — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-81** Completar recordatorio — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-82** Recordatorios «Ya avisados» — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-83** Recordatorios «Completados» — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-84** Refrescar avisos — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-85** Refresco tras acciones del chat — Cajón de Avisos (otra área): no se ha recorrido por dentro; solo se verificó que la campana/«Avisos» de las tres navegaciones lo abre.
+- [ ] **SHELL-86** Píldora «Elias navegando: host» — BrowserStatusPill no se pudo probar con un navegador de Elias activo (sin sesión real); solo se comprobó que se muestra en las píldoras de Visión y Juguete.
+- [ ] **SHELL-87** Variante «Elias espera tu pago» — BrowserStatusPill no se pudo probar con un navegador de Elias activo (sin sesión real); solo se comprobó que se muestra en las píldoras de Visión y Juguete.
+- [ ] **SHELL-88** Ver captura del navegador — BrowserStatusPill no se pudo probar con un navegador de Elias activo (sin sesión real); solo se comprobó que se muestra en las píldoras de Visión y Juguete.
+- [ ] **SHELL-89** Cerrar captura — BrowserStatusPill no se pudo probar con un navegador de Elias activo (sin sesión real); solo se comprobó que se muestra en las píldoras de Visión y Juguete.
+- [ ] **SHELL-90** Cerrar navegador de Elias — BrowserStatusPill no se pudo probar con un navegador de Elias activo (sin sesión real); solo se comprobó que se muestra en las píldoras de Visión y Juguete.
+- [ ] **SHELL-91** Soporte de token — BrowserStatusPill no se pudo probar con un navegador de Elias activo (sin sesión real); solo se comprobó que se muestra en las píldoras de Visión y Juguete.
+- [ ] **SHELL-92** Registro del Service Worker — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-93** SW solo push — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-94** Mostrar notificación push — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-95** Clic en notificación — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-96** PushToggle en Configuración — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-97** Activar notificaciones — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-98** Enviar prueba — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-99** Desactivar notificaciones — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-100** Estado de suscripción — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [ ] **SHELL-101** Avisos de instalación iOS — Push/Service Worker: sin permiso de notificaciones ni HTTPS en el entorno de pruebas; código no tocado (PushToggle vive en Configuración, otra área).
+- [x] **SHELL-102** Tema claro/oscuro
+- [x] **SHELL-103** Hook `useDocumentTheme`
+- [x] **SHELL-104** Tokens de color semánticos
+- [x] **SHELL-105** Fuentes
+- [x] **SHELL-106** Meta PWA/iOS
+- [x] **SHELL-107** Manifiesto
+- [x] **SHELL-108** Variables de área segura
+- [ ] **SHELL-109** Simulador de muesca (dev) — Simulador de muesca (dev): no se probó.
+- [x] **SHELL-110** Entradas a 16 px en táctil
+- [x] **SHELL-111** Base táctil
+- [x] **SHELL-112** `prefers-reduced-motion`
+- [x] **SHELL-113** Transiciones de cajón/modal/dropdown
+- [x] **SHELL-114** `chat-message-item` con `content-visibility: auto`
+- [x] **SHELL-115** Estilos de Markdown del chat
+- [x] **SHELL-116** Clases utilitarias propias
+- [ ] **SHELL-117** Editor de notas: estilos CodeMirror — Estilos CodeMirror del editor de notas: son de otra área; no revisados.
+- [ ] **SHELL-118** Sincronización silenciosa de ubicación — Ubicación del cliente: sin permisos de geolocalización en Playwright; código sin cambios.
+- [ ] **SHELL-119** Detección de intención de ubicación — Ubicación del cliente: sin permisos de geolocalización en Playwright; código sin cambios.
+- [ ] **SHELL-120** Posición bajo petición — Ubicación del cliente: sin permisos de geolocalización en Playwright; código sin cambios.
+- [ ] **SHELL-121** Lectura de ubicación del servidor — Ubicación del cliente: sin permisos de geolocalización en Playwright; código sin cambios.
+- [ ] **SHELL-122** Calendario: rango y vista — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [ ] **SHELL-123** Calendario: crear evento rápido — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [ ] **SHELL-124** Calendario: «pedir a Ian que lo elimine» — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [ ] **SHELL-125** Finanzas: cambio de mes — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [ ] **SHELL-126** Sistema y costes: acciones de memoria — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [ ] **SHELL-127** Configuración: guardar — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [ ] **SHELL-128** Inspector de agente: acciones — Cableado de cajones de otras áreas: no ejercitado en esta pasada (App.tsx conserva las props sin cambios; tsc verde).
+- [x] **SHELL-129** Resolver confirmación
+### ESC (escena y molas)
+
+- [x] **ESC-01** Cuatro agentes visibles
+- [x] **ESC-02** Las molas son solo ojos y boca
+- [x] **ESC-03** Forma propia por agente
+- [x] **ESC-04** Estilo de movimiento por agente
+- [x] **ESC-05** Color de relleno por estado
+- [x] **ESC-06** Accesibilidad de la cara
+- [x] **ESC-07** Estado `idle`
+- [x] **ESC-08** Estado `listening`
+- [x] **ESC-09** Estado `thinking`
+- [x] **ESC-10** Estado `working`
+- [x] **ESC-11** Estado `speaking`
+- [x] **ESC-12** Estado `error`
+- [x] **ESC-13** Transiciones de estado desde el stream
+- [x] **ESC-14** Estado `listening` por escritura
+- [x] **ESC-15** Estado `speaking` real
+- [x] **ESC-16** Parpadeo y doble parpadeo
+- [x] **ESC-17** Mirada por puntero
+- [x] **ESC-18** Mirada compartida
+- [x] **ESC-19** Hover de orbe
+- [x] **ESC-20** Modo reducido/«apagado»
+- [x] **ESC-21** Pausa por pestaña oculta o cubierta
+- [x] **ESC-22** Escenario dentro del `<aside>`
+- [x] **ESC-23** Orbe focal en foco
+- [x] **ESC-24** Varios focos simultáneos
+- [x] **ESC-25** Orbes inactivos flotantes
+- [x] **ESC-26** Disposición ancha vs estrecha
+- [x] **ESC-27** Orbe clicable abre la ficha
+- [x] **ESC-28** Etiquetas del orbe
+- [x] **ESC-29** Aria/title del orbe
+- [x] **ESC-30** Halo (aura) del foco
+- [x] **ESC-31** Borde y sombra del orbe por estado
+- [x] **ESC-32** Anillo exterior concéntrico
+- [ ] **ESC-33** Haz de delegación Ian → especialista — Haz de delegación y celebración: dependen de un turno con especialistas; no se pudo ver en vivo (403 en el stream).
+- [ ] **ESC-34** Celebración al terminar — Haz de delegación y celebración: dependen de un turno con especialistas; no se pudo ver en vivo (403 en el stream).
+- [x] **ESC-35** Burbuja de herramienta sobre el orbe
+- [x] **ESC-36** Ian «coordina» si hay especialistas fuera
+- [ ] **ESC-37** Satélites de subagentes — Satélites de subagentes: dependen de eventos SSE `subagent_start`; no se pudo reproducir con el backend de pruebas.
+- [ ] **ESC-38** Origen de subagentes — Satélites de subagentes: dependen de eventos SSE `subagent_start`; no se pudo reproducir con el backend de pruebas.
+- [x] **ESC-39** Bloque de estado bajo el foco
+- [ ] **ESC-40** «Cortar voz» desde el escenario — «Cortar voz» requiere audio real; no probado.
+- [x] **ESC-41** «Reintentar» tras error
+- [x] **ESC-42** Error persistente
+- [x] **ESC-43** Banda compacta
+- [x] **ESC-44** Botón focal con ficha
+- [x] **ESC-45** Texto de estado móvil
+- [x] **ESC-46** Dock horizontal de especialistas
+- [x] **ESC-47** Estado condicional en móvil
+- [x] **ESC-48** Modo `stage` heredado
+- [ ] **ESC-49** Condiciones de activación — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-50** Despegue — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-51** Vuelo libre — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-52** Hilo de delegación — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-53** Burbuja de herramienta en sprite — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-54** Entrega del resultado — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-55** Regreso a casa — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-56** Cara del sprite por fase — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-57** Sprite clicable — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-58** Orbe «vacío» en el escenario — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [ ] **ESC-59** Capa fija no bloqueante — Enjambre libre (AgentSwarmLayer): conserva su lógica, pero no se pudo disparar un turno real (el backend de pruebas devuelve 403 en /api/chat/stream) para ver el vuelo; su aspecto en Visión/Juguete llega solo por CSS (:has([data-mola])) sin verificar visualmente.
+- [x] **ESC-60** Nivel off/sutil/libre
+- [x] **ESC-61** Efecto de «off»
+- [x] **ESC-62** Efecto de «sutil»
+- [x] **ESC-63** Icono por herramienta
+- [x] **ESC-64** Actividad por agente
+- [x] **ESC-65** `ToolPropBadge`
+- [x] **ESC-66** Etiquetas humanas de herramientas
+- [x] **ESC-67** Pasos de progreso
+- [x] **ESC-68** `AgentTitle`
+- [x] **ESC-69** `MiniOrb`
+- [x] **ESC-70** Orbes secundarios en cabecera de respuesta
+- [x] **ESC-71** Vocabulario de estado y razonamiento
+- [x] **ESC-72** `DrawerShell`
+- [x] **ESC-73** `ModalShell`
+- [x] **ESC-74** `ConfirmClearButton`
+- [ ] **ESC-75** `StageArtifactCard` huérfano — StageArtifactCard / inspector desde segundo plano: otra área; no revisado.
+- [ ] **ESC-76** Inspector desde la cabecera de trabajo en segundo plano — StageArtifactCard / inspector desde segundo plano: otra área; no revisado.
+### CH (chat)
+
+- [x] **CH-01** Layout partido escenario + chat
+- [x] **CH-02** Separador redimensionable escenario/chat
+- [x] **CH-03** Chat montado en otras páginas
+- [x] **CH-04** Estado "stageCovered"
+- [x] **CH-05** Cabecera de escritorio (parte del chat)
+- [x] **CH-06** Cabecera móvil del chat
+- [x] **CH-07** Barra de conversación de escritorio
+- [x] **CH-08** Auto-scroll al final
+- [x] **CH-09** Contenedor de scroll del chat
+- [x] **CH-10** `content-visibility` en mensajes
+- [x] **CH-11** Saludo según hora
+- [x] **CH-12** Texto de bienvenida
+- [ ] **CH-13** Chips de sugerencia contextuales — Sugerencias del estado vacío: el historial real no está vacío, así que no se vio; se añadieron además los chips de atajos (@agente, /gasto…) en el composer.
+- [ ] **CH-14** Carga de agenda de hoy para sugerencias — Sugerencias del estado vacío: el historial real no está vacío, así que no se vio; se añadieron además los chips de atajos (@agente, /gasto…) en el composer.
+- [ ] **CH-15** Comportamiento al pulsar chip — Sugerencias del estado vacío: el historial real no está vacío, así que no se vio; se añadieron además los chips de atajos (@agente, /gasto…) en el composer.
+- [ ] **CH-16** Pista de `@` y `/` — Sugerencias del estado vacío: el historial real no está vacío, así que no se vio; se añadieron además los chips de atajos (@agente, /gasto…) en el composer.
+- [x] **CH-17** Campo de texto
+- [x] **CH-18** Envío con Enter / botón Enviar
+- [x] **CH-19** Estado del avatar ligado al foco/escritura
+- [x] **CH-20** Bloqueo mientras se piensa
+- [ ] **CH-21** Tarjeta de ubicación bajo demanda — Ubicación bajo demanda: sin geolocalización en las pruebas; código intacto.
+- [ ] **CH-22** Sincronización periódica de ubicación — Ubicación bajo demanda: sin geolocalización en las pruebas; código intacto.
+- [ ] **CH-23** Menú de asistencia del composer — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-24** @menciones de especialistas — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-25** Comandos `/` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-26** `/briefing` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-27** `/gasto [texto]` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-28** `/pendientes` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-29** `/nueva` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-30** `/buscar` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-31** `/limpiar` — Menú de asistencia y comandos `/`: lógica intacta; no se ejercitó cada comando en esta pasada.
+- [ ] **CH-32** Botón adjuntar — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-33** Chip de adjunto pendiente — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-34** Envío de adjunto — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-35** Error de adjunto — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-36** Nota de voz (grabadora) — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-37** Envío de nota de voz — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-38** Estados de STT — Adjuntos y notas de voz: requieren ficheros/micrófono; no probados (código intacto, solo cambia el aspecto del composer).
+- [ ] **CH-39** Botón "Cortar voz" del composer — «Cortar voz» necesita audio real; no probado.
+- [x] **CH-40** Atajo Escape global
+- [x] **CH-41** Aviso de chat (`chatNotice`)
+- [x] **CH-42** Píldoras de trabajos en segundo plano
+- [x] **CH-43** Sondeo de agentes en vivo
+- [x] **CH-44** Contador de tiempo
+- [ ] **CH-45** Botón Llamar/Colgar — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-46** Pantalla de llamada en vivo — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-47** Conexión WebSocket de la llamada — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-48** Eventos del WS — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-49** Estados de la llamada — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-50** Silenciar micrófono — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-51** Colgar — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-52** Botones de acción de la llamada — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-53** Errores de llamada — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-54** Estilo y safe-area de la llamada — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-55** Llamada por turnos (fallback VAD) — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-56** Barra de llamada por turnos — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-57** Halo de escucha — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-58** Error de micrófono en llamada por turnos — Llamada: solo se verificó que abre la pantalla (siempre oscura, Mola con halo, controles); micrófono, WebSocket y fallback por turnos no se pudieron ejercitar sin dispositivo de audio.
+- [ ] **CH-59** Petición de stream — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-60** Mensaje de usuario optimista — Ver CH-59..81.
+- [ ] **CH-61** Evento `status` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-62** Evento `agent_batch` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-63** Eventos `agent_start` / `agent` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-64** Evento `tool_start` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-65** Evento `tool_end` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-66** Eventos `subagent_start` / `subagent_done` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-67** Eventos `background_started` / `background_done` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-68** Evento `token` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-69** Evento `artifact` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-70** Evento `trace` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-71** Evento `tts_start` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-72** Evento `done` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-73** Evento `reply_audio` — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-74** Evento `error` y cortes de conexión — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-75** TTS pendiente sin audio — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-76** Cambio de conversación a mitad de stream — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-77** Tarjeta de trabajo viva — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-78** Error persistente y Reintentar — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-79** "Cortar voz" en el escenario — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-80** Voz de respuesta — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [ ] **CH-81** Reproducir voz de un mensaje — Streaming SSE y TTS: el backend de pruebas responde 403 a /api/chat/stream, así que solo se verificó el camino de error + Reintentar; el resto de eventos conserva su lógica (hook sin cambios).
+- [x] **CH-82** Burbuja de usuario
+- [x] **CH-83** Burbuja del asistente
+- [x] **CH-84** MiniOrb de agente
+- [ ] **CH-85** Mensajes fuera de contexto — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-86** Línea de límite de contexto — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-87** Markdown del mensaje — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-88** Carga de historial — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-89** Acciones rápidas del mensaje — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-90** Resumen del turno (cabecera) — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-91** Cascada de trazas del turno — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-92** Fuentes de la cascada — Cabecera de resumen de turno, límites de contexto y cascada: sin cambios de lógica; revisados visualmente solo de pasada en el historial real.
+- [ ] **CH-93** Cascada completa en Backend/Agentes (referencia) — Cascada completa en Backend: otra área.
+- [ ] **CH-94** Artefactos en el chat — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [ ] **CH-95** Imagen pura — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [ ] **CH-96** Etiquetas de tipo de artefacto — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [ ] **CH-97** Renderizado nativo por tipo de spec — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [ ] **CH-98** Visor ampliado de artefacto — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [ ] **CH-99** Autor del artefacto — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [ ] **CH-100** Acciones de artefacto (ArtifactAction) — Artefactos del chat: otra área (se ven correctos en los tres diseños al desplazarse el historial real, sin revisar cada acción).
+- [x] **CH-101** Tarjeta de confirmación
+- [x] **CH-102** Botones Aprobar / Cancelar / Ignorar solapamiento
+- [x] **CH-103** Resolución de confirmación
+- [x] **CH-104** Persistencia de confirmaciones
+- [x] **CH-105** Confirmación desde otras vistas
+- [ ] **CH-106** Panel de historial (overlay) — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-107** Agrupación por fecha — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-108** Lista de conversaciones — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-109** Nueva conversación — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-110** Renombrar desde el panel — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-111** Borrar conversación — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-112** Búsqueda en historial — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-113** Abrir resultado de búsqueda — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-114** Menú de conversación ("Principal ▾") — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-115** Vaciar historial — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [ ] **CH-116** Título por defecto — Historial: el panel abre y se ve redondeado en ambos diseños, pero renombrar, borrar y búsqueda no se ejercitaron una a una (componente sin cambios de lógica).
+- [x] **CH-117** Sesión activa persistida
+- [x] **CH-118** Props de escena alimentadas por el chat
+- [x] **CH-119** Enjambre sobre el chat
+- [x] **CH-120** Inspector desde el chat
+- [x] **CH-121** Eliminar evento desde calendario
+- [x] **CH-122** Abrir nota desde el chat
+- [x] **CH-123** Política de voz (lectura en chat)
+
+## Fallos y pendientes conocidos
+
+- El backend de pruebas responde 403 a `/api/chat/stream`: no se pudo ver el escenario en `thinking`/`speaking`/enjambre con un turno real. Los estados `working` (trabajos en segundo plano) y `error` sí se comprobaron simulando `/api/agents/live` y con el fallo real del stream.
+- La tarjeta de confirmación se verificó simulando `/api/confirmations` (con datos reales siempre llega vacío).
+- En la paleta, buscar «tema» lista antes las vistas que coinciden por subcadena (Sistema) que las acciones «Cambiar el tema a…»; falta un impulso de prioridad para acciones.
+- La Mola en `AgentOrb`, el inspector y los sprites del enjambre (otras áreas) toma el aspecto por CSS (`:has([data-mola])`); si esas áreas cambian el contenedor `.agent-orb-surface` habrá que revisarlo.
+- Errores de consola `localStorage … sandboxed` en las capturas: proceden del script inyectado por la herramienta de pruebas, no de la app.

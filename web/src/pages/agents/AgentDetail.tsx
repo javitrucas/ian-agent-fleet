@@ -17,8 +17,9 @@ import {
   Timer,
   Wrench,
 } from "lucide-react";
-import { AgentOrb } from "./AgentOrb";
+import { AgentOrb, MOLA_KEY } from "./AgentOrb";
 import { useReducedMotion } from "../../components/uiMotion";
+import { PopoutButton } from "../../components/windows/popout";
 import {
   DataChart,
   axisTooltip,
@@ -38,85 +39,30 @@ import type { AgentDetailResponse, RuntimeSettingsResponse, TurnTrace } from "..
 import { humanToolLabel } from "../../utils/toolLabels";
 import { fmtNumber, plural } from "../../utils/format";
 import { AGENT_STATE_LABEL, agentColor, agentProfile, agentRole, thinkingLabel } from "../../utils/agents";
-import { absTime, fmtMs, fmtTokens, fmtUsd, relTime, type AgentJobs, type FleetAgent } from "./agentUtils";
+import {
+  absTime,
+  consumeDetailView,
+  fmtMs,
+  fmtTokens,
+  fmtUsd,
+  relTime,
+  toolDisplayName,
+  type AgentJobs,
+  type DetailTab,
+  type FleetAgent,
+  type ToolFilter,
+} from "./agentUtils";
+import { failureReason, todayStats, type ActivityDay, type AgentActivity } from "./activityTypes";
+import { useDesignId } from "./useDesignId";
+import { CallPair } from "../../components/agents/FleetCards";
+import { AgentTabs, RecentFailures, ToolEffectFilter, ToolHealthList, ToolPolicyChips, ToolPolicyLegend, hasPolicy, type ToolPolicyInfo } from "../../components/agents/DetailParts";
 
 /** A tool's name for the tools list ("Delegar en Natalia" rather than the in-progress label). */
-function toolName(name: string): string {
-  const m = /^delegate_to_(.+)$/.exec(name);
-  return m ? `Delegar en ${agentProfile(m[1]).name}` : humanToolLabel(name);
-}
+const toolName = toolDisplayName;
 
 const RepoGitPanel = lazy(() => import("../../components/agents/RepoGitPanel"));
 
-interface ActivityDay {
-  date: string;
-  runs: number;
-  tool_calls: number;
-  errors: number;
-  tokens_in: number;
-  tokens_out: number;
-  cost_usd: number;
-  latency_avg_ms: number | null;
-  latency_p95_ms: number | null;
-}
-
-interface AgentActivity {
-  agent_id: string;
-  days: number;
-  stats_7d: {
-    turns: number;
-    tool_calls: number;
-    errors: number;
-    error_rate_pct: number;
-    tokens_in: number;
-    tokens_out: number;
-    cost_usd: number;
-    latency_avg_ms: number | null;
-  };
-  series: ActivityDay[];
-  top_tools: Array<{ name: string; count: number; errors: number }>;
-  recent_runs: Array<{
-    created_at: string;
-    channel: string;
-    session_id: string;
-    model: string;
-    tokens_in: number;
-    tokens_out: number;
-    summary: string;
-  }>;
-  recent_tool_calls: Array<{
-    id: number;
-    created_at: string;
-    channel: string;
-    tool_name: string;
-    status: string;
-    is_error: boolean;
-    arguments_preview: string;
-    result_preview: string;
-  }>;
-  background_jobs: Array<{
-    job_id: string;
-    task: string;
-    status: string;
-    started_at: string;
-    finished_at: string | null;
-    reply_preview: string;
-    error: string;
-  }>;
-  schedules: Array<{
-    id: string;
-    name: string;
-    description?: string;
-    enabled: number | boolean;
-    next_run_local?: string;
-    last_run_local?: string;
-    last_status?: string;
-    running?: boolean;
-  }>;
-  langfuse_url: string;
-}
-
-type Tab = "summary" | "activity" | "logs" | "metrics" | "setup" | "code";
+type Tab = DetailTab;
 
 const CHANNEL_LABEL: Record<string, string> = { web: "Web", telegram: "Telegram", programada: "Programada" };
 const DEFAULT_THINKING = ["auto", "none", "low", "medium", "high", "xhigh"];
@@ -127,6 +73,8 @@ interface AgentDetailProps {
   meta?: FleetAgent;
   jobs?: AgentJobs;
   working: boolean;
+  /** Dentro del panel de la flota (Visión, escritorio): sin «La flota» ni scroll propio. */
+  embedded?: boolean;
   onBack: () => void;
   /** Kept for compatibility; the full page no longer needs the quick peek. */
   onInspect?: (agentId: string) => void;
@@ -142,7 +90,7 @@ const Panel: React.FC<{ title: string; icon?: React.ComponentType<{ className?: 
   children,
   className = "",
 }) => (
-  <Card className={`p-4 sm:p-5 space-y-3 ${className}`}>
+  <Card className={`ag-card p-4 sm:p-5 space-y-3 ${className}`}>
     <h2>
       <SectionLabel icon={icon} right={right}>
         {title}
@@ -153,16 +101,18 @@ const Panel: React.FC<{ title: string; icon?: React.ComponentType<{ className?: 
 );
 
 const Kpi: React.FC<{ label: string; value: string; hint?: string; tone?: "error" }> = ({ label, value, hint, tone }) => (
-  <div className="rounded-xl bg-fg/[0.04] px-3 py-2.5 min-w-0">
-    <p className="text-[11px] text-fg-2">{label}</p>
-    <p className={`text-lg font-mono-tabular ${tone === "error" ? "text-ink-rose" : "text-fg"}`}>{value}</p>
-    {hint && <p className="text-[11px] text-fg-3 truncate">{hint}</p>}
+  <div className="ag-kpi rounded-xl bg-fg/[0.04] px-3 py-2.5 min-w-0">
+    <p className="ag-kpi__l text-[11px] text-fg-2">{label}</p>
+    <p className={`ag-kpi__v text-lg font-mono-tabular ${tone === "error" ? "text-ink-rose" : "text-fg"}`}>{value}</p>
+    {hint && <p className="ag-kpi__h text-[11px] text-fg-3 truncate">{hint}</p>}
   </div>
 );
 
 const StatusBadge: React.FC<{ status: string; isError?: boolean }> = ({ status, isError }) => {
+  const themed = useDesignId() !== "teatro";
   const err = isError ?? ["error", "failed", "timeout", "cancelled", "interrupted"].includes(status);
-  const ok = ["ok", "done", "success", "completed"].includes(status);
+  // En Visión/Juguete, una llamada que el registro no marca como error cuenta como correcta (p. ej. estado «closed»).
+  const ok = ["ok", "done", "success", "completed"].includes(status) || (themed && isError === false);
   const label = err ? (status === "cancelled" ? "Cancelada" : "Error") : ok ? "Correcta" : status === "running" ? "En curso" : status;
   return (
     <span
@@ -185,7 +135,7 @@ const LangfuseLink: React.FC<{ href?: string }> = ({ href }) => (
     href={href || LANGFUSE_FALLBACK}
     target="_blank"
     rel="noreferrer noopener"
-    className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+    className="ag-langfuse inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] text-fg-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
   >
     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
     Ver en Langfuse
@@ -200,6 +150,7 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
   meta,
   jobs,
   working,
+  embedded = false,
   onBack,
   runtimeSettings,
   onUpdateControl,
@@ -211,8 +162,11 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [savingControl, setSavingControl] = useState(false);
-  const [toolFilter, setToolFilter] = useState<"all" | "ok" | "error">("all");
+  const [toolFilter, setToolFilter] = useState<ToolFilter>("all");
+  const [toolName, setToolName] = useState<string>("");
   const reducedMotion = useReducedMotion();
+  const design = useDesignId();
+  const themed = design !== "teatro";
 
   const role = agentRole(agentId);
   const profile = agentProfile(agentId);
@@ -244,7 +198,10 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
   useEffect(() => {
     setDetail(null);
     setActivity(null);
-    setTab("summary");
+    const intent = consumeDetailView(agentId);
+    setTab(intent?.tab || "summary");
+    setToolFilter(intent?.filter || "all");
+    setToolName("");
     load();
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") load(true);
@@ -284,27 +241,41 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
     if (agentId === "engineer") list.push({ id: "code", label: "Código" });
     return list;
   }, [agentId]);
+  const errorsRecent = activity ? activity.recent_tool_calls.filter((c) => c.is_error).length : 0;
+  const today = todayStats(activity);
+  const showErrors = (name?: string) => {
+    setToolName(name || "");
+    setToolFilter("error");
+    setTab("logs");
+  };
 
   const doing = running[0] ? (running[0].current_tool ? humanToolLabel(running[0].current_tool) : running[0].task) : "";
   const lastAt = jobs?.last ? relTime(jobs.last.finished_at || jobs.last.started_at) : "";
 
-  return (
-    <div className="relative z-10 flex-1 min-h-0 overflow-y-auto">
-      <div className="max-w-6xl mx-auto px-4 sm:px-8 py-4 sm:py-6 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <Button variant="ghost" icon={ArrowLeft} onClick={onBack} className="min-h-[40px] -ml-2">
-            La flota
-          </Button>
-          <IconButton label="Actualizar" onClick={() => load()} disabled={loading}>
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
-          </IconButton>
+  const Heading = embedded ? "h2" : "h1";
+  const body = (
+    <>
+        <div className="flex items-center justify-between gap-2 ag-dbar">
+          {embedded ? (
+            <span className="ag-dbar__spacer" />
+          ) : (
+            <Button variant="ghost" icon={ArrowLeft} onClick={onBack} className="min-h-[44px] sm:min-h-[40px] -ml-2">
+              La flota
+            </Button>
+          )}
+          <div className="flex items-center gap-1">
+            <PopoutButton id="agent" arg={agentId} />
+            <IconButton label="Actualizar" onClick={() => load()} disabled={loading} className="ag-refresh">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <RefreshCw className="w-4 h-4" aria-hidden="true" />}
+            </IconButton>
+          </div>
         </div>
 
-        <header className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <span className="relative inline-flex self-center sm:self-auto">
+        <header className="ag-dhead flex flex-col sm:flex-row sm:items-center gap-4" data-mola={MOLA_KEY[role]}>
+          <span className="relative inline-flex self-center sm:self-auto group">
             <span
               aria-hidden="true"
-              className={`absolute inset-[-12%] rounded-full ${working ? "opacity-100" : "opacity-40"} ${working && !reducedMotion ? "animate-pulse" : ""}`}
+              className={`ag-dhead__halo absolute inset-[-12%] rounded-full ${working ? "opacity-100" : "opacity-40"} ${working && !reducedMotion ? "animate-pulse" : ""}`}
               style={{ background: `radial-gradient(circle, ${color}55 0%, ${color}1f 45%, transparent 70%)` }}
             />
             <span className="relative">
@@ -319,9 +290,17 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
               />
             </span>
           </span>
-          <div className="min-w-0 text-center sm:text-left">
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-fg">{name}</h1>
-            <p className="text-sm text-fg-2">{profession}</p>
+          <div className="min-w-0 text-center sm:text-left flex-1">
+            <Heading className="font-display text-2xl sm:text-3xl font-semibold text-fg">{name}</Heading>
+            <p className="text-sm text-fg-2">
+              {profession}
+              {themed && currentModel && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className="font-mono-tabular ag-modelchip" title={currentModelLabel}>{currentModel}</span>
+                </>
+              )}
+            </p>
             <p className="mt-1.5 text-xs">
               {working ? (
                 <span className="text-ink-emerald">
@@ -336,12 +315,36 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
               )}
             </p>
           </div>
+          {themed && activity && (
+            <div className="ag-dhead__today" aria-label="Hoy">
+              <CallPair stats={today} />
+              <span className="ag-dhead__kv">
+                <b className="font-mono-tabular">{fmtUsd(today.costUsd)}</b>
+                <span>coste hoy</span>
+              </span>
+              <span className={`ag-dhead__kv ${today.errors ? "is-bad" : ""}`}>
+                <b className="font-mono-tabular">{fmtNumber(today.errorPct, 1)} %</b>
+                <span>de error</span>
+              </span>
+            </div>
+          )}
         </header>
 
-        <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
-          <div className="w-max"><Segmented label={`Secciones de ${name}`} value={tab} options={tabs} onChange={setTab} /></div>
-        </div>
+        {themed ? (
+          <AgentTabs
+            tabs={tabs.map((t) => (t.id === "logs" ? { ...t, badge: { count: errorsRecent, label: `${errorsRecent} ${errorsRecent === 1 ? "error reciente" : "errores recientes"}` } } : t))}
+            value={tab}
+            onChange={setTab}
+            label={`Secciones de ${name}`}
+            idBase={`ag-${agentId}`}
+          />
+        ) : (
+          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
+            <div className="w-max"><Segmented label={`Secciones de ${name}`} value={tab} options={tabs} onChange={setTab} /></div>
+          </div>
+        )}
 
+        <div id={`ag-${agentId}-panel`} role={themed ? "tabpanel" : undefined} aria-labelledby={themed ? `ag-${agentId}-tab-${tab}` : undefined} className="space-y-4 ag-tabpanel">
         {failed && !detail && !activity && (
           <p className="text-sm text-ink-rose py-6 text-center">No he podido cargar a {name}. Prueba a actualizar.</p>
         )}
@@ -481,7 +484,19 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
                 </Panel>
               )}
 
-              {activity && activity.top_tools.length > 0 && (
+              {themed && activity && activity.top_tools.length > 0 && (
+                <Panel title="Herramientas: usos y fallos (14 días)" icon={Wrench}>
+                  <ToolHealthList tools={activity.top_tools} color={color} onShowErrors={(n) => showErrors(n)} />
+                </Panel>
+              )}
+
+              {themed && activity && (
+                <Panel title="Últimos fallos" icon={AlertTriangle}>
+                  <RecentFailures calls={activity.recent_tool_calls} onOpenLog={() => showErrors()} />
+                </Panel>
+              )}
+
+              {!themed && activity && activity.top_tools.length > 0 && (
                 <Panel title="Lo que más usa (14 días)">
                   <ul className="space-y-1.5">
                     {activity.top_tools.map((t) => {
@@ -535,11 +550,15 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
           </Panel>
         )}
 
-        {tab === "logs" && activity && <ToolLogs activity={activity} filter={toolFilter} onFilter={setToolFilter} />}
+        {tab === "logs" && activity && (
+          <ToolLogs activity={activity} filter={toolFilter} onFilter={setToolFilter} themed={themed} toolName={toolName} onToolName={setToolName} />
+        )}
 
-        {tab === "metrics" && activity && <AgentMetrics activity={activity} traces={detail?.recent_traces} />}
+        {tab === "metrics" && activity && (
+          <AgentMetrics activity={activity} traces={detail?.recent_traces} themed={themed} color={color} onShowErrors={showErrors} />
+        )}
 
-        {tab === "setup" && detail && <AgentSetup detail={detail} onSaved={() => load(true)} />}
+        {tab === "setup" && detail && <AgentSetup detail={detail} onSaved={() => load(true)} activity={activity} themed={themed} onShowErrors={showErrors} />}
 
         {tab === "code" && agentId === "engineer" && (
           <Panel title="Repositorio" icon={GitBranch}>
@@ -548,22 +567,40 @@ export const AgentDetail: React.FC<AgentDetailProps> = ({
             </Suspense>
           </Panel>
         )}
-      </div>
+        </div>
+    </>
+  );
+
+  if (embedded) return <div className="ag-detail is-embedded space-y-4" data-design-detail>{body}</div>;
+  return (
+    <div className="relative z-10 flex-1 min-h-0 overflow-y-auto ag-detail">
+      <div className="max-w-6xl mx-auto px-4 sm:px-8 py-4 sm:py-6 space-y-4 ag-detail__inner">{body}</div>
     </div>
   );
 };
 
 /** Extra instructions (personality), voice and tools: the agent's set-up. */
-const AgentSetup: React.FC<{ detail: AgentDetailResponse; onSaved: () => void }> = ({ detail, onSaved }) => {
+const AgentSetup: React.FC<{
+  detail: AgentDetailResponse;
+  onSaved: () => void;
+  activity: AgentActivity | null;
+  themed: boolean;
+  onShowErrors: (tool?: string) => void;
+}> = ({ detail, onSaved, activity, themed, onShowErrors }) => {
+  const usage = useMemo(() => new Map((activity?.top_tools || []).map((t) => [t.name, t])), [activity]);
   const [draft, setDraft] = useState(detail.custom_instructions || "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [effectFilter, setEffectFilter] = useState("all");
   const original = detail.custom_instructions || "";
+  const anyPolicy = detail.tools.some((t) => hasPolicy(t));
+  const shownTools = effectFilter === "all" ? detail.tools : detail.tools.filter((t) => t.effect === effectFilter);
 
   useEffect(() => {
     setDraft(detail.custom_instructions || "");
   }, [detail.id, detail.custom_instructions]);
+  useEffect(() => setEffectFilter("all"), [detail.id]);
 
   const save = async () => {
     setSaving(true);
@@ -636,14 +673,40 @@ const AgentSetup: React.FC<{ detail: AgentDetailResponse; onSaved: () => void }>
           {detail.tools.length === 0 ? (
             <p className="text-sm text-fg-2">Sin herramientas propias.</p>
           ) : (
-            <ul className="space-y-1.5">
-              {detail.tools.map((t) => (
-                <li key={t.name} className="rounded-xl bg-fg/[0.03] px-2.5 py-1.5 min-w-0" title={t.description}>
-                  <span className="block text-[12.5px] text-fg truncate first-letter:uppercase">{toolName(t.name)}</span>
-                  <span className="block text-[11px] text-fg-3 truncate">{t.description || t.name}</span>
-                </li>
-              ))}
+            <>
+            {anyPolicy && (
+              <div className="ag-toolctl">
+                <ToolEffectFilter tools={detail.tools} value={effectFilter} onChange={setEffectFilter} />
+                <ToolPolicyLegend />
+              </div>
+            )}
+            {shownTools.length === 0 && <p className="text-sm text-fg-2">Ninguna herramienta con este efecto.</p>}
+            <ul className="space-y-1.5" aria-live="polite">
+              {shownTools.map((t) => {
+                const u = usage.get(t.name);
+                const policy: ToolPolicyInfo = t;
+                return (
+                  <li key={t.name} className={`rounded-xl bg-fg/[0.03] px-2.5 py-1.5 min-w-0 ag-toolrow ${u?.errors ? "has-errors" : ""}`} title={t.description}>
+                    <span className="block text-[12.5px] text-fg truncate first-letter:uppercase">{/^usando una herramienta$/i.test(toolName(t.name)) ? t.name.replace(/_/g, " ") : toolName(t.name)}</span>
+                    <span className="block text-[11px] text-fg-3 truncate">{t.description || t.name}</span>
+                    {themed && u && (
+                      <span className="ag-toolrow__use font-mono-tabular">
+                        {plural(u.count, "uso", "usos")}
+                        {u.errors > 0 ? (
+                          <button type="button" className="is-bad" onClick={() => onShowErrors(t.name)} aria-label={`${plural(u.errors, "fallo", "fallos")} de ${toolName(t.name)}. Ver en el registro`}>
+                            {plural(u.errors, "fallo", "fallos")}
+                          </button>
+                        ) : (
+                          <span className="is-ok">sin fallos</span>
+                        )}
+                      </span>
+                    )}
+                    {hasPolicy(policy) && <ToolPolicyChips policy={policy} />}
+                  </li>
+                );
+              })}
             </ul>
+            </>
           )}
         </Panel>
       </div>
@@ -653,10 +716,15 @@ const AgentSetup: React.FC<{ detail: AgentDetailResponse; onSaved: () => void }>
 
 const ToolLogs: React.FC<{
   activity: AgentActivity;
-  filter: "all" | "ok" | "error";
-  onFilter: (f: "all" | "ok" | "error") => void;
-}> = ({ activity, filter, onFilter }) => {
-  const calls = activity.recent_tool_calls.filter((c) => (filter === "all" ? true : filter === "error" ? c.is_error : !c.is_error));
+  filter: ToolFilter;
+  onFilter: (f: ToolFilter) => void;
+  themed: boolean;
+  toolName: string;
+  onToolName: (n: string) => void;
+}> = ({ activity, filter, onFilter, themed, toolName: toolQuery, onToolName }) => {
+  const calls = activity.recent_tool_calls
+    .filter((c) => (filter === "all" ? true : filter === "error" ? c.is_error : !c.is_error))
+    .filter((c) => !toolQuery || c.tool_name === toolQuery);
   const errorCount = activity.recent_tool_calls.filter((c) => c.is_error).length;
   return (
     <div className="space-y-4">
@@ -669,11 +737,27 @@ const ToolLogs: React.FC<{
             onChange={onFilter}
             options={[
               { id: "all", label: "Todas", count: activity.recent_tool_calls.length },
-              { id: "ok", label: "Correctas" },
+              { id: "ok", label: "Correctas", count: themed ? activity.recent_tool_calls.length - errorCount : undefined },
               { id: "error", label: "Errores", count: errorCount },
             ]}
           />
         </div>
+        {themed && (
+          <p className="ag-logsub" aria-live="polite">
+            {toolQuery ? (
+              <>
+                Solo <b>{humanToolLabel(toolQuery)}</b>{" "}
+                <button type="button" className="ag-linkbtn pressable" onClick={() => onToolName("")}>
+                  Quitar este filtro
+                </button>
+              </>
+            ) : filter === "error" ? (
+              calls.length ? "Pulsa una llamada para ver qué falló y con qué argumentos." : "Sin errores entre las últimas llamadas. Aquí no se queja nadie."
+            ) : (
+              `Mostrando las últimas ${activity.recent_tool_calls.length} llamadas.`
+            )}
+          </p>
+        )}
         {calls.length === 0 ? (
           <EmptyState title="Nada por aquí con ese filtro" />
         ) : (
@@ -681,7 +765,9 @@ const ToolLogs: React.FC<{
             {calls.map((c) => (
               <li key={c.id}>
                 <details
-                  className={`group rounded-xl border px-3 py-2 ${
+                  key={`${c.id}-${filter}`}
+                  open={themed && filter === "error" && c.is_error ? true : undefined}
+                  className={`ag-call group rounded-xl border px-3 py-2 ${c.is_error ? "is-err" : ""} ${
                     c.is_error ? "border-rose-400/25 bg-rose-500/[0.06]" : "border-fg/[0.06] bg-fg/[0.02]"
                   }`}
                 >
@@ -691,6 +777,7 @@ const ToolLogs: React.FC<{
                       <span className="block text-[11px] text-fg-3 truncate">
                         {absTime(c.created_at)} · {CHANNEL_LABEL[c.channel] || c.channel} · <span className="font-mono-tabular">{c.tool_name}</span>
                       </span>
+                      {themed && c.is_error && <span className="ag-call__why">{failureReason(c)}</span>}
                     </span>
                     <StatusBadge status={c.status} isError={c.is_error} />
                   </summary>
@@ -748,7 +835,13 @@ function prettyJson(raw: string): string {
   }
 }
 
-const AgentMetrics: React.FC<{ activity: AgentActivity; traces?: TurnTrace[] }> = ({ activity, traces }) => {
+const AgentMetrics: React.FC<{
+  activity: AgentActivity;
+  traces?: TurnTrace[];
+  themed: boolean;
+  color: string;
+  onShowErrors: (tool?: string) => void;
+}> = ({ activity, traces, themed, color, onShowErrors }) => {
   const p = useChartPalette();
   const s = activity.series;
   const labels = useMemo(() => s.map((d) => shortDay(d.date)), [s]);
@@ -821,6 +914,21 @@ const AgentMetrics: React.FC<{ activity: AgentActivity; traces?: TurnTrace[] }> 
   const days = (d: ActivityDay, ...cols: Array<string | number | null>) => [d.date, ...cols];
   return (
     <div className="grid gap-4 grid-cols-1 md:grid-cols-2">
+      {themed && <MetricsKpis activity={activity} />}
+      {themed && (
+        <Panel title={`Herramientas usadas y fallidas · ${activity.days} días`} icon={Wrench} className="md:col-span-2">
+          {activity.top_tools.length === 0 ? (
+            <EmptyState title="Aún no ha usado herramientas" />
+          ) : (
+            <ToolHealthList tools={activity.top_tools} color={color} onShowErrors={(n) => onShowErrors(n)} />
+          )}
+        </Panel>
+      )}
+      {themed && (
+        <Panel title="Últimos fallos" icon={AlertTriangle} className="md:col-span-2">
+          <RecentFailures calls={activity.recent_tool_calls} onOpenLog={() => onShowErrors()} />
+        </Panel>
+      )}
       <Panel title={`Últimos ${activity.days} días`} className="md:col-span-2" right={<LangfuseLink href={activity.langfuse_url} />}>
         <div className="grid gap-5 grid-cols-1 md:grid-cols-2">
           <DataChart
@@ -865,9 +973,25 @@ const AgentMetrics: React.FC<{ activity: AgentActivity; traces?: TurnTrace[] }> 
       </Panel>
       {traces && traces.length > 0 && (
         <Panel title="Tiempos de los últimos turnos" icon={Timer} className="md:col-span-2">
-          <TraceWaterfall traces={traces} highlightAgent={activity.agent_id} />
+          <div className="ag-trace"><TraceWaterfall traces={traces} highlightAgent={activity.agent_id} /></div>
         </Panel>
       )}
+    </div>
+  );
+};
+
+/** Cifras de hoy y de la semana, de un vistazo (Visión y Juguete). */
+const MetricsKpis: React.FC<{ activity: AgentActivity }> = ({ activity }) => {
+  const t = todayStats(activity);
+  const w = activity.stats_7d;
+  return (
+    <div className="md:col-span-2 ag-kpis">
+      <Kpi label="Llamadas hoy" value={fmtNumber(t.calls)} hint={`${t.ok} correctas · ${t.errors} con error`} />
+      <Kpi label="Tasa de error hoy" value={`${fmtNumber(t.errorPct, 1)} %`} tone={t.errors > 0 ? "error" : undefined} hint={`7 días: ${fmtNumber(w.error_rate_pct, 1)} %`} />
+      <Kpi label="Turnos hoy" value={fmtNumber(t.turns)} hint={`7 días: ${fmtNumber(w.turns)}`} />
+      <Kpi label="Tokens hoy" value={fmtTokens(t.tokensIn + t.tokensOut)} hint={`${fmtTokens(t.tokensIn)} de entrada`} />
+      <Kpi label="Coste hoy" value={fmtUsd(t.costUsd)} hint={`7 días: ${fmtUsd(w.cost_usd)}`} />
+      <Kpi label="Latencia media" value={fmtMs(w.latency_avg_ms)} hint="últimos 7 días" />
     </div>
   );
 };
