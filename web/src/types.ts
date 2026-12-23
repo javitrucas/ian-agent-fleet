@@ -16,12 +16,17 @@ export type DrawerKind =
   | null;
 
 /** Diseño de la web: la piel completa (materiales, formas, tipografía). */
-export type DesignId = "teatro" | "vision" | "juguete";
+export type DesignId = "teatro" | "vision" | "juguete" | "aero" | "dorfic";
+/** Estructura de la interfaz (`<html data-design>`). Aero y DORFic son pieles (`data-skin`) sobre la de Juguete. */
+export type DesignBase = Exclude<DesignId, "aero" | "dorfic">;
+export type SkinId = Exclude<DesignId, DesignBase>;
 export type TeatroThemeId = "dark" | "light";
 export type VisionThemeId = "alba" | "medianoche" | "aurora" | "salvia";
 export type JugueteThemeId = "crema" | "tinta" | "caramelo" | "mono";
 /** Tema de color dentro de un diseño (ver `utils/design.ts`). */
-export type ThemeId = TeatroThemeId | VisionThemeId | JugueteThemeId;
+export type AeroThemeId = "pradera" | "boreal";
+export type DorficThemeId = "estudio" | "acero";
+export type ThemeId = TeatroThemeId | VisionThemeId | JugueteThemeId | AeroThemeId | DorficThemeId;
 /** Esquema de color efectivo de un tema: lo que antes era `data-theme="light|dark"`. */
 export type ColorScheme = "light" | "dark";
 export type VoiceReplyPolicy = "match_input" | "always" | "never";

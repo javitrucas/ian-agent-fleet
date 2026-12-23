@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
-/* Temas de color (los 10) y reglas por diseño. Cada área tiene su propio parcial para que los
-   agentes paralelos no editen el mismo archivo. Orden: tokens → diseños → áreas. */
+/* Temas de color (los 14) y reglas por diseño. Cada área tiene su propio parcial para que los
+   agentes paralelos no editen el mismo archivo. Orden: tokens → diseños → áreas → pieles
+   (Aero y DORFic, que van sobre la estructura de Juguete y por eso cierran). */
 @import "./styles/tokens.css";
 @import "./styles/design.vision.css";
 @import "./styles/design.juguete.css";
@@ -13,6 +14,9 @@
 @import "./styles/area.system.css";
 @import "./styles/area.windows.css";
 @import "./styles/area.drawers.css";
+@import "./styles/skin.shared.css";
+@import "./styles/design.aero.css";
+@import "./styles/design.dorfic.css";
 
 /* Semantic colour utilities (text-fg, bg-surface, border-line…). They follow the theme tokens, so
    anything built with them is right in dark and light without per-class overrides. */

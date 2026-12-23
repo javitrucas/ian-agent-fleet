@@ -4,7 +4,7 @@ import type { DesignId, ThemeId } from "../../types";
 import { DESIGNS, designMeta, hexAlpha, themeMeta, themesOf, type ThemeMeta } from "../../utils/design";
 
 /**
- * Selector de apariencia: tres tarjetas de DISEÑO con una miniatura fiel (formas, material y
+ * Selector de apariencia: una tarjeta por DISEÑO con una miniatura fiel (formas, material y
  * disposición propios de cada uno) y, debajo, los TEMAS del diseño elegido como muestras.
  * Las miniaturas se dibujan con los colores del catálogo (no con los tokens activos), así que
  * enseñan cómo quedaría cada diseño sin cambiarlo.
@@ -118,8 +118,50 @@ const JuguetePreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
   );
 };
 
+const AeroPreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
+  const s = t.swatch;
+  const dark = t.scheme === "dark";
+  const gel = (c: string) => `linear-gradient(${hexAlpha("#ffffff", 0.75)}, ${hexAlpha("#ffffff", 0.18)} 49%, transparent 50%, ${hexAlpha("#ffffff", 0.35)}), ${c}`;
+  return (
+    <div className="absolute inset-0" style={{ background: dark ? `radial-gradient(60% 50% at 30% 100%, ${hexAlpha(s.accent, 0.75)}, transparent), ${s.canvas}` : `radial-gradient(40% 50% at 88% 4%, #fff, transparent), linear-gradient(#2f86dc, #a9e2fb 74%)` }}>
+      <div className="absolute -left-[10%] -right-[10%] bottom-[-30%] h-[52%] rounded-[50%]" style={{ background: dark ? hexAlpha(s.accent2, 0.35) : `linear-gradient(#b9ea4c, #3f9f1c)` }} />
+      <div className="absolute left-[7%] top-[30%] aspect-square rounded-full flex items-center justify-center" style={{ width: "27%", background: gel(dark ? "#0c8fae" : s.accent), boxShadow: `0 0 0 1px ${hexAlpha("#ffffff", 0.7)}, 0 4px 8px ${hexAlpha("#002b4d", 0.5)}` }}>
+        <MiniFace color="#ffffff" size={20} />
+      </div>
+      <div className="absolute right-[6%] top-[12%] bottom-[12%] w-[52%] rounded-[6px] p-[3%] pt-[8%]" style={{ background: `linear-gradient(115deg, ${hexAlpha("#ffffff", dark ? 0.3 : 0.75)}, ${hexAlpha("#ffffff", dark ? 0.08 : 0.35)} 60%)`, border: `1px solid ${hexAlpha("#ffffff", dark ? 0.45 : 0.95)}`, boxShadow: `0 4px 10px ${hexAlpha("#002b4d", 0.45)}` }}>
+        <span className="absolute right-[4%] top-0 h-[9%] w-[18%] rounded-b-[2px]" style={{ background: gel("#c8382b") }} />
+        <div className="relative h-full rounded-[2px]" style={{ background: s.surface }}>
+          <span className="absolute right-[8%] top-[14%] h-[20%] w-[50%] rounded-full" style={{ background: gel(dark ? "#0b7f78" : s.accent) }} />
+          <span className="absolute left-[8%] top-[46%] h-[20%] w-[62%] rounded-full" style={{ background: gel(dark ? "#4f9a16" : s.accent2) }} />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const DorficPreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
+  const s = t.swatch;
+  return (
+    <div className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${s.surface}, ${s.canvas})` }}>
+      <svg viewBox="0 0 160 100" className="absolute inset-0 w-full h-full" aria-hidden="true">
+        <path d="M0 74H14l10 10h52l10 10h74v6H0Z" fill={s.accent} />
+        <path d="M160 0h-46l10 10h36Z" fill={s.accent} />
+        <path d="M0 66h16l10 10h50" fill="none" stroke={s.accent2} strokeWidth="1.2" />
+        <circle cx="37" cy="42" r="23" fill="none" stroke={s.accent} strokeWidth="4" strokeDasharray="52 12 24 60" transform="rotate(200 37 42)" />
+        <circle cx="37" cy="42" r="18.5" fill="none" stroke={s.accent2} strokeWidth="1.4" strokeDasharray="3 3" />
+        <circle cx="37" cy="42" r="14.5" fill="#e86a00" />
+        <path d="M76 18h64l10 10v54H76Z" fill={s.surface} stroke={s.accent2} />
+        <path d="M76 18h64l5 5H76Z" fill={s.accent} />
+        <rect x="104" y="33" width="39" height="11" rx="2" fill={s.accent} />
+        <rect x="83" y="51" width="44" height="11" rx="2" fill={hexAlpha(s.accent2, 0.45)} />
+      </svg>
+      <div className="absolute" style={{ left: "16%", top: "34%" }}><MiniFace color="#ffffff" size={22} /></div>
+    </div>
+  );
+};
+
 const Preview: React.FC<{ design: DesignId; t: ThemeMeta }> = ({ design, t }) =>
-  design === "teatro" ? <TeatroPreview t={t} /> : design === "vision" ? <VisionPreview t={t} /> : <JuguetePreview t={t} />;
+  design === "teatro" ? <TeatroPreview t={t} /> : design === "vision" ? <VisionPreview t={t} /> : design === "aero" ? <AeroPreview t={t} /> : design === "dorfic" ? <DorficPreview t={t} /> : <JuguetePreview t={t} />;
 
 export const AppearancePicker: React.FC<AppearancePickerProps> = ({ design, theme, onChange, themeForDesign }) => {
   const designArrows = useRadioArrows();

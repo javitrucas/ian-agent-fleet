@@ -3,7 +3,7 @@ import { AudioLines, Mic, MicOff, PhoneOff } from "lucide-react";
 import { OrganicFaceSvg, ROLE_PROFILES, type AvatarRole } from "../IanFace";
 import { useReducedMotion } from "../uiMotion";
 import { Mola } from "../shell/Mola";
-import { useDesign } from "../shell/useDesign";
+import { useAppearanceAttrs } from "../shell/useDesign";
 import type { AvatarState } from "../../types";
 import "./liveCallScreen.css";
 
@@ -46,7 +46,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   const [interruptedResult, setInterruptedResult] = useState(false);
   const [hasNote, setHasNote] = useState(false);
   const reducedMotion = useReducedMotion();
-  const design = useDesign();
+  const { design, skin } = useAppearanceAttrs();
   const voiceEnergy = useRef(0);
   const haloRef = useRef<HTMLSpanElement | null>(null);
   const mutedRef = useRef(false);
@@ -305,7 +305,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   }, [design, reducedMotion]);
 
   // La llamada es siempre oscura: cada diseño usa su tema oscuro (Teatro conserva su estilo propio)
-  const darkTheme = design === "vision" ? "medianoche" : design === "juguete" ? "tinta" : undefined;
+  const darkTheme = skin === "aero" ? "boreal" : skin === "dorfic" ? "acero" : design === "vision" ? "medianoche" : design === "juguete" ? "tinta" : undefined;
   const credited = agent === "orchestrator" ? "" : ROLE_PROFILES[agent].name;
 
   return (

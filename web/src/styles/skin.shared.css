@@ -1,0 +1,68 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   skin.shared.css — lo común a las pieles Aero y DORFic.
+
+   Una piel (`<html data-skin="aero|dorfic">`) se apoya en la estructura de Juguete
+   (`data-design="juguete"`): misma maquetación y mismos componentes, otro material. Los colores están
+   en tokens.css; aquí solo va el esqueleto que ambas comparten (fondo, ventana del chat, burbujas).
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+.skin-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+html[data-skin] .app-root { background: transparent; }
+
+/* ── Ventana: marco + área de cliente. `--frame` es el grosor del marco ──────────────────────── */
+html[data-skin] .chat-shell,
+html[data-skin] .app-root > :is(.ag-page, .life-page, .notes-root, .sys) {
+  position: relative;
+  border-radius: var(--win-r);
+  border: 1px solid var(--win-edge);
+  background: var(--win-client);
+}
+@media (min-width: 768px) {
+  html[data-skin] .chat-section { padding: 6px 16px 16px 8px; }
+  html[data-skin] .app-root > :is(.ag-page, .life-page, .notes-root, .sys) { margin: 6px 16px 16px; }
+}
+@media (max-width: 767px) {
+  html[data-skin] .chat-section { padding: 0 8px 8px; }
+  html[data-skin] .app-root > :is(.ag-page, .life-page, .notes-root, .sys) { margin: 0 8px 8px; }
+}
+.skin-titlebar { align-items: center; gap: 8px; flex: none; min-height: 32px; padding: 0 6px 0 10px; }
+.skin-titlebar__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1 var(--font-ui); color: var(--text-primary); }
+.skin-caption { position: relative; display: inline-grid; place-items: center; flex: none; }
+.skin-caption::after { content: ""; position: absolute; inset: -6px -4px -10px; }
+
+/* La barra de título de una página va encima de ella y continúa su marco. */
+.skin-titlebar--page { position: relative; z-index: 10; margin: 6px 16px 0; padding: 0 0 0 12px; border: 1px solid var(--win-edge); border-bottom: 0; }
+@media (min-width: 768px) {
+  html[data-skin] .app-root > .skin-titlebar--page + :is(.ag-page, .life-page, .notes-root, .sys) { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+}
+
+/* Textos secundarios sobre relleno activo: a plena tinta, que el gel ya resta contraste */
+html[data-skin] .notes-chip[aria-selected="true"] .notes-chip__n { opacity: 1; }
+html[data-skin] .drw-stat { color: var(--text-primary); }
+html[data-skin] .cfg-nav__item[aria-selected="true"] .cfg-nav__hint { color: var(--on-primary); }
+
+/* ── Burbujas (Aero) ─────────────────────────────────────────────────────────────────────────── */
+.skin-bubbles { position: absolute; inset: 0 auto 0 0; width: 100%; overflow: hidden; }
+@media (min-width: 768px) { .skin-bubbles { width: min(66vw, 48%); } }
+.skin-bubble {
+  position: absolute;
+  top: 100%;
+  width: var(--s);
+  height: var(--s);
+  margin-left: calc(var(--s) / -2);
+  animation: skin-rise var(--t) linear var(--d) infinite;
+}
+.skin-bubble__sway { display: block; width: 100%; height: 100%; animation: skin-sway calc(var(--t) / 4.5) ease-in-out var(--d) infinite alternate; }
+.skin-bubble--burst { animation-iteration-count: 1; animation-timing-function: cubic-bezier(0.3, 0.1, 0.6, 1); animation-fill-mode: both; }
+.skin-bubble__skin { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.skin-bubble__skin.is-pop { animation: skin-pop 0.34s var(--ease-out, ease-out) both; }
+@keyframes skin-rise { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, calc(-100vh - var(--s) - 12px), 0); } }
+@keyframes skin-sway { from { transform: translate3d(calc(var(--w) * -1), 0, 0); } to { transform: translate3d(var(--w), 0, 0); } }
+@keyframes skin-pop { 40% { transform: scale(1.22); opacity: 0.9; } to { transform: scale(1.5); opacity: 0; } }
+.skin-bg[data-calm] .skin-bubble { animation: none; transform: translate3d(0, calc(var(--y) * -1vh), 0); }
+.skin-bg[data-calm] .skin-bubble__sway { animation: none; }
+.skin-bg[data-calm] .skin-bubble--burst { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .skin-bubble { animation: none; transform: translate3d(0, calc(var(--y) * -1vh), 0); }
+  .skin-bubble__sway, .skin-bubble__skin.is-pop { animation: none; }
+  .skin-bubble--burst { display: none; }
+}

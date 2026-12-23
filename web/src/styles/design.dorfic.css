@@ -1,0 +1,306 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   design.dorfic.css — piel «DORFic»: el futurismo de oficina de 1998–2008 (blanco, acero y naranja).
+   Se apoya en la estructura de Juguete (ver skin.shared.css). Colores en tokens.css (Estudio · Acero).
+
+   Lenguaje: plástico blanco moldeado y metal cepillado, esquinas biseladas, circuitos con nodos,
+   panales, anillos partidos y flechas. Un único color vivo (naranja) que señala lo activo.
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="dorfic"] {
+  --font-ui: "Helvetica Neue", "Univers", Arial, "Liberation Sans", sans-serif;
+  --font-display: "DIN Alternate", "Bahnschrift", "Eurostile", "DIN Next", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: Menlo, Consolas, "Lucida Console", monospace;
+  --radius-tile: 6px;
+  --radius-control: 4px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-3xl: 6px;
+  --tile-border-w: 1px;
+  --win-r: 4px;
+  --cut: 18px;
+
+  --win-edge: #8f979f;
+  --win-client: #ffffff;
+  --rim: #ffffff;
+  --steel: linear-gradient(#ffffff, #eef0f2 49%, #d9dde1 50%, #eceff1);
+  --steel-edge: #9aa2aa;
+  --steel-hot: linear-gradient(#ffffff, #fff3e0 49%, #ffe2ba 50%, #fff3e2);
+  --steel-down: linear-gradient(#d3d8dc, #e4e8eb);
+  --or: linear-gradient(#ffc869, #ff9a1c 49%, #fb7c00 50%, #ffa634);
+  --or-hot: linear-gradient(#ffd68c, #ffab3d 49%, #ff8c14 50%, #ffb859);
+  --or-edge: #bd4e00;
+  --bar: linear-gradient(#fbfcfc, #e9ecef);
+  --field-bg: #ffffff;
+  --field-edge: #a4abb2;
+  --df-sel: #ffe9cc;
+  --df-line: #a3abb3;
+  --df-hex: rgba(120, 130, 140, 0.22);
+  --df-bg: linear-gradient(135deg, #ffffff, #eceff1 45%, #cfd4d9);
+
+  --shadow-tile: inset 0 1px 0 var(--rim), 0 1px 3px rgba(var(--shadow-rgb), 0.2);
+  --shadow-float: 0 2px 5px rgba(var(--shadow-rgb), 0.25), 0 18px 40px -8px rgba(var(--shadow-rgb), 0.5);
+}
+html[data-skin="dorfic"][data-theme="acero"] {
+  --win-edge: #6a7178;
+  --win-client: #1f2225;
+  --rim: rgba(255, 255, 255, 0.2);
+  --steel: linear-gradient(#565c63, #3d4248 49%, #2b2f34 50%, #383d42);
+  --steel-edge: #0b0c0e;
+  --steel-hot: linear-gradient(#7a6248, #5c452c 49%, #46301a 50%, #5d4428);
+  --steel-down: linear-gradient(#1a1c1f, #2b2e32);
+  --bar: linear-gradient(#3a3e43, #282b2f);
+  --field-bg: #131517;
+  --field-edge: #596068;
+  --df-sel: #4a3216;
+  --df-line: #7c848c;
+  --df-hex: rgba(255, 255, 255, 0.08);
+  --df-bg: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 3px), linear-gradient(135deg, #3b3f44, #202327 45%, #0d0e10);
+}
+
+/* ── Escena ──────────────────────────────────────────────────────────────────────────────────── */
+.skin-bg--dorfic { background: var(--df-bg); }
+.skin-dorfic { position: absolute; inset: 0; width: 100%; height: 100%; }
+.df-hexline { fill: none; stroke: var(--df-hex); stroke-width: 2.5; }
+.df-hexfill { fill: #fff; stroke: #fff; stroke-width: 3; }
+.df-wire { fill: none; stroke: var(--df-line); stroke-width: 2.5; }
+.df-node { fill: var(--win-client); stroke: var(--df-line); stroke-width: 2.5; }
+.df-steel-a { stop-color: #fff; }
+.df-steel-b { stop-color: #c3cad0; }
+html[data-theme="acero"] .df-steel-a { stop-color: #5b6168; }
+html[data-theme="acero"] .df-steel-b { stop-color: #24272b; }
+html[data-theme="acero"] .df-flare { opacity: 0.55; }
+html[data-theme="acero"] .df-mesh { stroke-opacity: 0.5; }
+.df-pulse { fill: none; stroke: #ff8a00; stroke-width: 4.5; stroke-dasharray: 9 91; stroke-dashoffset: 9; opacity: 0; transition: opacity 0.3s ease; }
+.skin-bg[data-busy] .df-pulse { opacity: 1; animation: df-run 1.5s linear infinite; }
+.skin-bg[data-busy] .df-pulse--b { stroke-dasharray: 30 70; stroke-dashoffset: 30; animation-duration: 0.9s; }
+.skin-bg[data-calm] .df-pulse { animation: none; }
+@keyframes df-run { to { stroke-dashoffset: -91; } }
+
+html[data-skin="dorfic"] body { font-size: 14px; }
+html[data-skin="dorfic"] :is(h1, h2, h3, .font-display) { font-weight: 700; letter-spacing: -0.005em; }
+html[data-skin="dorfic"] ::selection { background: #ff8a00; color: #251000; }
+html[data-skin="dorfic"] ::-webkit-scrollbar { width: 13px; height: 13px; }
+html[data-skin="dorfic"] ::-webkit-scrollbar-track { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+html[data-skin="dorfic"] ::-webkit-scrollbar-thumb { border: 1px solid var(--steel-edge); border-radius: 2px; background: linear-gradient(90deg, #fdfdfd, #d5dadf); background-clip: border-box; }
+html[data-skin="dorfic"] ::-webkit-scrollbar-thumb:hover { background: linear-gradient(90deg, #ffb74a, #ff8a00); border-color: var(--or-edge); }
+html[data-theme="acero"] ::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #5a6067, #353a3f); }
+html[data-skin="dorfic"] .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ── Paneles: carcasa blanca con regleta naranja y esquina biselada ──────────────────────────── */
+html[data-skin="dorfic"] :is(.chat-shell, .app-root > :is(.ag-page, .life-page, .notes-root, .sys)) {
+  border-radius: 4px 22px 4px 4px;
+  box-shadow: 0 2px 5px rgba(var(--shadow-rgb), 0.25), 0 18px 40px -8px rgba(var(--shadow-rgb), 0.5);
+}
+html[data-skin="dorfic"] .app-root > :is(.ag-page, .life-page, .notes-root, .sys) { border-top: 6px solid #ff8a00; }
+html[data-skin="dorfic"] .chat-shell { overflow: hidden; }
+html[data-skin="dorfic"] .skin-titlebar {
+  height: 34px;
+  padding: 0 12px 0 12px;
+  border-bottom: 1px solid var(--or-edge);
+  background: linear-gradient(115deg, transparent 0 62%, rgba(255, 255, 255, 0.2) 62% 64%, transparent 64% 66%, rgba(255, 255, 255, 0.28) 66% 70%, transparent 70% 72%, rgba(255, 255, 255, 0.36) 72% 79%, transparent 79%), var(--or);
+}
+html[data-skin="dorfic"] .skin-titlebar--page { padding-right: 10px; border-color: var(--or-edge); border-radius: 4px 22px 0 0; color: #251000; }
+@media (min-width: 768px) { html[data-skin="dorfic"] .app-root > .skin-titlebar--page + :is(.ag-page, .life-page, .notes-root, .sys) { border-top: 0; } }
+html[data-skin="dorfic"] .skin-titlebar__text { font: 700 14px/1 var(--font-display); color: #251000; }
+html[data-skin="dorfic"] .skin-caption { width: 26px; height: 22px; border: 1px solid var(--or-edge); border-radius: 3px; background: linear-gradient(#fff, #ffe3bd); color: #251000; }
+html[data-skin="dorfic"] .skin-caption:hover { background: #fff; }
+html[data-skin="dorfic"] .skin-caption--close:hover { background: #c22f1a; color: #fff; }
+html[data-skin="dorfic"] .chat-bar { max-width: none; margin: 0; padding: 5px 12px; border-bottom: 1px solid var(--field-edge); background: var(--bar); }
+html[data-skin="dorfic"] .chat-bar__count { color: var(--text-secondary); }
+
+/* ── Navegación: lengüetas de acero ──────────────────────────────────────────────────────────── */
+@media (min-width: 768px) {
+  html[data-skin="dorfic"] .jg-top { padding: 10px 16px 8px; }
+  html[data-skin="dorfic"] .jg-brand__word { font: 700 27px/1 var(--font-display); letter-spacing: -0.01em; }
+  html[data-skin="dorfic"] .jg-brand__state { border-radius: 3px; font-weight: 600; }
+  html[data-skin="dorfic"] .jg-tabs { gap: 0; padding: 0; overflow: visible; border: 1px solid var(--steel-edge); border-radius: 4px; background: var(--steel); box-shadow: inset 0 0 0 1px var(--rim), 0 2px 6px rgba(var(--shadow-rgb), 0.25); }
+  html[data-skin="dorfic"] .jg-tabs .nav-item { height: 38px; padding: 0 18px; border-radius: 0; font: 600 13.5px/1 var(--font-ui); color: var(--text-primary); transform: none; }
+  html[data-skin="dorfic"] .jg-tabs > .nav-item:first-child { border-radius: 3px 0 0 3px; }
+  html[data-skin="dorfic"] .jg-tabs > .nav-more > .nav-item { border-radius: 0 3px 3px 0; }
+  html[data-skin="dorfic"] .jg-tabs > .nav-item + .nav-item,
+  html[data-skin="dorfic"] .jg-tabs > .nav-more { box-shadow: inset 1px 0 0 var(--steel-edge), inset 2px 0 0 var(--rim); }
+  html[data-skin="dorfic"] .jg-tabs .nav-item.is-active { background: var(--or); color: #251000; box-shadow: inset 0 0 0 1px var(--or-edge), inset 0 2px 0 rgba(255, 255, 255, 0.5); }
+  html[data-skin="dorfic"] .jg-actions :is(.nav-search, .nav-bell, .nav-theme-btn) { height: 38px; border: 1px solid var(--steel-edge); border-radius: 4px; background: var(--steel); color: var(--text-primary); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rim), 0 2px 6px rgba(var(--shadow-rgb), 0.25); }
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="dorfic"] .jg-tabs .nav-item:not(.is-active):hover,
+  html[data-skin="dorfic"] .jg-actions :is(.nav-search, .nav-bell, .nav-theme-btn):hover { background: var(--steel-hot); }
+}
+html[data-skin="dorfic"] :is(.glass-dropdown, .nav-more__menu, .cmdk) { border: 1px solid var(--or-edge); border-radius: 3px 12px 3px 3px; background: var(--dropdown-bg); box-shadow: var(--shadow-float); }
+html[data-skin="dorfic"] :is(.nav-more__item, .cmdk__item, .nav-more__pop) { border-radius: 2px; font-weight: 500; }
+html[data-skin="dorfic"] :is(.nav-more__item:hover, .nav-more__pop:hover, .cmdk__item.is-sel, .cmdk__item:hover) { background: var(--df-sel); color: var(--text-primary); box-shadow: inset 0 0 0 1px #ff8a00; }
+html[data-skin="dorfic"] .nav-badge { background: #c22f1a; color: #fff; border-radius: 3px; }
+
+/* ── Botones ─────────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="dorfic"] .pressable:active:not(:disabled) { transform: none; }
+html[data-skin="dorfic"] :is(.ui-btn, .ui-icon-btn, .conf-card__btn, .life-tile__action, .composer-chip, .ag-efilter__b, .chat-bar .glass-pill, .sf-chip__btn) {
+  border: 1px solid var(--steel-edge);
+  border-radius: 4px;
+  background: var(--steel);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+html[data-skin="dorfic"] .ui-btn--danger { color: var(--ink-rose); }
+html[data-skin="dorfic"] :is(.ui-btn--primary, .conf-card__btn--ok, .chat-call-head) { border: 1px solid var(--or-edge); background: var(--or); color: #251000; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65); }
+html[data-skin="dorfic"] .chat-call-head { min-height: 40px; border-radius: 4px 14px 4px 4px; }
+html[data-skin="dorfic"] .ui-btn--ghost { border-color: transparent; background: transparent; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="dorfic"] :is(.ui-btn, .ui-icon-btn, .conf-card__btn, .life-tile__action, .composer-chip, .ag-efilter__b, .chat-bar .glass-pill, .sf-chip__btn):hover:not(:disabled) { border-color: #e07400; background: var(--steel-hot); color: var(--text-primary); filter: none; }
+  html[data-skin="dorfic"] :is(.ui-btn--primary, .conf-card__btn--ok, .chat-call-head):hover:not(:disabled) { background: var(--or-hot); color: #251000; }
+}
+html[data-skin="dorfic"] :is(.ui-btn, .ui-icon-btn, .life-tile__action, .composer-chip, .chat-bar .glass-pill, .conf-card__btn):not(.ui-btn--primary):not(.conf-card__btn--ok):active { background: var(--steel-down); box-shadow: inset 0 2px 4px rgba(var(--shadow-rgb), 0.35); }
+html[data-skin="dorfic"] :is(.ui-seg, .ag-tabs) { gap: 0; padding: 0; border: 1px solid var(--steel-edge); border-radius: 4px; background: var(--steel); box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-skin="dorfic"] :is(.ui-seg__opt, .ag-tab) { border-radius: 3px; font-weight: 600; color: var(--text-primary); }
+html[data-skin="dorfic"] :is(.ui-seg__opt, .ag-tab)[aria-selected="true"] { background: var(--or); color: #251000; box-shadow: inset 0 0 0 1px var(--or-edge), inset 0 2px 0 rgba(255, 255, 255, 0.5); }
+html[data-skin="dorfic"] :is(.ui-seg__opt, .ag-tab)[aria-selected="true"] * { color: inherit; }
+
+html[data-skin="dorfic"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select):not(.bg-transparent):not(.chat-composer *):not(.cmdk *):not(.cm-editor *) { border: 1px solid var(--field-edge); border-radius: 3px; background-color: var(--field-bg); box-shadow: inset 0 1px 3px rgba(var(--shadow-rgb), 0.2); }
+html[data-skin="dorfic"] :is(input, textarea, select):not(.bg-transparent):not(.chat-composer *):not(.cmdk *):focus-visible { border-color: #e07400; box-shadow: 0 0 0 2px rgba(255, 138, 0, 0.55); }
+html[data-skin="dorfic"] { accent-color: #e06c00; }
+
+/* ── Superficies ─────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="dorfic"] :is(.ui-card, .ui-option, .ag-card, .life-tile, .life-place, .cal-side, .cal-form, .cal-day-card, .cal-year-month, .cal-wk-row, .cal-cell, .fin-card, .fin-kpi, .live-card, .notes-col, .notes-graph-card, .sys-card) { border: 1px solid var(--field-edge); }
+html[data-skin="dorfic"] :is(.ui-card, .ag-card, .life-tile, .cal-side, .cal-form, .fin-card, .fin-kpi, .live-card, .sys-card) {
+  --card: var(--tc, var(--win-client));
+  border-radius: 3px 14px 3px 3px;
+  background: linear-gradient(color-mix(in srgb, var(--card) 40%, var(--win-client)), color-mix(in srgb, var(--card) 72%, var(--win-client)));
+  box-shadow: inset 0 0 0 1px var(--rim), 0 1px 4px rgba(var(--shadow-rgb), 0.16);
+}
+/* Agentes y Sistema: carcasa blanca, y el color en el filo y un velo */
+html[data-skin="dorfic"] :is(.ag-jtile, .sys-nav__item) {
+  --tint: var(--m-tile, var(--mola-tile));
+  border: 1px solid color-mix(in srgb, var(--m-body, var(--mola-ink)) 60%, var(--field-edge));
+  border-radius: 3px 14px 3px 3px;
+  background: linear-gradient(color-mix(in srgb, var(--tint) 16%, var(--win-client)), color-mix(in srgb, var(--tint) 46%, var(--win-client)));
+  box-shadow: inset 0 0 0 1px var(--rim), 0 2px 5px rgba(var(--shadow-rgb), 0.2);
+}
+html[data-skin="dorfic"] .sys-nav__item[aria-current="true"] { border-color: var(--or-edge); background: var(--or); --mola-ink: #251000; color: #251000; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 6px rgba(var(--shadow-rgb), 0.3); }
+html[data-skin="dorfic"] .sys-detail { border: 1px solid var(--field-edge); border-radius: 3px 16px 3px 3px; background: var(--win-client); }
+html[data-skin="dorfic"] .sys-detail__bar { --mola-ink: var(--text-primary); background: var(--steel); border-bottom: 1px solid var(--field-edge); }
+html[data-skin="dorfic"] :is(.drw-card, .drw-task, .cfg-section, .drw-run):not(.drw-stat) { border: 1px solid var(--field-edge); border-radius: 3px 14px 3px 3px; background: linear-gradient(var(--win-client), color-mix(in srgb, var(--text-primary) 5%, var(--win-client))) !important; box-shadow: inset 0 0 0 1px var(--rim), 0 1px 4px rgba(var(--shadow-rgb), 0.16); }
+html[data-skin="dorfic"] .drw-stat.drw-card { border: 1px solid var(--field-edge); border-radius: 3px 14px 3px 3px; }
+html[data-theme="acero"] :is(.drw-card, .drw-task, .cfg-section, .drw-run) { --win-client: #2a2e32; }
+html[data-skin="dorfic"] .cal-cell { border-radius: 2px; background: var(--field-bg); }
+html[data-skin="dorfic"] .cal-cell[aria-pressed="true"] { background: var(--df-sel); box-shadow: inset 0 0 0 2px #ff8a00; }
+html[data-skin="dorfic"] :is(.cal-side, .ui-card, .live-card) { --tc: var(--win-client); }
+html[data-skin="dorfic"] :is(.life-tile, .fin-kpi) { border-color: color-mix(in srgb, var(--ti, var(--field-edge)) 40%, var(--field-edge)); }
+html[data-theme="acero"] :is(.ui-card, .ag-card, .life-tile, .cal-side, .cal-form, .fin-card, .fin-kpi, .live-card, .sys-card) { --win-client: #2a2e32; }
+html[data-skin="dorfic"] :is(.life-now__title, .life-big, .fin-kpi__value, .fin-month, .life-head__title, .ag-title, .cal-heading, .cal-wk-num, .ag-kpi__v, .life-stat--big .life-stat__value) { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.02em; }
+html[data-skin="dorfic"] :is(.ag-title, .life-head__title) { font-size: clamp(1.9rem, 3vw, 2.5rem); }
+html[data-skin="dorfic"] :is(.life-chip, .life-stat, .ag-kpi, .notes-chip, .life-badge) { border-radius: 3px; }
+html[data-skin="dorfic"] .life-bar__fill { border-radius: 0; background: repeating-linear-gradient(90deg, #ff8a00 0 7px, transparent 7px 9px); }
+html[data-skin="dorfic"] .ui-option[aria-checked="true"] { border-color: var(--or-edge); background: var(--df-sel); box-shadow: inset 0 0 0 2px #ff8a00; }
+html[data-skin="dorfic"] :is(.ui-icon-tile, .note-row__ico) { border-radius: 3px 8px 3px 3px; }
+
+/* ── Cajones y ventanas flotantes ────────────────────────────────────────────────────────────── */
+html[data-skin="dorfic"] :is(.drawer-panel, .modal-panel) { border: 1px solid var(--win-edge); border-top: 6px solid #ff8a00; background: var(--drawer-bg); box-shadow: var(--shadow-float); }
+@media (min-width: 768px) { html[data-skin="dorfic"] .drawer-panel { border-radius: 4px 22px 4px 4px; } }
+html[data-skin="dorfic"] .ui-drawer-header { background: var(--bar); border-bottom: 1px solid var(--field-edge); }
+html[data-skin="dorfic"] .ui-drawer-header .ui-icon-btn { background: var(--steel); }
+html[data-skin="dorfic"] .ian-win { --win-radius: 4px 20px 4px 4px; }
+html[data-skin="dorfic"] .ian-win__glass { border: 1px solid var(--win-edge); background: var(--win-client); }
+html[data-skin="dorfic"] .ian-win__bar { height: 36px; padding: 0 12px 0 12px; border-bottom: 1px solid var(--field-edge); background: var(--steel); }
+html[data-skin="dorfic"] .ian-win[data-focused="true"] .ian-win__bar { border-bottom-color: var(--or-edge); background: var(--or); }
+html[data-skin="dorfic"] .ian-win[data-focused="false"] .ian-win__bar { opacity: 1; }
+html[data-skin="dorfic"] .ian-win__title { font: 700 14px/1.3 var(--font-display); letter-spacing: 0; }
+html[data-skin="dorfic"] .ian-win[data-focused="true"] :is(.ian-win__title, .ian-win__icon) { color: #251000; }
+html[data-skin="dorfic"] .ian-win__actions { gap: 4px; }
+html[data-skin="dorfic"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn) { position: relative; min-width: 0; min-height: 0; width: 26px; height: 22px; border: 1px solid var(--or-edge); border-radius: 3px; background: linear-gradient(#fff, #ffe3bd); color: #251000; }
+html[data-skin="dorfic"] .ian-win[data-focused="false"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn) { border-color: var(--steel-edge); background: var(--steel); color: var(--text-primary); }
+html[data-skin="dorfic"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn)::after { content: ""; position: absolute; inset: -7px -2px; }
+html[data-skin="dorfic"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn):hover { background: #fff; color: #251000; }
+html[data-skin="dorfic"] .ian-win__actions .ian-win__btn--close:hover { background: #c22f1a; color: #fff; }
+html[data-skin="dorfic"] :is(.ian-wtray, .ian-wask) { border: 1px solid var(--steel-edge); border-radius: 3px; background: var(--steel); box-shadow: var(--shadow-float); }
+html[data-skin="dorfic"] .ian-wchip { border-radius: 3px; color: var(--text-primary); }
+html[data-skin="dorfic"] .ian-wchip[aria-pressed="true"] { background: var(--or); color: #251000; box-shadow: inset 0 0 0 1px var(--or-edge); }
+
+/* ── Molas: esfera de plástico pulido dentro de un anillo partido ────────────────────────────── */
+html[data-skin="dorfic"][data-design] :is(.mola-orb__body, .ag-orb) {
+  border: 0;
+  background: radial-gradient(ellipse 70% 46% at 50% 102%, color-mix(in srgb, var(--a-body, var(--m-body)) 45%, #fff), transparent 74%), linear-gradient(color-mix(in srgb, var(--a-body, var(--m-body)) 88%, #fff), color-mix(in srgb, var(--a-body, var(--m-body)) 86%, #000));
+  box-shadow: 0 0 0 calc(var(--sz, 60px) * 0.012 + 1px) #fff, 0 0 0 calc(var(--sz, 60px) * 0.012 + 2.5px) #8d959d, 0 calc(var(--sz, 60px) * 0.06) calc(var(--sz, 60px) * 0.14) rgba(0, 0, 0, 0.42);
+}
+html[data-skin="dorfic"] .mola-orb--mini .mola-orb__body { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 1px 3px rgba(0, 0, 0, 0.4); }
+html[data-skin="dorfic"] :is(.mola-orb__body, .ag-orb)::before { content: ""; position: absolute; inset: 4% 14% 56%; border-radius: 50% 50% 46% 46% / 72% 72% 28% 28%; background: linear-gradient(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.1)); }
+html[data-skin="dorfic"] .mola-orb__body::after { display: none; }
+html[data-skin="dorfic"] .mola-orb__halo { opacity: 0; }
+@media (min-width: 768px) {
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb :is(.mola-orb__ring, .mola-orb__spin) { display: block; inset: -17%; border: 0; border-radius: 50%; opacity: 1; animation: mo-spin 46s linear infinite; }
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb .mola-orb__ring {
+    background: conic-gradient(from 210deg, #ff8a00 0 42%, transparent 42% 47%, #ff8a00 47% 60%, transparent 60% 82%, #ffb347 82% 94%, transparent 94%);
+    -webkit-mask: radial-gradient(closest-side, transparent 90.5%, #000 91.5% 99%, transparent 100%);
+    mask: radial-gradient(closest-side, transparent 90.5%, #000 91.5% 99%, transparent 100%);
+  }
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb .mola-orb__spin {
+    inset: -11%;
+    background: repeating-conic-gradient(var(--df-line) 0 1.6deg, transparent 1.6deg 6deg);
+    -webkit-mask: radial-gradient(closest-side, transparent 92%, #000 93% 98.5%, transparent 100%);
+    mask: radial-gradient(closest-side, transparent 92%, #000 93% 98.5%, transparent 100%);
+    animation-duration: 80s;
+    animation-direction: reverse;
+  }
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb:is([data-state="thinking"], [data-state="working"]) .mola-orb__ring { animation-duration: 3.4s; }
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb:is([data-state="thinking"], [data-state="working"]) .mola-orb__spin { animation-duration: 9s; }
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb:is([data-state="listening"], [data-state="speaking"]) .mola-orb__ring { animation-duration: 12s; }
+}
+html[data-skin="dorfic"] :is(.sf-agent__name b, .sf-agent--focus .sf-agent__name b) { font-family: var(--font-display); font-weight: 700; }
+@media (min-width: 768px) { html[data-skin="dorfic"] .sf-agent--focus .sf-agent__label { margin-top: 8%; } }
+@media (min-width: 768px) { html[data-skin="dorfic"] .sf-agent--focus .sf-agent__name b { font-size: 27px; } }
+html[data-skin="dorfic"] .sf-agent--focus .sf-agent__role { border-radius: 2px; background: #ff8a00; color: #251000; }
+html[data-skin="dorfic"] :is(.sf-agent__line, .sf-agent--crew .sf-agent__line) { padding: 2px 8px; border: 1px solid var(--field-edge); border-radius: 2px; background: color-mix(in srgb, var(--win-client) 92%, transparent); color: var(--text-primary); }
+html[data-skin="dorfic"] .sf-agent--crew .sf-agent__name b { padding: 1px 7px; border-radius: 2px; background: color-mix(in srgb, var(--win-client) 92%, transparent); }
+html[data-skin="dorfic"] :is(.sf-chip, .agent-tool-bubble) { border: 1px solid var(--steel-edge) !important; border-radius: 3px; background: var(--win-client); }
+
+/* ── Conversación ────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="dorfic"] .chat-msg--user .chat-bubble { border: 1px solid #14171a; border-radius: 14px 3px 3px 3px; background: linear-gradient(#4a5057, #33383d 49%, #262a2e 50%, #33383e); background-size: auto; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 4px rgba(var(--shadow-rgb), 0.3); }
+html[data-skin="dorfic"] .chat-msg--user .chat-bubble :where(p, span, .text-fg, .text-ink-sky) { color: #fff; }
+html[data-skin="dorfic"] .chat-msg--assistant .chat-bubble {
+  --text-primary: var(--df-ink);
+  border: 1px solid color-mix(in srgb, var(--a-body) 60%, var(--field-edge)) !important; /* en vez del filete en línea del agente */
+  border-radius: 3px 14px 3px 3px;
+  background: linear-gradient(var(--win-client), color-mix(in srgb, var(--a-tile) 26%, var(--win-client)));
+  color: var(--df-ink);
+  box-shadow: 0 2px 4px rgba(var(--shadow-rgb), 0.16);
+}
+html[data-skin="dorfic"] { --df-ink: #1f2327; }
+html[data-skin="dorfic"][data-theme="acero"] { --df-ink: #f6f6f4; }
+html[data-skin="dorfic"] .chat-composer-wrap { padding-top: 8px; }
+@media (min-width: 768px) { html[data-skin="dorfic"] .chat-composer-wrap { max-width: none; margin: 0; width: 100%; padding: 9px 14px 12px; background: var(--bar); border-top: 1px solid var(--field-edge); } }
+html[data-skin="dorfic"] .chat-composer { min-height: 52px; border: 1px solid var(--field-edge); border-radius: 4px 16px 4px 4px; background: var(--field-bg); box-shadow: inset 0 2px 4px rgba(var(--shadow-rgb), 0.16); }
+html[data-skin="dorfic"] .chat-composer:focus-within { border-color: #e07400; box-shadow: inset 0 2px 4px rgba(var(--shadow-rgb), 0.14), 0 0 0 2px rgba(255, 138, 0, 0.55); }
+html[data-skin="dorfic"] .composer-send { border: 1px solid var(--or-edge); border-radius: 3px 11px 3px 3px; background: var(--or); color: #251000; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65); }
+html[data-skin="dorfic"] .composer-send:hover:not(:disabled) { background: var(--or-hot); filter: none; }
+html[data-skin="dorfic"] .composer-send:disabled { opacity: 1; border-color: var(--steel-edge); background: var(--steel); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-skin="dorfic"] .composer-chip { min-height: 32px; border-radius: 3px; }
+html[data-skin="dorfic"] .composer-chip[data-agent-tint] { padding-left: 27px; background: linear-gradient(var(--a-body), var(--a-body)) 10px 50% / 9px 9px no-repeat, var(--steel); color: var(--text-primary); }
+@media (max-width: 767px) { html[data-skin="dorfic"] .composer-chip { min-height: 38px; } }
+
+/* Trabajo en curso: segmentos naranjas que avanzan */
+html[data-skin="dorfic"] .live-card { position: relative; overflow: hidden; padding-top: 26px; }
+html[data-skin="dorfic"] .live-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 11px; background: color-mix(in srgb, var(--text-primary) 12%, var(--win-client)); }
+html[data-skin="dorfic"] .live-card::after { content: ""; position: absolute; left: -36px; right: 0; top: 0; height: 11px; background: repeating-linear-gradient(115deg, #ff8a00 0 13px, transparent 13px 18px); animation: df-belt 0.9s linear infinite; }
+@keyframes df-belt { to { transform: translateX(19.86px); } }
+html[data-skin="dorfic"] .conf-card { border: 1px solid #ff8a00; border-radius: 3px 14px 3px 3px; background: color-mix(in srgb, var(--df-sel) 60%, var(--win-client)); box-shadow: none; }
+
+@media (max-width: 767px) {
+  html[data-skin="dorfic"] .mhead { border-bottom: 3px solid #ff8a00; background: var(--bar); }
+  html[data-skin="dorfic"] .mhead :is(.nav-bell, .glass-pill) { border: 1px solid var(--steel-edge); border-radius: 4px; background: var(--steel); }
+  html[data-skin="dorfic"] .mtab { margin: 0; padding: 3px 4px calc(3px + var(--sab)); border: 0 !important; border-top: 1px solid var(--steel-edge) !important; border-radius: 0; background: var(--steel); }
+  html[data-skin="dorfic"] .mtab__item { border-radius: 3px; color: var(--text-primary); }
+  html[data-skin="dorfic"] .mtab__item.is-active { background: var(--or); color: #251000; box-shadow: inset 0 0 0 1px var(--or-edge); }
+  html[data-skin="dorfic"] .mtab-sheet { border-top: 1px solid var(--or-edge) !important; border-radius: 4px 18px 0 0; }
+  html[data-skin="dorfic"] :is(.mtab-sheet__item, .mtab-sheet__search) { border: 1px solid var(--steel-edge) !important; border-radius: 4px; background: var(--steel); }
+}
+/* ── Llamada ─────────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="dorfic"][data-design] .live-call-stage { background: linear-gradient(115deg, transparent 0 78%, rgba(255, 138, 0, 0.9) 78% 80%, transparent 80% 81%, #ff8a00 81% 90%, transparent 90%), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 3px), linear-gradient(135deg, #3b3f44, #202327 45%, #0d0e10); }
+html[data-skin="dorfic"][data-design] .live-call-control { border: 1px solid #0b0c0e; border-radius: 6px 18px 6px 6px; background: linear-gradient(#565c63, #3d4248 49%, #2b2f34 50%, #383d42); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
+html[data-skin="dorfic"][data-design] .live-call-hangup { background: linear-gradient(#e2614c, #c22f1a 49%, #a32412 50%, #c63c26); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-skin="dorfic"] .live-card::after, .skin-bg[data-busy] .df-pulse { animation: none; }
+  html[data-skin="dorfic"] .sf-agent--focus .mola-orb :is(.mola-orb__ring, .mola-orb__spin) { animation: none; }
+}
+@media (prefers-contrast: more) {
+  html[data-skin="dorfic"] { --win-edge: var(--text-primary); --steel-edge: var(--text-primary); --field-edge: var(--text-primary); }
+}

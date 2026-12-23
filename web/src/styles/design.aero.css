@@ -1,0 +1,559 @@
+/* ─────────────────────────────────────────────────────────────────────────────────────────────
+   design.aero.css — piel «Aero» (Frutiger Aero, 2004–2012): cristal, gel, burbujas y naturaleza.
+   Se apoya en la estructura de Juguete (ver skin.shared.css). Colores en tokens.css (Pradera · Boreal).
+
+   Cómo se consigue el material de la época:
+   · Gel: degradado con CORTE SECO al 49/50 % (la línea del brillo) y un filo blanco dentro del borde.
+   · Cristal: transparente y poco desenfocado (con mucho blur parece esmerilado de 2020, no Aero),
+     con doble filo: blanco por dentro y oscuro por fuera.
+   · El cristal es solo el MARCO; dentro, el área de cliente es blanca y opaca para leer bien.
+   ───────────────────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="aero"] {
+  --font-ui: "Segoe UI", "Lucida Grande", "Frutiger", "Myriad Pro", "Trebuchet MS", "Noto Sans", sans-serif;
+  --font-display: "Segoe UI", "Frutiger", "Myriad Pro", "Lucida Grande", "Trebuchet MS", "Noto Sans", sans-serif;
+  --font-mono: Consolas, Menlo, "Lucida Console", monospace;
+  --radius-tile: 8px;
+  --radius-control: 5px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-3xl: 9px;
+  --tile-border-w: 1px;
+  --win-r: 9px;
+
+  /* Pradera */
+  --win-edge: rgba(6, 46, 82, 0.62);
+  --win-client: #fbfeff;
+  --rim: rgba(255, 255, 255, 0.9);
+  --glass: linear-gradient(112deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.34) 24%, rgba(255, 255, 255, 0.58) 25%, rgba(214, 240, 253, 0.4) 52%, rgba(255, 255, 255, 0.62) 53%, rgba(205, 236, 252, 0.42) 100%);
+  --glass-solid: linear-gradient(#e9f5fc, #c9e4f4);
+  --btn: linear-gradient(#fdfeff, #eef6fb 49%, #dbe9f3 50%, #edf6fb);
+  --btn-edge: #7f9fb7;
+  --btn-hot: linear-gradient(#eff9ff, #cdebfc 49%, #a9dbf7 50%, #c9edff);
+  --btn-hot-edge: #3c7fb1;
+  --btn-down: linear-gradient(#cfe8f5, #a5d3ea 49%, #83c0e0 50%, #9fd2ec);
+  --gel: linear-gradient(#93cdf2, #2b77b9 20%, #1f6cb0 49%, #0b5096 50%, #1d6fb9 80%, #45a3e6);
+  --gel-hot: linear-gradient(#b8e0fa, #2f7fc4 20%, #2476be 49%, #0f5da8 50%, #2478c2 80%, #63bdf8);
+  --gel-edge: #0a4680;
+  --go: linear-gradient(#cdf191, #72bb20 49%, #438f08 50%, #93d53c);
+  --go-hot: linear-gradient(#dcfaa8, #84cf2c 49%, #51a30e 50%, #a7ea4c);
+  --go-edge: #2f6806;
+  --cmdbar: linear-gradient(#ffffff, #eaf4fb 48%, #d5e7f4 49%, #dfeef8);
+  --cmdbar-edge: #a9c4d8;
+  --field-bg: #ffffff;
+  --field-edge: #7f9db9;
+  --title-glow: 0 0 5px #fff, 0 0 9px #fff, 0 0 14px rgba(255, 255, 255, 0.95);
+
+  --shadow-tile: inset 0 1px 0 var(--rim), 0 1px 2px rgba(var(--shadow-rgb), 0.2);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 2px 6px rgba(var(--shadow-rgb), 0.35), 0 16px 40px -6px rgba(var(--shadow-rgb), 0.55);
+}
+html[data-skin="aero"][data-theme="boreal"] {
+  --win-edge: rgba(0, 0, 0, 0.85);
+  --win-client: #081f29;
+  --rim: rgba(185, 250, 246, 0.34);
+  --glass: linear-gradient(112deg, rgba(200, 255, 250, 0.36) 0%, rgba(120, 220, 220, 0.12) 24%, rgba(170, 250, 245, 0.24) 25%, rgba(10, 60, 72, 0.28) 52%, rgba(150, 240, 235, 0.22) 53%, rgba(4, 34, 44, 0.45) 100%);
+  --glass-solid: linear-gradient(#1b4a57, #0b2a35);
+  --btn: linear-gradient(#456a77, #22424e 49%, #0e2934 50%, #1d3f4b);
+  --btn-edge: #01090d;
+  --btn-hot: linear-gradient(#6fb4bd, #2a7480 49%, #0f5561 50%, #2f8f98);
+  --btn-hot-edge: #55e0d6;
+  --btn-down: linear-gradient(#0c2c37, #0a3b47 49%, #0c4d59 50%, #12606b);
+  --gel: linear-gradient(#7fd8d6, #167f7f 20%, #0e6f70 49%, #04565a 50%, #0c7675 80%, #22b3ad);
+  --gel-hot: linear-gradient(#a2f0ea, #18817f 20%, #127978 49%, #06656a 50%, #107f7d 80%, #35d2c9);
+  --gel-edge: #012a2f;
+  --go: linear-gradient(#c6f07e, #5fa616 49%, #347405 50%, #82c92e);
+  --go-hot: linear-gradient(#dbfda0, #73bd22 49%, #44890a 50%, #9be23f);
+  --go-edge: #16380a;
+  --cmdbar: linear-gradient(#2c5360, #14353f 48%, #0a252f 49%, #113440);
+  --cmdbar-edge: #010b10;
+  --field-bg: #04161e;
+  --field-edge: #2c5a68;
+  --title-glow: 0 0 6px rgba(0, 20, 28, 0.95), 0 0 12px rgba(0, 20, 28, 0.9);
+}
+
+/* ── Escritorio ──────────────────────────────────────────────────────────────────────────────── */
+.skin-bg--aero { background: url("../assets/aero-pradera.webp") 30% 100% / cover no-repeat #4aa3ea; }
+html[data-theme="boreal"] .skin-bg--aero { background: url("../assets/aero-boreal.webp") 30% 100% / cover no-repeat #04202b; }
+html[data-skin="aero"] .skin-bubble__skin {
+  background:
+    radial-gradient(ellipse 26% 15% at 32% 22%, rgba(255, 255, 255, 0.98) 45%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(ellipse 9% 6% at 23% 37%, rgba(255, 255, 255, 0.9) 40%, transparent 100%),
+    radial-gradient(ellipse 34% 12% at 62% 88%, rgba(255, 255, 255, 0.75), transparent 100%),
+    radial-gradient(circle at 70% 72%, rgba(255, 176, 240, 0.28), transparent 42%),
+    radial-gradient(circle at 26% 68%, rgba(150, 255, 196, 0.3), transparent 40%),
+    radial-gradient(circle, transparent 54%, rgba(190, 240, 255, 0.34) 84%, rgba(255, 255, 255, 0.72) 98%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.62);
+}
+html[data-skin="aero"] body { font-size: 14px; -webkit-font-smoothing: auto; }
+html[data-skin="aero"] :is(h1, h2, h3, .font-display) { font-weight: 400; letter-spacing: -0.01em; }
+html[data-skin="aero"] ::selection { background: #3399ff; color: #fff; }
+html[data-skin="aero"] ::-webkit-scrollbar { width: 16px; height: 16px; }
+html[data-skin="aero"] ::-webkit-scrollbar-track { background: linear-gradient(90deg, rgba(var(--shadow-rgb), 0.12), rgba(var(--shadow-rgb), 0.03) 40%); }
+html[data-skin="aero"] ::-webkit-scrollbar-thumb {
+  border: 1px solid var(--btn-edge);
+  border-radius: 3px;
+  background-clip: border-box;
+  background: var(--btn);
+}
+html[data-skin="aero"] ::-webkit-scrollbar-thumb:vertical { background: linear-gradient(90deg, #fbfdfe, #e6eff5 49%, #cfdee9 50%, #dfeaf2); }
+html[data-skin="aero"] ::-webkit-scrollbar-thumb:vertical:hover { background: linear-gradient(90deg, #e6f6ff, #c4e8fb 49%, #9fd5f3 50%, #bfe7fb); border-color: var(--btn-hot-edge); }
+html[data-theme="boreal"][data-skin="aero"] ::-webkit-scrollbar-thumb:vertical { background: linear-gradient(90deg, #456a77, #22424e 49%, #0e2934 50%, #1d3f4b); }
+html[data-skin="aero"] .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ── Ventanas: marco de cristal, cliente opaco ───────────────────────────────────────────────── */
+html[data-skin="aero"] :is(.chat-shell, .app-root > :is(.ag-page, .life-page, .notes-root, .sys)) {
+  box-shadow: inset 0 0 0 1px var(--rim), 0 2px 5px rgba(var(--shadow-rgb), 0.4), 0 14px 38px -4px rgba(var(--shadow-rgb), 0.55);
+}
+@media (min-width: 768px) {
+  /* El chat es una ventana de verdad: el marco es cristal y el cliente, un rectángulo dentro. */
+  html[data-skin="aero"] .chat-shell {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(5px) saturate(1.25);
+    backdrop-filter: blur(5px) saturate(1.25);
+    padding: 0 7px 7px;
+  }
+  html[data-skin="aero"] .chat-shell::before {
+    content: "";
+    position: absolute;
+    inset: 33px 7px 7px;
+    border: 1px solid var(--win-edge);
+    border-radius: 2px;
+    background: var(--win-client);
+    box-shadow: 0 0 0 1px var(--rim);
+  }
+  html[data-skin="aero"] .chat-shell > :is(.skin-titlebar, .chat-bar, .chat-scroll, .chat-composer-wrap) { position: relative; }
+}
+@media (min-width: 768px) {
+  html[data-skin="aero"] .app-root > :is(.ag-page, .life-page, .notes-root, .sys) {
+    border: 7px solid transparent;
+    background: linear-gradient(var(--win-client), var(--win-client)) padding-box, var(--glass) border-box;
+    box-shadow: 0 0 0 1px var(--win-edge), 0 14px 38px -4px rgba(var(--shadow-rgb), 0.55);
+  }
+}
+html[data-skin="aero"] .skin-titlebar--page {
+  margin: 6px 15px 0;
+  padding: 0 7px 0 10px;
+  border-radius: 9px 9px 0 0;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(5px) saturate(1.25);
+  backdrop-filter: blur(5px) saturate(1.25);
+  box-shadow: inset 0 1px 0 var(--rim), inset 1px 0 0 var(--rim), inset -1px 0 0 var(--rim);
+}
+html[data-skin="aero"] .skin-titlebar { height: 34px; }
+html[data-skin="aero"] .chat-shell .skin-titlebar { padding: 0 2px 0 4px; }
+html[data-skin="aero"] .skin-titlebar__text { text-shadow: var(--title-glow); }
+html[data-skin="aero"] .skin-caption {
+  align-self: flex-start;
+  width: 38px;
+  height: 20px;
+  margin-top: -1px;
+  border: 1px solid var(--win-edge);
+  border-top: 0;
+  border-radius: 0 0 5px 5px;
+  background: var(--btn);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+html[data-skin="aero"] .skin-caption + .skin-caption { margin-left: -8px; border-left: 0; border-bottom-left-radius: 0; }
+html[data-skin="aero"] .skin-caption:has(+ .skin-caption) { border-bottom-right-radius: 0; }
+html[data-skin="aero"] .skin-caption:not(.skin-caption--close):hover { background: var(--btn-hot); box-shadow: inset 0 0 0 1px var(--rim), 0 0 8px 1px #6fd0ff; }
+
+html[data-skin="aero"] .skin-caption--close { width: 48px; background: linear-gradient(#eeb0a4, #cc4a35 49%, #a81c08 50%, #d4614a); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45); }
+html[data-skin="aero"] .skin-caption--close:hover { background: linear-gradient(#ffc4b6, #e8553c 49%, #cf1f06 50%, #ff8464); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 0 10px 2px #ff8a66; }
+
+/* Barra de comandos bajo el título, como la del Explorador de Vista */
+html[data-skin="aero"] .chat-bar {
+  max-width: none;
+  margin: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--cmdbar-edge);
+  background: var(--cmdbar);
+}
+@media (min-width: 768px) { html[data-skin="aero"] .chat-bar { margin: 0 1px; width: auto; border-radius: 1px 1px 0 0; } }
+html[data-skin="aero"] .chat-bar__count { color: var(--text-secondary); }
+
+/* ── Navegación ──────────────────────────────────────────────────────────────────────────────── */
+@media (min-width: 768px) {
+  html[data-skin="aero"] .jg-top { padding: 10px 16px 8px; }
+  html[data-skin="aero"] .jg-brand__word { font: 400 25px/1 var(--font-display); letter-spacing: -0.01em; color: #fff; text-shadow: 0 1px 3px rgba(0, 40, 80, 0.85), 0 0 12px rgba(0, 60, 120, 0.6); }
+  html[data-skin="aero"] .jg-brand__state { border: 1px solid var(--gel-edge); border-radius: 4px; font-weight: 500; background: var(--gel); color: #fff; text-shadow: 0 1px 1px rgba(0, 30, 60, 0.7); }
+  html[data-skin="aero"] .jg-tabs {
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--win-edge);
+    border-radius: 7px;
+    background: var(--btn);
+    box-shadow: inset 0 0 0 1px var(--rim), 0 2px 6px rgba(var(--shadow-rgb), 0.4);
+  }
+  html[data-skin="aero"] .jg-tabs .nav-item { height: 38px; padding: 0 17px; border-radius: 0; font-weight: 500; font-size: 13.5px; color: var(--text-primary); transform: none; }
+  html[data-skin="aero"] .jg-tabs > .nav-item:first-child { border-radius: 6px 0 0 6px; }
+  html[data-skin="aero"] .jg-tabs > .nav-more > .nav-item { border-radius: 0 6px 6px 0; }
+  html[data-skin="aero"] .jg-tabs > .nav-item + .nav-item,
+  html[data-skin="aero"] .jg-tabs > .nav-more { box-shadow: inset 1px 0 0 rgba(var(--shadow-rgb), 0.22), inset 2px 0 0 var(--rim); }
+  html[data-skin="aero"] .jg-tabs .nav-item.is-active {
+    background: var(--gel);
+    color: #fff;
+    text-shadow: 0 -1px 1px rgba(0, 32, 66, 0.75);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 2px 5px rgba(0, 30, 60, 0.4);
+  }
+  html[data-skin="aero"] .jg-actions :is(.nav-search, .nav-bell, .nav-theme-btn) {
+    height: 38px;
+    border: 1px solid var(--win-edge);
+    border-radius: 6px;
+    background: var(--btn);
+    color: var(--text-primary);
+    font-weight: 500;
+    box-shadow: inset 0 0 0 1px var(--rim), 0 2px 6px rgba(var(--shadow-rgb), 0.4);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="aero"] .jg-tabs .nav-item:not(.is-active):hover,
+  html[data-skin="aero"] .jg-actions :is(.nav-search, .nav-bell, .nav-theme-btn):hover { background-image: var(--btn-hot); }
+}
+/* Menús: columna de iconos a la izquierda y resalte azul de Vista */
+html[data-skin="aero"] :is(.glass-dropdown, .nav-more__menu, .cmdk) {
+  border: 1px solid var(--win-edge);
+  border-radius: 5px;
+  background: var(--dropdown-bg);
+  box-shadow: inset 0 0 0 1px var(--rim), 3px 5px 14px rgba(var(--shadow-rgb), 0.5);
+}
+html[data-skin="aero"] :is(.nav-more__item, .cmdk__item, .nav-more__pop) { border-radius: 3px; font-weight: 400; border: 1px solid transparent; }
+html[data-skin="aero"] :is(.nav-more__item:hover, .nav-more__pop:hover, .cmdk__item.is-sel, .cmdk__item:hover) {
+  border-color: color-mix(in srgb, var(--btn-hot-edge) 65%, transparent);
+  background: linear-gradient(color-mix(in srgb, #8fd3fa 24%, transparent), color-mix(in srgb, #4fb4f0 34%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 45%, transparent);
+  color: var(--text-primary);
+}
+html[data-skin="aero"] .nav-badge { border: 1px solid #8a0f0f; background: linear-gradient(#ff9d8f, #cf2a19 22%, #c4200f 49%, #a00c03 50%, #c92e1c 80%, #ec5a45); color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+
+/* ── Botones de gel ──────────────────────────────────────────────────────────────────────────── */
+html[data-skin="aero"] .pressable:active:not(:disabled) { transform: none; }
+html[data-skin="aero"] :is(.ui-btn, .ui-icon-btn, .conf-card__btn, .life-tile__action, .composer-chip, .ag-efilter__b, .chat-bar .glass-pill, .sf-chip__btn) {
+  border: 1px solid var(--btn-edge);
+  border-radius: 4px;
+  background: var(--btn);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  transition: box-shadow 220ms ease, border-color 220ms ease, color 120ms ease;
+}
+html[data-skin="aero"] .ui-btn--danger { color: var(--ink-rose); }
+html[data-skin="aero"] :is(.ui-btn--primary, .conf-card__btn--ok, .chat-call-head) {
+  border: 1px solid var(--gel-edge);
+  background: var(--gel);
+  color: #fff;
+  text-shadow: 0 -1px 1px rgba(0, 32, 66, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 1px 2px rgba(var(--shadow-rgb), 0.35);
+}
+html[data-skin="aero"] .ui-btn--ghost { border-color: transparent; background: transparent; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="aero"] :is(.ui-btn, .ui-icon-btn, .conf-card__btn, .life-tile__action, .composer-chip, .ag-efilter__b, .chat-bar .glass-pill, .sf-chip__btn):hover:not(:disabled) {
+    border-color: var(--btn-hot-edge);
+    background: var(--btn-hot);
+    color: var(--text-primary);
+    filter: none;
+    box-shadow: inset 0 0 0 1px var(--rim), 0 0 6px color-mix(in srgb, #5cc4ff 60%, transparent);
+  }
+  html[data-skin="aero"] :is(.ui-btn--primary, .conf-card__btn--ok, .chat-call-head):hover:not(:disabled) {
+    border-color: var(--gel-edge);
+    background: var(--gel-hot);
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 9px #5cc4ff;
+  }
+}
+html[data-skin="aero"] :is(.ui-btn, .ui-icon-btn, .life-tile__action, .composer-chip, .chat-bar .glass-pill, .conf-card__btn):not(.ui-btn--primary):not(.conf-card__btn--ok):active { background: var(--btn-down); box-shadow: inset 0 1px 3px rgba(var(--shadow-rgb), 0.45); }
+/* El botón por defecto late, como en Vista */
+html[data-skin="aero"] .conf-card__btn--ok { animation: aero-default 1.6s ease-in-out infinite alternate; }
+@keyframes aero-default { from { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 0 rgba(92, 196, 255, 0); } to { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.75), 0 0 10px 1px rgba(92, 196, 255, 0.95); } }
+
+html[data-skin="aero"] :is(.ui-seg, .ag-tabs) { gap: 0; padding: 0; border: 1px solid var(--btn-edge); border-radius: 5px; background: var(--btn); box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-skin="aero"] :is(.ui-seg__opt, .ag-tab) { border-radius: 4px; font-weight: 500; color: var(--text-primary); }
+html[data-skin="aero"] :is(.ui-seg__opt, .ag-tab)[aria-selected="true"] { background: var(--gel); color: #fff; text-shadow: 0 -1px 1px rgba(0, 32, 66, 0.7); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 2px 4px rgba(0, 30, 60, 0.35); }
+html[data-skin="aero"] :is(.ui-seg__opt, .ag-tab)[aria-selected="true"] * { color: inherit; }
+
+/* ── Campos hundidos ─────────────────────────────────────────────────────────────────────────── */
+html[data-skin="aero"] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select):not(.bg-transparent):not(.chat-composer *):not(.cmdk *):not(.cm-editor *) {
+  border: 1px solid var(--field-edge);
+  border-radius: 3px;
+  background-color: var(--field-bg);
+  box-shadow: inset 0 1px 3px rgba(var(--shadow-rgb), 0.22);
+}
+html[data-skin="aero"] :is(input, textarea, select):not(.bg-transparent):not(.chat-composer *):not(.cmdk *):focus-visible { border-color: #2f8fdb; box-shadow: inset 0 1px 3px rgba(var(--shadow-rgb), 0.2), 0 0 0 2px color-mix(in srgb, #3fa9f5 55%, transparent); }
+html[data-skin="aero"] :is(input, textarea) { caret-color: var(--text-primary); }
+
+/* ── Superficies ─────────────────────────────────────────────────────────────────────────────── */
+html[data-skin="aero"] :is(.glass-pill, .glass-drawer, .ui-card, .ui-option, .ag-card, .life-tile, .life-place, .cal-side, .cal-form, .cal-day-card, .cal-year-month, .cal-wk-row, .cal-cell, .fin-card, .fin-kpi, .live-card, .notes-col, .notes-graph-card, .sys-card) { border-color: var(--border-strong); }
+html[data-skin="aero"] :is(.ui-card, .ag-card, .life-tile, .cal-side, .cal-form, .fin-card, .fin-kpi, .live-card, .sys-card) {
+  border: 1px solid color-mix(in srgb, var(--ti, var(--text-primary)) 34%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(color-mix(in srgb, #fff var(--sheen, 78%), var(--tc, var(--surface-select))), color-mix(in srgb, #fff var(--sheen-b, 30%), var(--tc, var(--surface-select))));
+  box-shadow: inset 0 0 0 1px var(--rim), 0 1px 4px rgba(var(--shadow-rgb), 0.18);
+}
+html[data-skin="aero"][data-theme="boreal"] { --sheen: 13%; --sheen-b: 0%; }
+/* Fichas de agente y secciones de Sistema: placas de cristal teñido con reflejo */
+html[data-skin="aero"] :is(.ag-jtile, .sys-nav__item) {
+  --tint: var(--m-tile, var(--mola-tile));
+  border: 1px solid color-mix(in srgb, var(--m-ink, var(--mola-ink)) 45%, transparent);
+  background: linear-gradient(color-mix(in srgb, #fff var(--sheen, 72%), var(--tint)), color-mix(in srgb, #fff calc(var(--sheen, 72%) * 0.45), var(--tint)) min(49%, 74px), color-mix(in srgb, #fff 0%, var(--tint)) min(50%, 75px), color-mix(in srgb, #fff calc(var(--sheen, 72%) * 0.35), var(--tint)));
+  box-shadow: inset 0 0 0 1px var(--rim), 0 2px 6px rgba(var(--shadow-rgb), 0.3);
+}
+html[data-skin="aero"] .sys-nav__item[aria-current="true"] { border-color: var(--btn-hot-edge); box-shadow: inset 0 0 0 1px #fff, 0 0 0 2px #2f8fdb, 0 0 12px 2px #6fd0ff; }
+html[data-skin="aero"] .sys-detail { border: 1px solid var(--border-strong); border-radius: 8px; background: var(--win-client); }
+html[data-skin="aero"] .sys-detail__bar { background: linear-gradient(color-mix(in srgb, #fff var(--sheen, 78%), var(--mola-tile)), color-mix(in srgb, #fff 20%, var(--mola-tile)) 49%, var(--mola-tile) 50%, color-mix(in srgb, #fff var(--sheen, 30%), var(--mola-tile))); border-bottom: 1px solid var(--border-strong); }
+html[data-theme="boreal"] .sys-detail__bar { background: linear-gradient(color-mix(in srgb, #fff 20%, var(--mola-tile)), color-mix(in srgb, #fff 6%, var(--mola-tile)) 49%, var(--mola-tile) 50%); }
+html[data-skin="aero"] :is(.sys-nav__name, .ag-kpi__v, .ag-big) { font-weight: 500; }
+html[data-skin="aero"] .cal-cell { background: linear-gradient(var(--field-bg), color-mix(in srgb, var(--surface-select) 38%, var(--field-bg))); }
+html[data-skin="aero"] .cal-cell[aria-pressed="true"] { border-color: var(--btn-hot-edge); background: linear-gradient(color-mix(in srgb, #9fdcff 26%, var(--field-bg)), color-mix(in srgb, #59bbf5 42%, var(--field-bg))); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 60%, transparent), 0 0 8px color-mix(in srgb, #5cc4ff 70%, transparent); }
+html[data-skin="aero"] :is(.day-tl__busy, .notes-chip[aria-selected="true"]):not(.is-past) { background: var(--gel); color: #fff; }
+html[data-skin="aero"] .day-tl__free { border-radius: 5px; }
+html[data-skin="aero"] :is(.life-tile, .fin-kpi, .ag-card) :is(.life-tile__head .ui-section-label, .ui-section-label) { font-weight: 500; }
+html[data-skin="aero"] :is(.life-now__title, .life-big, .fin-kpi__value, .fin-month, .life-head__title, .ag-title, .cal-heading, .cal-wk-num, .ag-kpi__v, .life-stat--big .life-stat__value) { font-weight: 300; letter-spacing: -0.03em; }
+html[data-skin="aero"] :is(.ag-title, .life-head__title) { font-size: clamp(1.9rem, 3vw, 2.6rem); }
+html[data-skin="aero"] :is(.life-chip, .life-stat, .ag-kpi, .notes-chip, .life-badge) { border-radius: 5px; }
+html[data-skin="aero"] .life-bar, html[data-skin="aero"] [role="progressbar"] { border-radius: 3px; box-shadow: inset 0 1px 2px rgba(var(--shadow-rgb), 0.35); }
+html[data-skin="aero"] .life-bar__fill { border-radius: 2px; background: var(--go); }
+html[data-skin="aero"] .ui-option[aria-checked="true"] {
+  border-color: var(--btn-hot-edge);
+  background: linear-gradient(color-mix(in srgb, #9fdcff 26%, var(--dropdown-bg)), color-mix(in srgb, #59bbf5 38%, var(--dropdown-bg)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 60%, transparent);
+}
+/* Iconos sobre tesela de gel, como los de iPhone OS */
+html[data-skin="aero"] :is(.ui-icon-tile, .note-row__ico) {
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 8px;
+  background: linear-gradient(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.28) 49%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.35)), color-mix(in srgb, currentColor 34%, var(--dropdown-bg));
+  box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.35);
+}
+html[data-theme="boreal"][data-skin="aero"] :is(.ui-icon-tile, .note-row__ico) { background: linear-gradient(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.1) 49%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.12)), color-mix(in srgb, currentColor 26%, var(--dropdown-bg)); }
+
+/* ── Cajones y modales: marco de cristal ─────────────────────────────────────────────────────── */
+html[data-skin="aero"] :is(.drawer-panel, .modal-panel) {
+  border: 1px solid var(--win-edge);
+  background: var(--drawer-bg);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 4px 10px rgba(var(--shadow-rgb), 0.4), 0 24px 60px rgba(var(--shadow-rgb), 0.6);
+}
+@media (min-width: 768px) {
+  html[data-skin="aero"] .drawer-panel {
+    border: 7px solid transparent;
+    background: linear-gradient(var(--drawer-bg), var(--drawer-bg)) padding-box, var(--glass) border-box;
+    box-shadow: 0 0 0 1px var(--win-edge), 0 4px 10px rgba(var(--shadow-rgb), 0.4), 0 24px 60px rgba(var(--shadow-rgb), 0.6);
+  }
+}
+html[data-skin="aero"] .ui-drawer-header { padding-bottom: 12px; border-bottom: 1px solid var(--cmdbar-edge); background: var(--cmdbar); }
+html[data-skin="aero"] .ui-drawer-header .ui-icon-btn { background: var(--btn); }
+html[data-skin="aero"] .drawer-panel .ui-drawer-header .ui-icon-btn[aria-label^="Cerrar"] { border-color: #6e1205; background: linear-gradient(#eeb0a4, #cc4a35 49%, #a81c08 50%, #d4614a); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45); }
+html[data-skin="aero"] .drawer-panel .ui-drawer-header .ui-icon-btn[aria-label^="Cerrar"]:hover { background: linear-gradient(#ffc4b6, #e8553c 49%, #cf1f06 50%, #ff8464); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 0 10px 2px #ff8a66; }
+html[data-skin="aero"] :is(.drw-card, .drw-task, .cfg-section, .drw-run):not(.drw-stat) { border: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent); border-radius: 8px; background: linear-gradient(color-mix(in srgb, #fff var(--sheen, 78%), var(--surface-select)), var(--surface-select)) !important; box-shadow: inset 0 0 0 1px var(--rim), 0 1px 4px rgba(var(--shadow-rgb), 0.18); }
+html[data-skin="aero"] .drw-stat.drw-card { border: 1px solid color-mix(in srgb, currentColor 45%, transparent); background-image: linear-gradient(rgba(255, 255, 255, var(--bub-gloss, 0.7)), rgba(255, 255, 255, 0.12) 49%, transparent 50%); box-shadow: inset 0 0 0 1px var(--rim), 0 2px 5px rgba(var(--shadow-rgb), 0.25); }
+html[data-skin="aero"] .drw-switch[aria-checked="true"] .drw-switch__track,
+html[data-skin="aero"] .drw-switch__track[aria-checked="true"] { background: var(--go); border-color: var(--go-edge); }
+html[data-skin="aero"] .drw-switch__thumb { background: linear-gradient(#fff, #d4dde4); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+
+/* ── Ventanas flotantes ──────────────────────────────────────────────────────────────────────── */
+html[data-skin="aero"] .ian-win { --win-radius: 8px; box-shadow: 0 2px 6px rgba(var(--shadow-rgb), 0.45), 0 20px 50px rgba(var(--shadow-rgb), 0.6); }
+html[data-skin="aero"] .ian-win[data-focused="false"] { box-shadow: 0 6px 20px rgba(var(--shadow-rgb), 0.4); }
+html[data-skin="aero"] .ian-win__glass {
+  border: 1px solid var(--win-edge);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(5px) saturate(1.25);
+  backdrop-filter: blur(5px) saturate(1.25);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+html[data-skin="aero"] .ian-win[data-focused="false"] .ian-win__glass { opacity: 0.8; }
+html[data-skin="aero"] .ian-win__clip { padding: 0 7px 7px; }
+html[data-skin="aero"] .ian-win__bar { height: 34px; gap: 8px; padding: 0 0 0 5px; border: 0; align-items: stretch; }
+html[data-skin="aero"] .ian-win__bar > :is(svg, .ian-win__icon) { align-self: center; }
+html[data-skin="aero"] .ian-win__title { align-self: center; font: 500 13px/1.3 var(--font-ui); letter-spacing: 0; text-shadow: var(--title-glow); }
+html[data-skin="aero"] .ian-win__actions { align-items: flex-start; gap: 0; margin-top: -1px; }
+html[data-skin="aero"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn) {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  width: 32px;
+  height: 21px;
+  border: 1px solid var(--win-edge);
+  border-top: 0;
+  border-right-width: 0;
+  border-radius: 0;
+  background: var(--btn);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+html[data-skin="aero"] .ian-win__actions > :first-child { border-bottom-left-radius: 5px; }
+html[data-skin="aero"] .ian-win__actions > :last-child { border-right-width: 1px; border-bottom-right-radius: 5px; }
+html[data-skin="aero"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn)::after { content: ""; position: absolute; inset: -2px 0 -12px; }
+html[data-skin="aero"] .ian-win__actions :is(.ian-win__btn, .ui-icon-btn):hover { background: var(--btn-hot); transform: none; box-shadow: inset 0 0 0 1px var(--rim), 0 0 8px 1px #6fd0ff; }
+html[data-skin="aero"] .ian-win__actions .ian-win__btn--close { width: 46px; background: linear-gradient(#eeb0a4, #cc4a35 49%, #a81c08 50%, #d4614a); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45); }
+html[data-skin="aero"] .ian-win__actions .ian-win__btn--close:hover { background: linear-gradient(#ffc4b6, #e8553c 49%, #cf1f06 50%, #ff8464); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 0 10px 2px #ff8a66; }
+html[data-skin="aero"] .ian-win[data-focused="false"] .ian-win__btn--close { background: var(--btn); color: var(--text-primary); }
+html[data-skin="aero"] .ian-win__body { border: 1px solid var(--win-edge); border-radius: 2px; background: var(--win-client); box-shadow: 0 0 0 1px var(--rim); overflow: hidden; }
+/* Bandeja = barra de tareas */
+html[data-skin="aero"] :is(.ian-wtray, .ian-wask) { border: 1px solid var(--win-edge); border-radius: 7px; background: var(--glass-solid); box-shadow: inset 0 0 0 1px var(--rim), 0 4px 14px rgba(var(--shadow-rgb), 0.5); }
+html[data-skin="aero"] .ian-wchip { border: 1px solid transparent; border-radius: 4px; font-weight: 500; color: var(--text-primary); }
+html[data-skin="aero"] .ian-wchip[aria-pressed="true"] { border-color: var(--btn-edge); background: var(--btn); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-skin="aero"] .ian-wchip:hover { border-color: var(--btn-hot-edge); background: var(--btn-hot); color: var(--text-primary); }
+html[data-skin="aero"] .ian-wsnap[aria-checked="true"] .ian-wsnap__track { background: var(--go); }
+
+/* ── Molas de gel: cristal de color con el brillo arriba y la luz recogida abajo ─────────────── */
+html[data-skin="aero"][data-design] :is(.mola-orb__body, .ag-orb) {
+  border: 0;
+  background: radial-gradient(ellipse 78% 58% at 50% 104%, color-mix(in srgb, var(--a-body, var(--m-body)) 34%, #fff), transparent 72%), radial-gradient(circle at 50% 42%, var(--a-body, var(--m-body)) 34%, color-mix(in srgb, var(--a-body, var(--m-body)) 62%, #00152b) 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a-body, var(--m-body)) 55%, #00152b), inset 0 0 0 calc(var(--sz, 60px) * 0.018 + 1px) rgba(255, 255, 255, 0.42), 0 calc(var(--sz, 60px) * 0.05) calc(var(--sz, 60px) * 0.13) rgba(var(--shadow-rgb), 0.5);
+}
+html[data-skin] .ag-orb > svg { position: relative; }
+html[data-skin="aero"] :is(.mola-orb__body, .ag-orb)::before {
+  content: "";
+  position: absolute;
+  inset: 3.5% 12% 52%;
+  border-radius: 50% 50% 48% 48% / 68% 68% 32% 32%;
+  background: linear-gradient(rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.16));
+}
+html[data-skin="aero"] .mola-orb__body::after { display: none; }
+html[data-skin="aero"] .mola-orb .agent-face-shape { filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--a-body) 40%, #00152b)); }
+html[data-skin="aero"] .mola-orb__halo { background: radial-gradient(circle, rgba(255, 255, 255, 0.85), color-mix(in srgb, var(--a-body) 45%, transparent) 52%, transparent 70%); }
+html[data-skin="aero"] .mola-orb__spin { background: conic-gradient(from 0deg, transparent 0 55%, #fff 96%, transparent 100%); }
+
+/* Rótulos legibles sobre el paisaje */
+html[data-skin="aero"] .sf-agent__label { gap: 3px; }
+html[data-skin="aero"] :is(.sf-agent__name b, .sf-agent--focus .sf-agent__name b) { padding: 1px 8px 2px; border-radius: 5px; background: rgba(4, 38, 70, 0.74); font-weight: 500; letter-spacing: 0; color: #fff; text-shadow: 0 1px 2px rgba(0, 28, 56, 0.9); }
+@media (min-width: 768px) { html[data-skin="aero"] .sf-agent--focus .sf-agent__name b { font-size: 26px; font-weight: 400; } }
+html[data-skin="aero"] :is(.sf-agent--focus .sf-agent__role, .sf-agent__line, .sf-agent--crew .sf-agent__line) {
+  padding: 2px 9px;
+  border: 1px solid var(--win-edge);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--win-client) 86%, transparent);
+  color: var(--text-primary);
+  font-weight: 400;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+html[data-skin="aero"] .sf-agent--focus .sf-agent__role { background: var(--gel); color: #fff; font-weight: 500; text-shadow: 0 -1px 1px rgba(0, 32, 66, 0.7); }
+html[data-skin="aero"] :is(.sf-chip, .agent-tool-bubble) { border: 1px solid var(--win-edge) !important; border-radius: 6px; background: var(--glass-solid); box-shadow: inset 0 0 0 1px var(--rim), 0 2px 6px rgba(var(--shadow-rgb), 0.4); }
+
+/* ── Conversación: globos de gel ─────────────────────────────────────────────────────────────── */
+/* El brillo: una lente en el borde de arriba, detrás del texto */
+html[data-skin="aero"] .chat-msg .chat-bubble { position: relative; isolation: isolate; }
+html[data-skin="aero"] .chat-msg .chat-bubble::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 2px 6px auto;
+  height: 16px;
+  border-radius: 13px 13px 9px 9px / 12px 12px 6px 6px;
+  background: linear-gradient(rgba(255, 255, 255, var(--bub-gloss, 0.95)), rgba(255, 255, 255, 0.04));
+}
+html[data-skin="aero"] .chat-msg--user .chat-bubble {
+  border: 1px solid var(--gel-edge);
+  border-radius: 17px 17px 5px 17px;
+  background: linear-gradient(#2878bb, #1a68ae 60%, #2277bf);
+  --bub-gloss: 0.4;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 -8px 12px -6px rgba(140, 214, 255, 0.55), 0 2px 4px rgba(var(--shadow-rgb), 0.32);
+}
+html[data-theme="boreal"] .chat-msg--user .chat-bubble { background: linear-gradient(#138184, #07646a 60%, #0f787b); }
+html[data-skin="aero"] .chat-msg--user .chat-bubble::before { height: 11px; }
+html[data-skin="aero"] .chat-msg--user .chat-bubble :where(p, span, .text-fg, .text-ink-sky) { color: #fff; }
+html[data-skin="aero"] .chat-msg--assistant .chat-bubble {
+  border: 1px solid color-mix(in srgb, var(--a-body) 55%, var(--win-client)) !important; /* el filete en línea del agente */
+  border-radius: 17px 17px 17px 5px;
+  background: linear-gradient(color-mix(in srgb, var(--a-tile) 62%, var(--win-client)), color-mix(in srgb, var(--a-tile) 34%, var(--win-client)));
+  box-shadow: inset 0 0 0 1px var(--rim), 0 2px 4px rgba(var(--shadow-rgb), 0.2);
+}
+html[data-theme="boreal"][data-skin="aero"] { --bub-gloss: 0.2; }
+html[data-skin="aero"] .chat-msg { animation-duration: 260ms; }
+
+/* Compositor: campo hundido con botón de gel verde */
+html[data-skin="aero"] .chat-composer-wrap { padding-top: 8px; }
+@media (min-width: 768px) { html[data-skin="aero"] .chat-composer-wrap { max-width: none; padding: 9px 14px 11px; margin: 0 1px 1px; width: auto; background: var(--cmdbar); border-top: 1px solid var(--cmdbar-edge); } }
+html[data-skin="aero"] .chat-composer {
+  min-height: 54px;
+  border: 1px solid var(--field-edge);
+  border-radius: 27px;
+  background: linear-gradient(color-mix(in srgb, var(--field-bg) 88%, rgb(var(--shadow-rgb))), var(--field-bg) 30%);
+  box-shadow: inset 0 2px 4px rgba(var(--shadow-rgb), 0.28), 0 1px 0 var(--rim);
+}
+html[data-skin="aero"] .chat-composer:focus-within { border-color: #2f8fdb; box-shadow: inset 0 2px 4px rgba(var(--shadow-rgb), 0.25), 0 0 0 2px color-mix(in srgb, #3fa9f5 60%, transparent), 0 0 12px color-mix(in srgb, #3fa9f5 45%, transparent); }
+html[data-skin="aero"] .composer-send { border: 1px solid var(--go-edge); background: var(--go); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 1px 3px rgba(var(--shadow-rgb), 0.45); }
+html[data-skin="aero"] .composer-send svg { filter: drop-shadow(0 1px 1px rgba(20, 56, 0, 0.9)); }
+html[data-skin="aero"] .composer-send:hover:not(:disabled) { background: var(--go-hot); filter: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7), 0 0 10px #b9f45c; }
+html[data-skin="aero"] .composer-send:active:not(:disabled) { filter: brightness(0.86); }
+html[data-skin="aero"] .composer-send:disabled { opacity: 1; border-color: var(--btn-edge); background: var(--btn); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--rim); }
+html[data-skin="aero"] .composer-send:disabled svg { filter: none; }
+html[data-skin="aero"] .composer-chip { min-height: 32px; border-radius: 16px; }
+html[data-skin="aero"] .composer-chip[data-agent-tint] { background: linear-gradient(rgba(255, 255, 255, var(--bub-gloss, 0.8)), rgba(255, 255, 255, 0.1) 49%, transparent 50%), var(--a-tile); color: var(--a-ink); border-color: color-mix(in srgb, var(--a-body) 55%, transparent); }
+@media (max-width: 767px) { html[data-skin="aero"] .composer-chip { min-height: 38px; border-radius: 19px; } }
+
+/* Trabajo en curso: la barra verde de Vista, de lado a lado */
+html[data-skin="aero"] .live-card { position: relative; padding-top: 30px; }
+html[data-skin="aero"] .live-card::before {
+  content: "";
+  position: absolute;
+  inset: 10px 14px auto;
+  height: 13px;
+  border: 1px solid var(--field-edge);
+  border-radius: 3px;
+  background: linear-gradient(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.15) 49%, transparent 50%), color-mix(in srgb, var(--text-primary) 12%, var(--field-bg));
+}
+html[data-skin="aero"] .live-card::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 11px;
+  width: 34%;
+  height: 11px;
+  border-radius: 2px;
+  background: linear-gradient(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.2) 49%, transparent 50%, rgba(255, 255, 255, 0.25)), linear-gradient(90deg, transparent, #2fc21c 22%, #17b30a 78%, transparent);
+  animation: aero-marquee 1.9s linear infinite;
+}
+html[data-skin="aero"] .live-card { overflow: hidden; }
+@keyframes aero-marquee { from { transform: translateX(-60%); } to { transform: translateX(240%); } }
+html[data-skin="aero"] .conf-card { border: 1px solid #c9a63a; border-radius: 6px; background: linear-gradient(color-mix(in srgb, #fff6cf 72%, var(--win-client)), color-mix(in srgb, #ffe89b 60%, var(--win-client))); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7); }
+html[data-theme="boreal"] .conf-card { background: linear-gradient(#4a4320, #2f2b14); box-shadow: inset 0 0 0 1px rgba(255, 240, 170, 0.25); }
+html[data-skin="aero"] .chat-markdown th { background: var(--cmdbar); font-weight: 500; }
+
+/* ── Móvil: cabecera azul de iPhone OS y barra inferior negra brillante ──────────────────────── */
+@media (max-width: 767px) {
+  html[data-skin="aero"] .mhead {
+    border-bottom: 1px solid var(--gel-edge);
+    background: linear-gradient(#a9cdea, #42789f 14%, #376f9f 49%, #27598a 50%, #34699b 88%, #4d86b8);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 1px 4px rgba(0, 24, 48, 0.5);
+    --text-primary: #fff;
+    --text-secondary: #fff;
+    color: #fff;
+    text-shadow: 0 -1px 0 rgba(0, 24, 48, 0.75);
+  }
+  html[data-theme="boreal"][data-skin="aero"] .mhead { background: linear-gradient(#5f7c86, #22424d 49%, #0b2731 50%, #15363f); }
+  html[data-skin="aero"] .mhead :is(.nav-bell, .glass-pill) { border: 1px solid var(--gel-edge); border-radius: 6px; background: linear-gradient(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.12) 49%, rgba(0, 24, 48, 0.12) 50%, rgba(0, 24, 48, 0.02)); box-shadow: inset 0 1px 2px rgba(0, 24, 48, 0.4), 0 1px 0 rgba(255, 255, 255, 0.4); }
+  /* Los menús que cuelgan de la cabecera no heredan su texto blanco */
+  html[data-theme="pradera"] .mhead .glass-dropdown { --text-primary: #0a2a43; --text-secondary: #2a4c66; color: var(--text-primary); text-shadow: none; }
+  html[data-skin="aero"] .mtab {
+    margin: 0;
+    padding: 3px 4px calc(3px + var(--sab));
+    border: 0 !important;
+    border-top: 1px solid #000 !important;
+    border-radius: 0;
+    background: linear-gradient(#5b5f63, #2a2d30 24px, #0b0c0d 25px, #000);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  html[data-skin="aero"] .mtab__item { border-radius: 5px; color: #b9bec3; font-weight: 500; }
+  html[data-skin="aero"] .mtab__item.is-active { background: linear-gradient(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.12)); color: #fff; }
+  html[data-skin="aero"] .mtab__item.is-active svg { color: #7cc8ff; filter: drop-shadow(0 0 5px rgba(70, 170, 255, 0.9)); }
+  html[data-skin="aero"] .mtab-sheet { border-radius: 10px 10px 0 0; }
+  html[data-skin="aero"] :is(.mtab-sheet__item, .mtab-sheet__search) { border: 1px solid var(--btn-edge) !important; border-radius: 6px; background: var(--btn); font-weight: 500; box-shadow: inset 0 0 0 1px var(--rim); }
+}
+
+/* ── Llamada: siempre de noche, sobre la aurora ──────────────────────────────────────────────── */
+html[data-skin="aero"][data-design] .live-call-stage { background: url("../assets/aero-boreal.webp") 40% 100% / cover no-repeat #04202b; }
+html[data-skin="aero"][data-design] .live-call-control { border: 1px solid #01090d; background: linear-gradient(#5b8492, #22424e 49%, #0e2934 50%, #28525f); color: #fff; box-shadow: inset 0 0 0 1px rgba(200, 255, 250, 0.4), 0 3px 8px rgba(0, 0, 0, 0.6); }
+html[data-skin="aero"][data-design] .live-call-hangup { border-color: #4d0a02; background: linear-gradient(#f2b3a6, #d1442e 49%, #a81c08 50%, #df6a50); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 3px 8px rgba(0, 0, 0, 0.6); }
+html[data-skin="aero"] .live-call-portrait h1 { text-shadow: 0 1px 4px rgba(0, 16, 24, 0.9); }
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-skin="aero"] .conf-card__btn--ok { animation: none; }
+  html[data-skin="aero"] .live-card::after { animation: none; width: calc(100% - 30px); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  html[data-skin="aero"] :is(.chat-shell, .ian-win__glass) { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  html[data-skin="aero"] { --win-edge: var(--text-primary); --btn-edge: var(--text-primary); --field-edge: var(--text-primary); }
+}
