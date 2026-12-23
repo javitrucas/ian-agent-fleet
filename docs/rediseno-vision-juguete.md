@@ -92,9 +92,15 @@ Dos diseños más en el selector (`aero` y `dorfic`, también en `_DESIGN_THEMES
 `<html>` llevan `data-design="juguete"` + `data-skin`. Así heredan todas las reglas y ramas de JS de Juguete.
 - CSS: `styles/skin.shared.css` (esqueleto común), `styles/design.aero.css`, `styles/design.dorfic.css`; se importan al
   final. Sus colores, en `tokens.css`.
-- Fondo: `components/shell/SkinBackdrop.tsx`. Aero: paisaje (`src/assets/aero-*.webp`; pradera y boreal, generados para
-  Ian con un shader) y burbujas que estallan al tocarlas y salen al acabar un turno. DORFic: escena SVG cuyos
-  circuitos se encienden mientras se trabaja. Con vida apagada o movimiento reducido, todo quieto.
+- Fondo: `components/shell/SkinBackdrop.tsx`. Aero: paisaje fotográfico (`src/assets/aero-*.webp`), la cinta de color tras
+  la cabecera y burbujas que estallan al tocarlas y salen al acabar un turno. DORFic: fondo luminoso
+  (`src/assets/dorfic-*.webp`, generado) y un SVG de circuitos por los que corre un pulso mientras hay un turno en marcha.
+- Aire de programa en directo (los cuatro temas de Aero): `styles/design.aero.show.css`, que va después de
+  `design.aero.css`; cada tema solo cambia las variables `--ic-*`. La etiqueta «En directo» sale únicamente mientras Ian trabaja.
+- `SkyLife.tsx`: globos de `pradera` y `boreal`. Animales, solo en los temas de agua. Fotos y
+  licencias: `src/assets/props/CREDITOS.md`.
+- `ShowRemote.tsx` + `utils/showSounds.ts`: mando de efectos (baile, aplausos, tachán, bocina), solo en escritorio. El
+  sonido se sintetiza con WebAudio al pulsar; con la vida apagada o movimiento reducido suena, pero nada se mueve.
 - Temas de agua (`arrecife`, `abisal`): `components/shell/AquaLife.tsx` mueve fotos recortadas de `src/assets/aqua/`
   (dominio público o CC0, ver su `CREDITOS.md`) en lienzos pequeños que ondulan el cuerpo. Tocar el agua echa comida,
   tocar un pez lo asusta y al acabar un turno salta un delfín. `--water` es la altura de la superficie en pantalla.

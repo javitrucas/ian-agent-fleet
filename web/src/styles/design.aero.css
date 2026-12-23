@@ -273,7 +273,7 @@ html[data-skin="aero"] :is(.nav-more__item:hover, .nav-more__pop:hover, .cmdk__i
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 45%, transparent);
   color: var(--text-primary);
 }
-html[data-skin="aero"] .nav-badge { border: 1px solid #8a0f0f; background: linear-gradient(#ff9d8f, #cf2a19 22%, #c4200f 49%, #a00c03 50%, #c92e1c 80%, #ec5a45); color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+html[data-skin="aero"] .nav-badge { border: 1px solid #8a0f0f; background: linear-gradient(#f08373, #c4200f 22%, #ba1a0a 49%, #a00c03 50%, #b92111 80%, #dc4a36); color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
 
 /* ── Botones de gel ──────────────────────────────────────────────────────────────────────────── */
 html[data-skin="aero"] .pressable:active:not(:disabled) { transform: none; }

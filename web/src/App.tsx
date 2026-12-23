@@ -67,6 +67,7 @@ import { MobileTabBar } from "./components/MobileTabBar";
 import { CommandPalette } from "./components/shell/CommandPalette";
 import { Mola } from "./components/shell/Mola";
 import { SkinBackdrop } from "./components/shell/SkinBackdrop";
+import { ShowRemote } from "./components/shell/ShowRemote";
 import { DesktopNav, BellButton, SEARCH_SHORTCUT } from "./components/shell/DesignNav";
 import { FloatingStage } from "./components/shell/FloatingStage";
 import { NAV, navIcon, navLabel, TEATRO_MENU_GROUPS, type NavEntry } from "./components/shell/navModel";
@@ -2086,6 +2087,7 @@ export function App() {
           style={{ "--stage-width": `${stageWidthPct}%` } as React.CSSProperties}
           className="stage-aside w-full md:w-[var(--stage-width)] md:min-w-[230px] md:max-w-[66vw] shrink-0 p-0 md:p-2 flex flex-col items-center justify-center overflow-hidden"
         >
+          {skin === "aero" && page === "chat" && <ShowRemote calm={agentLife.effective === "off"} />}
           {design !== "teatro" ? (
             <FloatingStage
               state={avatarState}
@@ -2198,6 +2200,7 @@ export function App() {
             <div className="skin-titlebar hidden md:flex">
               <Mola role="orchestrator" size={20} mini />
               <span className="skin-titlebar__text">Conversación con Ian</span>
+              {skin === "aero" && isBusyState && <span className="ic-live">En directo</span>}
               <button
                 type="button"
                 className="skin-caption"

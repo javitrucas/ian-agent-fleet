@@ -33,7 +33,7 @@ html[data-skin="dorfic"] {
   --field-bg: #ffffff;
   --field-edge: #a4abb2;
   --df-sel: #ffe9cc;
-  --df-line: #a3abb3;
+  --df-line: #858e97;
   --df-hex: rgba(120, 130, 140, 0.22);
   --df-bg: linear-gradient(135deg, #ffffff, #eceff1 45%, #cfd4d9);
 
@@ -58,17 +58,13 @@ html[data-skin="dorfic"][data-theme="acero"] {
 }
 
 /* ── Escena ──────────────────────────────────────────────────────────────────────────────────── */
-.skin-bg--dorfic { background: var(--df-bg); }
+/* El destello queda detrás de Ian: la imagen se ancla a la izquierda */
+.skin-bg--dorfic { background: url("../assets/dorfic-estudio.webp") 0% 45% / cover no-repeat, var(--df-bg); }
+html[data-theme="acero"] .skin-bg--dorfic { background: url("../assets/dorfic-acero.webp") 0% 45% / cover no-repeat, var(--df-bg); }
 .skin-dorfic { position: absolute; inset: 0; width: 100%; height: 100%; }
 .df-hexline { fill: none; stroke: var(--df-hex); stroke-width: 2.5; }
-.df-hexfill { fill: #fff; stroke: #fff; stroke-width: 3; }
 .df-wire { fill: none; stroke: var(--df-line); stroke-width: 2.5; }
 .df-node { fill: var(--win-client); stroke: var(--df-line); stroke-width: 2.5; }
-.df-steel-a { stop-color: #fff; }
-.df-steel-b { stop-color: #c3cad0; }
-html[data-theme="acero"] .df-steel-a { stop-color: #5b6168; }
-html[data-theme="acero"] .df-steel-b { stop-color: #24272b; }
-html[data-theme="acero"] .df-flare { opacity: 0.55; }
 html[data-theme="acero"] .df-mesh { stroke-opacity: 0.5; }
 .df-pulse { fill: none; stroke: #ff8a00; stroke-width: 4.5; stroke-dasharray: 9 91; stroke-dashoffset: 9; opacity: 0; transition: opacity 0.3s ease; }
 .skin-bg[data-busy] .df-pulse { opacity: 1; animation: df-run 1.5s linear infinite; }
@@ -246,7 +242,7 @@ html[data-skin="dorfic"] .mola-orb__halo { opacity: 0; }
 }
 html[data-skin="dorfic"] :is(.sf-agent__name b, .sf-agent--focus .sf-agent__name b) { font-family: var(--font-display); font-weight: 700; }
 @media (min-width: 768px) { html[data-skin="dorfic"] .sf-agent--focus .sf-agent__label { margin-top: 8%; } }
-@media (min-width: 768px) { html[data-skin="dorfic"] .sf-agent--focus .sf-agent__name b { font-size: 27px; } }
+@media (min-width: 768px) { html[data-skin="dorfic"] .sf-agent--focus .sf-agent__name b { padding: 1px 9px 2px; border-radius: 2px; background: color-mix(in srgb, var(--win-client) 92%, transparent); font-size: 27px; } }
 html[data-skin="dorfic"] .sf-agent--focus .sf-agent__role { border-radius: 2px; background: #ff8a00; color: #251000; }
 html[data-skin="dorfic"] :is(.sf-agent__line, .sf-agent--crew .sf-agent__line) { padding: 2px 8px; border: 1px solid var(--field-edge); border-radius: 2px; background: color-mix(in srgb, var(--win-client) 92%, transparent); color: var(--text-primary); }
 html[data-skin="dorfic"] .sf-agent--crew .sf-agent__name b { padding: 1px 7px; border-radius: 2px; background: color-mix(in srgb, var(--win-client) 92%, transparent); }

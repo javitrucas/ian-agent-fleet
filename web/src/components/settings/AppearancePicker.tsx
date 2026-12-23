@@ -1,7 +1,12 @@
 import deepSea from "../../assets/aero-abisal.webp";
 import reef from "../../assets/aero-arrecife.webp";
+import meadow from "../../assets/aero-pradera.webp";
+import aurora from "../../assets/aero-boreal.webp";
+import studio from "../../assets/dorfic-estudio.webp";
+import steel from "../../assets/dorfic-acero.webp";
 import betta from "../../assets/aqua/betta.webp";
 import clownfish from "../../assets/aqua/payaso.webp";
+import balloon from "../../assets/props/globo-a.webp";
 import React, { useRef } from "react";
 import { Check } from "lucide-react";
 import type { DesignId, ThemeId } from "../../types";
@@ -122,28 +127,30 @@ const JuguetePreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
   );
 };
 
+/* Marco de consola, cinta de la cabecera, filete y figura de cada tema de Aero */
+const AERO_ART: Partial<Record<ThemeId, { bg: string; frame: string; band: string; line: string; orb: string; art: string; w: string }>> = {
+  pradera: { bg: meadow, frame: "#8fd013", band: "#5a1fa6", line: "#b6ee3a", orb: "#1668b8", art: balloon, w: "12%" },
+  boreal: { bg: aurora, frame: "#6f36c9", band: "#3a1580", line: "#3fe0cf", orb: "#0c8fae", art: balloon, w: "10%" },
+  arrecife: { bg: reef, frame: "#29c0da", band: "#0c579b", line: "#ff9b2f", orb: "#0d8fbe", art: clownfish, w: "24%" },
+  abisal: { bg: deepSea, frame: "#1a6acb", band: "#14246b", line: "#ff6cc4", orb: "#1a7fd0", art: betta, w: "24%" },
+};
+
 const AeroPreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
   const s = t.swatch;
   const dark = t.scheme === "dark";
-  const aqua = t.id === "arrecife" || t.id === "abisal";
-  const land = dark ? `radial-gradient(60% 50% at 30% 100%, ${hexAlpha(s.accent, 0.75)}, transparent), ${s.canvas}` : `radial-gradient(40% 50% at 88% 4%, #fff, transparent), linear-gradient(#2f86dc, #a9e2fb 74%)`;
-  const sea = `url("${dark ? deepSea : reef}") 0% 100% / 130% auto`;
+  const a = AERO_ART[t.id] ?? AERO_ART.pradera!;
   const gel = (c: string) => `linear-gradient(${hexAlpha("#ffffff", 0.75)}, ${hexAlpha("#ffffff", 0.18)} 49%, transparent 50%, ${hexAlpha("#ffffff", 0.35)}), ${c}`;
   return (
-    <div className="absolute inset-0" style={{ background: aqua ? sea : land }}>
-      {aqua ? (
-        <img src={dark ? betta : clownfish} alt="" className="absolute left-[24%] bottom-[7%] w-[24%]" />
-      ) : (
-      <div className="absolute -left-[10%] -right-[10%] bottom-[-30%] h-[52%] rounded-[50%]" style={{ background: dark ? hexAlpha(s.accent2, 0.35) : `linear-gradient(#b9ea4c, #3f9f1c)` }} />
-      )}
-      <div className="absolute left-[7%] top-[30%] aspect-square rounded-full flex items-center justify-center" style={{ width: "27%", background: gel(aqua ? (dark ? "#1a7fd0" : "#0d8fbe") : dark ? "#0c8fae" : s.accent), boxShadow: `0 0 0 1px ${hexAlpha("#ffffff", 0.7)}, 0 4px 8px ${hexAlpha("#002b4d", 0.5)}` }}>
+    <div className="absolute inset-0" style={{ background: `url("${a.bg}") 0% 100% / cover` }}>
+      <div className="absolute left-0 right-0 top-0 h-[12%]" style={{ background: a.band, borderBottom: `2px solid ${a.line}` }} />
+      <img src={a.art} alt="" className="absolute left-[25%] bottom-[7%]" style={{ width: a.w }} />
+      <div className="absolute left-[7%] top-[26%] aspect-square rounded-full flex items-center justify-center" style={{ width: "27%", background: gel(a.orb), boxShadow: `0 0 0 1px ${hexAlpha("#ffffff", 0.7)}, 0 4px 8px ${hexAlpha("#002b4d", 0.5)}` }}>
         <MiniFace color="#ffffff" size={20} />
       </div>
-      <div className="absolute right-[6%] top-[12%] bottom-[12%] w-[52%] rounded-[6px] p-[3%] pt-[8%]" style={{ background: `linear-gradient(115deg, ${hexAlpha("#ffffff", dark ? 0.3 : 0.75)}, ${hexAlpha("#ffffff", dark ? 0.08 : 0.35)} 60%)`, border: `1px solid ${hexAlpha("#ffffff", dark ? 0.45 : 0.95)}`, boxShadow: `0 4px 10px ${hexAlpha("#002b4d", 0.45)}` }}>
-        <span className="absolute right-[4%] top-0 h-[9%] w-[18%] rounded-b-[2px]" style={{ background: gel("#c8382b") }} />
-        <div className="relative h-full rounded-[2px]" style={{ background: s.surface }}>
-          <span className="absolute right-[8%] top-[14%] h-[20%] w-[50%] rounded-full" style={{ background: gel(aqua && dark ? "#1669a8" : dark ? "#0b7f78" : s.accent) }} />
-          <span className="absolute left-[8%] top-[46%] h-[20%] w-[62%] rounded-full" style={{ background: gel(dark && !aqua ? "#4f9a16" : s.accent2) }} />
+      <div className="absolute right-[5%] top-[18%] bottom-[9%] w-[49%] rounded-[11px] p-[3%] pt-[7%]" style={{ background: `linear-gradient(${hexAlpha("#ffffff", 0.55)}, transparent 24%), ${a.frame}`, border: `1px solid ${hexAlpha("#00142e", 0.6)}`, boxShadow: `inset 0 0 0 1px ${hexAlpha("#ffffff", 0.6)}, 0 4px 10px ${hexAlpha("#002b4d", 0.45)}` }}>
+        <div className="relative h-full rounded-[6px]" style={{ background: s.surface }}>
+          <span className="absolute right-[8%] top-[14%] h-[20%] w-[50%] rounded-full" style={{ background: gel(dark ? "#1669a8" : s.accent) }} />
+          <span className="absolute left-[8%] top-[46%] h-[20%] w-[62%] rounded-full" style={{ background: gel(s.accent2) }} />
         </div>
       </div>
     </div>
@@ -153,14 +160,12 @@ const AeroPreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
 const DorficPreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
   const s = t.swatch;
   return (
-    <div className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${s.surface}, ${s.canvas})` }}>
+    <div className="absolute inset-0" style={{ background: `url("${t.scheme === "dark" ? steel : studio}") 0% 45% / cover` }}>
       <svg viewBox="0 0 160 100" className="absolute inset-0 w-full h-full" aria-hidden="true">
-        <path d="M0 74H14l10 10h52l10 10h74v6H0Z" fill={s.accent} />
-        <path d="M160 0h-46l10 10h36Z" fill={s.accent} />
-        <path d="M0 66h16l10 10h50" fill="none" stroke={s.accent2} strokeWidth="1.2" />
+        <path d="M0 74h16l10 10h50" fill="none" stroke={s.accent2} strokeWidth="1.2" />
         <circle cx="37" cy="42" r="23" fill="none" stroke={s.accent} strokeWidth="4" strokeDasharray="52 12 24 60" transform="rotate(200 37 42)" />
         <circle cx="37" cy="42" r="18.5" fill="none" stroke={s.accent2} strokeWidth="1.4" strokeDasharray="3 3" />
-        <circle cx="37" cy="42" r="14.5" fill="#e86a00" />
+        <circle cx="37" cy="42" r="14.5" fill="#e86a00" stroke="#fff" />
         <path d="M76 18h64l10 10v54H76Z" fill={s.surface} stroke={s.accent2} />
         <path d="M76 18h64l5 5H76Z" fill={s.accent} />
         <rect x="104" y="33" width="39" height="11" rx="2" fill={s.accent} />
