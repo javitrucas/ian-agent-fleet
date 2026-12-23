@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { SkinId, ThemeId } from "../../types";
 import { AquaLife } from "./AquaLife";
+import { SkyLife } from "./SkyLife";
 
 interface SkinBackdropProps {
   skin: SkinId;
@@ -125,34 +126,13 @@ const MESH_X = Array.from({ length: 11 }, (_, i) => {
   return `M${x} ${840 - i * 38} L${x + 26} ${1000 - i * 6}`;
 });
 
-/** Escena DORFic: bloques naranjas biselados, circuitos con nodos, panal y malla de alambre. */
+/** Circuitos con nodos, panal y malla de alambre sobre el fondo luminoso de DORFic (la imagen la pone el CSS). */
 const DorficScene: React.FC = () => (
   <svg className="skin-dorfic" viewBox="0 0 1600 1000" preserveAspectRatio="xMinYMax slice">
-    <defs>
-      <linearGradient id="dfOr" x2="0" y2="1">
-        <stop stopColor="#ffb735" />
-        <stop offset=".5" stopColor="#ff8a00" />
-        <stop offset="1" stopColor="#ee5606" />
-      </linearGradient>
-      <linearGradient id="dfSteel" x2="0" y2="1">
-        <stop className="df-steel-a" />
-        <stop offset="1" className="df-steel-b" />
-      </linearGradient>
-      <radialGradient id="dfFlare">
-        <stop stopColor="#fff" />
-        <stop offset=".16" stopColor="#fff" stopOpacity=".8" />
-        <stop offset="1" stopColor="#ffd9a3" stopOpacity="0" />
-      </radialGradient>
-    </defs>
     <g className="df-hexline">
       {honey(70, 40, 58, [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [1, 1], [0, 2]]).map((p) => <polygon key={p} points={p} />)}
       {honey(1180, 330, 74, [[0, 0], [1, 0], [2, 0], [3, 0], [1, 1], [2, 1], [3, 1]]).map((p) => <polygon key={p} points={p} />)}
     </g>
-    <path d="M0 640 H70 L150 720 H560 L640 800 H1000 L1090 890 H1600 V1000 H0Z" fill="url(#dfSteel)" />
-    <path d="M0 716 H118 L200 798 H520 L604 882 H970 L1040 952 H1600 V1000 H0Z" fill="url(#dfOr)" />
-    <path d="M0 716 H118 L200 798 H520 L604 882 H970 L1040 952 H1600" fill="none" stroke="#fff" strokeOpacity=".75" strokeWidth="2.5" />
-    <path d="M0 800 H84 L176 892 H470 L546 968 H900" fill="none" stroke="#fff" strokeOpacity=".28" strokeWidth="26" />
-    <path d="M1600 0 H1130 L1230 100 H1420 L1470 150 H1600Z" fill="url(#dfOr)" />
     <path className="df-wire" d="M1096 0 L1218 122 H1408 L1462 176 H1600" />
     <g className="df-wire">
       <path d="M0 604 H86 L166 684 H574 L654 764 H1010" />
@@ -172,26 +152,36 @@ const DorficScene: React.FC = () => (
       {MESH.map((d) => <path key={d} d={d} />)}
       {MESH_X.map((d) => <path key={d} d={d} />)}
     </g>
-    <circle cx="1490" cy="905" r="230" fill="url(#dfFlare)" className="df-flare" />
-    <g className="df-hexfill">
-      {honey(64, 872, 38, [[0, 0], [1, 0], [2, 0], [0, 1], [1, -1]]).map((p, i) => (
-        <polygon key={p} points={p} fillOpacity={i % 2 ? 0.34 : 0} />
-      ))}
-    </g>
-    <g fill="none" stroke="#fff" strokeWidth="9" strokeLinejoin="miter">
-      <path d="M300 916l26 26-26 26" />
-      <path d="M326 916l26 26-26 26" strokeOpacity=".6" />
-      <path d="M352 916l26 26-26 26" strokeOpacity=".3" />
-    </g>
   </svg>
 );
 
-/** Fondo de las pieles Aero (paisaje + burbujas, y peces en los temas de agua) y DORFic (escena vectorial). Decorativo. */
+/** Cinta de color tras la cabecera, con trama de puntos: el sello de las webs de programas de 2008. */
+const Swoosh: React.FC = () => (
+  <svg className="ic-swoosh" viewBox="0 0 1600 150" preserveAspectRatio="none">
+    <defs>
+      <pattern id="icDots" width="13" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+        <circle cx="6.5" cy="6.5" r="2.7" />
+      </pattern>
+    </defs>
+    <path className="ic-swoosh__edge" d="M0 0H1600V74C1330 34 1120 60 880 84 560 116 300 150 0 104Z" />
+    <path className="ic-swoosh__line" d="M0 0H1600V66C1330 27 1120 53 880 76 560 107 300 140 0 95Z" />
+    <path className="ic-swoosh__edge" d="M0 0H1600V53C1330 15 1120 41 880 63 560 93 300 126 0 80Z" />
+    <path className="ic-swoosh__body" d="M0 0H1600V49C1330 11 1120 37 880 59 560 89 300 121 0 75Z" />
+    <path className="ic-swoosh__dots" d="M0 0H1600V49C1330 11 1120 37 880 59 560 89 300 121 0 75Z" fill="url(#icDots)" />
+  </svg>
+);
+
+/** Fondo de las pieles Aero (paisaje, cinta, globos o peces, y burbujas) y DORFic (luz naranja y circuitos). Decorativo. */
 export const SkinBackdrop: React.FC<SkinBackdropProps> = React.memo(({ skin, theme, onStage, busy, calm }) => (
   <div aria-hidden="true" className={`skin-bg skin-bg--${skin}`} data-busy={busy ? "" : undefined} data-calm={calm ? "" : undefined}>
-    {skin === "dorfic" ? <DorficScene /> : onStage && (
+    {skin === "dorfic" ? <DorficScene /> : <Swoosh />}
+    {skin === "aero" && onStage && (
       <>
-        {(theme === "arrecife" || theme === "abisal") && <AquaLife deep={theme === "abisal"} busy={busy} calm={calm} />}
+        {theme === "arrecife" || theme === "abisal" ? (
+          <AquaLife deep={theme === "abisal"} busy={busy} calm={calm} />
+        ) : (
+          <SkyLife busy={busy} calm={calm} />
+        )}
         <Bubbles busy={busy} calm={calm} />
       </>
     )}

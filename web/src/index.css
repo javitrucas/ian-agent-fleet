@@ -16,6 +16,7 @@
 @import "./styles/area.drawers.css";
 @import "./styles/skin.shared.css";
 @import "./styles/design.aero.css";
+@import "./styles/design.aero.show.css";
 @import "./styles/design.dorfic.css";
 
 /* Semantic colour utilities (text-fg, bg-surface, border-line…). They follow the theme tokens, so
