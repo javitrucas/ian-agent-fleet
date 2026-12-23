@@ -14,7 +14,8 @@
     <script>
       /* Diseño y tema antes del primer pintado (sin parpadeo). Lee la caché local que deja la app al
          aplicar los ajustes del servidor. El mapa debe coincidir con web/src/utils/design.ts.
-         formato: tema -> [diseño, esquema, theme-color] */
+         formato: tema -> [diseño, esquema, theme-color, base]
+         (base: solo en las pieles Aero y DORFic; va a data-design y la piel a data-skin) */
       (function () {
         try {
           var M = {
@@ -22,14 +23,17 @@
             alba: ["vision", "light", "#eceef5"], medianoche: ["vision", "dark", "#0a0c18"],
             aurora: ["vision", "light", "#fdeee4"], salvia: ["vision", "light", "#b3c7b6"],
             crema: ["juguete", "light", "#f7f0e0"], tinta: ["juguete", "dark", "#0d0d19"],
-            caramelo: ["juguete", "light", "#ffdddf"], mono: ["juguete", "light", "#e9e9e9"]
+            caramelo: ["juguete", "light", "#ffdddf"], mono: ["juguete", "light", "#e9e9e9"],
+            pradera: ["aero", "light", "#2f7fd0", "juguete"], boreal: ["aero", "dark", "#04202b", "juguete"],
+            estudio: ["dorfic", "light", "#eef0f2", "juguete"], acero: ["dorfic", "dark", "#1b1d20", "juguete"]
           };
           var c = JSON.parse(localStorage.getItem("ian_appearance") || "null");
           var m = c && M[c.theme];
           if (!m || m[0] !== c.design) m = null;
           var d = document.documentElement;
           if (m) {
-            d.setAttribute("data-design", m[0]);
+            d.setAttribute("data-design", m[3] || m[0]);
+            if (m[3]) d.setAttribute("data-skin", m[0]);
             d.setAttribute("data-theme", c.theme);
             d.setAttribute("data-scheme", m[1]);
             var t = document.querySelector('meta[name="theme-color"]');

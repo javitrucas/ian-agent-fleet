@@ -21,6 +21,7 @@ ojos y boca con luz.
 |---|---|
 | `data-design` | `teatro` (actual) · `vision` · `juguete` |
 | `data-theme` | teatro: `dark`, `light` · vision: `alba`, `medianoche`, `aurora`, `salvia` · juguete: `crema`, `tinta`, `caramelo`, `mono` |
+| `data-skin` | opcional, `aero` · `dorfic`: **piel** sobre la estructura de Juguete (`data-design="juguete"`). Temas: aero `pradera`, `boreal` · dorfic `estudio`, `acero` |
 | `data-scheme` | `light` o `dark`: el esquema de color efectivo del tema. **Cualquier código que antes miraba `data-theme="light"` debe mirar `data-scheme`**; `useDocumentTheme()` devuelve el esquema. |
 
 ### Ajustes persistentes (backend)
@@ -85,3 +86,15 @@ springs interrumpibles. En móvil no existen: se mantiene el cajón/hoja actual.
 - Revisión visual en la app construida: Juguete Crema (Agentes, Hoy, Sistema) y Visión Alba/Medianoche (chat, Agentes móvil, Más, Configuración).
 - Sin verificar con datos reales: turno de chat con estados thinking/speaking/swarm, micrófono/adjuntos/llamada, acciones destructivas de Sistema y cajones, crear/borrar eventos, conflictos de guardado en notas, iframes sandbox, Mermaid inválido.
 - Pendientes conocidos: ventanas abiertas no se restauran tras recargar; Esc cierra cajón y ventana a la vez; sin maximizar; bandeja puede tapar mola; temas Visión aurora/salvia y Juguete caramelo/mono sin revisión visual de ventanas; contraste de OptionCard en 2 temas (~4.2–4.5:1); rename de notas no reescribe `[[enlaces]]`.
+
+## Pieles Aero y DORFic
+Dos diseños más en el selector (`aero` y `dorfic`, también en `_DESIGN_THEMES`), pero sin maquetación propia: en
+`<html>` llevan `data-design="juguete"` + `data-skin`. Así heredan todas las reglas y ramas de JS de Juguete.
+- CSS: `styles/skin.shared.css` (esqueleto común), `styles/design.aero.css`, `styles/design.dorfic.css`; se importan al
+  final. Sus colores, en `tokens.css`.
+- Fondo: `components/shell/SkinBackdrop.tsx`. Aero: paisaje (`src/assets/aero-*.webp`, generado para Ian con un shader,
+  sin derechos de terceros) y burbujas que estallan al tocarlas y salen al acabar un turno. DORFic: escena SVG cuyos
+  circuitos se encienden mientras se trabaja. Con vida apagada o movimiento reducido, todo quieto.
+- Escritorio: chat y páginas llevan barra de título (`.skin-titlebar`); cerrar una página vuelve al chat y el botón del
+  chat lo amplía. Tipografías del sistema, sin peticiones nuevas.
+- En JS: `useAppearanceAttrs()` da `design` (estructura), `designId` (elegido) y `skin`.

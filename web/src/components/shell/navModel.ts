@@ -1,3 +1,4 @@
+import { baseOf } from "../../utils/design";
 import type React from "react";
 import {
   Activity,
@@ -52,7 +53,7 @@ export const SCENE_ICON: Record<string, Icon> = { vision: Smile, juguete: Messag
 export const TODAY_ICON: Icon = Sun;
 
 export function navLabel(entry: NavEntry, design: DesignId): string {
-  return entry.labels?.[design] ?? entry.label;
+  return entry.labels?.[baseOf(design)] ?? entry.label;
 }
 
 export function navIcon(entry: NavEntry, design: DesignId): Icon {

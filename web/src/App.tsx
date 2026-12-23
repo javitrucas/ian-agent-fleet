@@ -17,6 +17,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  Copy,
   LayoutGrid,
   Loader2,
   MessageSquare,
@@ -28,6 +29,7 @@ import {
   Search,
   Send,
   SlidersHorizontal,
+  Square,
   Volume2,
   VolumeX,
   Wallet,
@@ -63,9 +65,11 @@ import { ConversationMenu } from "./components/chat/ConversationMenu";
 import { MENTIONABLE_AGENTS, mentionHandle } from "./components/chat/agentMeta";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { CommandPalette } from "./components/shell/CommandPalette";
+import { Mola } from "./components/shell/Mola";
+import { SkinBackdrop } from "./components/shell/SkinBackdrop";
 import { DesktopNav, BellButton, SEARCH_SHORTCUT } from "./components/shell/DesignNav";
 import { FloatingStage } from "./components/shell/FloatingStage";
-import { NAV, TEATRO_MENU_GROUPS, type NavEntry } from "./components/shell/navModel";
+import { NAV, navIcon, navLabel, TEATRO_MENU_GROUPS, type NavEntry } from "./components/shell/navModel";
 import { useAppearanceAttrs } from "./components/shell/useDesign";
 import { applyAppearance } from "./utils/design";
 import type {
@@ -77,6 +81,7 @@ import type {
   ChatConversationItem,
   ChatHistoryResponse,
   ChatMessageRecord,
+  DesignBase,
   DesignId,
   DrawerKind,
   FinancesDashboardResponse,
@@ -180,9 +185,9 @@ const PAGE_TABS: ReadonlyArray<{ id: AppPage; label: string; icon: React.Compone
 const LOCATION_SYNC_MS = 30 * 60 * 1000;
 
 /** Ancho por defecto del escenario por diseño: Teatro 34 %, Visión ≈ 36 %, Juguete 5fr/7fr (41,7 %). */
-const STAGE_DEFAULT_PCT: Record<DesignId, number> = { teatro: 34, vision: 36, juguete: 41.7 };
-const stageWidthKey = (d: DesignId) => (d === "teatro" ? "ian_stage_width_pct" : `ian_stage_width_pct.${d}`);
-function readStageWidth(d: DesignId): number {
+const STAGE_DEFAULT_PCT: Record<DesignBase, number> = { teatro: 34, vision: 36, juguete: 41.7 };
+const stageWidthKey = (d: DesignBase) => (d === "teatro" ? "ian_stage_width_pct" : `ian_stage_width_pct.${d}`);
+function readStageWidth(d: DesignBase): number {
   try {
     const raw = window.localStorage.getItem(stageWidthKey(d));
     const parsed = raw ? Number(raw) : STAGE_DEFAULT_PCT[d];
@@ -487,9 +492,9 @@ export function App() {
   const agentLife = useAgentLife();
   const [swarmLanesOk, setSwarmLanesOk] = useState(false);
   const [swarmRoles, setSwarmRoles] = useState<string[]>([]);
-  const { design, theme: themeId } = useAppearanceAttrs();
+  const { design, designId, skin, theme: themeId } = useAppearanceAttrs();
   // Ancho del escenario (% del área de trabajo): cada diseño tiene su valor por defecto y lo recuerda aparte.
-  const [stageWidths, setStageWidths] = useState<Record<DesignId, number>>(() => ({
+  const [stageWidths, setStageWidths] = useState<Record<DesignBase, number>>(() => ({
     teatro: readStageWidth("teatro"),
     vision: readStageWidth("vision"),
     juguete: readStageWidth("juguete"),
@@ -1847,11 +1852,14 @@ export function App() {
       onFallback={() => { leaveCall(); void startLiveCall(); }} />;
   }
 
+  const SkinPageIcon = navIcon(NAV[page], design);
+
   return (
     <PopoutProvider value={popOut}>
     <div className="app-root relative h-dvh w-screen overflow-hidden flex flex-col">
       {/* Warm atmospheric spotlight layer */}
       <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
+      {skin && <SkinBackdrop skin={skin} onStage={page === "chat"} busy={isBusyState} calm={agentLife.effective === "off"} />}
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
       {/* Phone header: one row under the notch (safe-area) */}
@@ -1880,6 +1888,7 @@ export function App() {
       {design !== "teatro" && (
         <DesktopNav
           design={design}
+          designId={designId}
           theme={themeId}
           page={page}
           openDrawer={openDrawer}
@@ -1888,7 +1897,7 @@ export function App() {
           avatarState={avatarState}
           onNavigate={handleNavigate}
           onSearch={() => setPaletteOpen(true)}
-          onSetTheme={(t) => void handleSetAppearance(design, t)}
+          onSetTheme={(t) => void handleSetAppearance(designId, t)}
           onPopOut={wins.enabled ? popOut : undefined}
         />
       )}
@@ -2009,6 +2018,20 @@ export function App() {
       )}
 
       {/* Main Split Workspace: Resizable Left Living Fleet Stage + Central Hero Chat Column */}
+      {skin && page !== "chat" && (
+        <div className="skin-titlebar skin-titlebar--page hidden md:flex">
+          <SkinPageIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="skin-titlebar__text">{navLabel(NAV[page], design)}</span>
+          {wins.enabled && (page === "notes" || page === "system") && (
+            <button type="button" className="skin-caption" aria-label={`Sacar ${navLabel(NAV[page], design)} a ventana`} title="Sacar a ventana" onClick={() => popOut(page)}>
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+          <button type="button" className="skin-caption skin-caption--close" aria-label="Cerrar y volver al chat" title="Cerrar" onClick={() => setPage("chat")}>
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
       {page === "agents" && (
         <Suspense fallback={<div className="flex-1" />}>
           <AgentsPage
@@ -2171,6 +2194,22 @@ export function App() {
           className={`chat-section flex-1 min-w-0 min-h-0 flex ${isResizingStage ? "pointer-events-none select-none" : ""}`}
         >
           <div className="chat-shell flex-1 min-w-0 min-h-0 flex flex-col">
+          {skin && (
+            <div className="skin-titlebar hidden md:flex">
+              <Mola role="orchestrator" size={20} mini />
+              <span className="skin-titlebar__text">Conversación con Ian</span>
+              <button
+                type="button"
+                className="skin-caption"
+                aria-pressed={stageWidthPct <= 22}
+                aria-label={stageWidthPct <= 22 ? "Restaurar el tamaño del chat" : "Ampliar el chat"}
+                title={stageWidthPct <= 22 ? "Restaurar" : "Ampliar"}
+                onClick={() => setStageWidthPct((p) => (p <= 22 ? STAGE_DEFAULT_PCT[design] : 20))}
+              >
+                {stageWidthPct <= 22 ? <Copy className="w-3.5 h-3.5" aria-hidden="true" /> : <Square className="w-3 h-3" aria-hidden="true" />}
+              </button>
+            </div>
+          )}
           <div className="chat-bar max-w-3xl mx-auto w-full px-4 sm:px-8 pt-2.5 pb-1.5 hidden md:flex items-center justify-between gap-2 text-[11px] text-fg-2 border-b border-fg/5 shrink-0">
             <div className="relative flex items-center gap-1.5 min-w-0">
               <button
@@ -2618,7 +2657,7 @@ export function App() {
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
-        design={design}
+        design={designId}
         theme={themeId}
         conversations={conversations}
         activeSessionId={activeSessionId}

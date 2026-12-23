@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Bell, Check, ChevronDown, MoreHorizontal, Search } from "lucide-react";
-import type { AvatarState, DesignId, DrawerKind, ThemeId } from "../../types";
+import type { AvatarState, DesignBase, DesignId, DrawerKind, ThemeId } from "../../types";
 import { fetchServerLocation } from "../../utils/clientLocation";
 import { themesOf, themeMeta } from "../../utils/design";
 import type { AppPage } from "../../utils/route";
@@ -20,7 +20,9 @@ const STATE_TEXT: Partial<Record<AvatarState, string>> = {
 };
 
 export interface DesktopNavProps {
-  design: Exclude<DesignId, "teatro">;
+  design: Exclude<DesignBase, "teatro">;
+  /** Diseño elegido (puede ser una piel): decide qué temas ofrece el selector rápido. */
+  designId: DesignId;
   theme: ThemeId;
   page: AppPage;
   openDrawer: DrawerKind | null;
@@ -81,7 +83,7 @@ export const BellButton: React.FC<{ unread: number; active: boolean; onClick: ()
 
 /** Menú «Más»: lo técnico y lo raro. Se abre a la derecha del dock (Visión) o debajo de la píldora (Juguete). */
 const MoreMenu: React.FC<{
-  design: Exclude<DesignId, "teatro">;
+  design: Exclude<DesignBase, "teatro">;
   page: AppPage;
   openDrawer: DrawerKind | null;
   unread: number;
@@ -219,7 +221,7 @@ const MoreMenu: React.FC<{
 };
 
 /** Cuatro muestras del diseño actual (acceso rápido de tema, estilo Visión). */
-const ThemeSwatches: React.FC<{ design: Exclude<DesignId, "teatro">; theme: ThemeId; onSetTheme: (t: ThemeId) => void }> = ({
+const ThemeSwatches: React.FC<{ design: DesignId; theme: ThemeId; onSetTheme: (t: ThemeId) => void }> = ({
   design,
   theme,
   onSetTheme,
@@ -242,7 +244,7 @@ const ThemeSwatches: React.FC<{ design: Exclude<DesignId, "teatro">; theme: Them
 );
 
 /** Selector rápido de tema (estilo Juguete): un botón con el tema actual y un menú. */
-const ThemeMenu: React.FC<{ design: Exclude<DesignId, "teatro">; theme: ThemeId; onSetTheme: (t: ThemeId) => void }> = ({
+const ThemeMenu: React.FC<{ design: DesignId; theme: ThemeId; onSetTheme: (t: ThemeId) => void }> = ({
   design,
   theme,
   onSetTheme,
@@ -324,6 +326,7 @@ const SearchButton: React.FC<{ onSearch: () => void; label: string }> = ({ onSea
 /** Navegación de escritorio de Visión (dock lateral + píldoras) y de Juguete (píldora de pestañas). */
 export const DesktopNav: React.FC<DesktopNavProps> = ({
   design,
+  designId,
   theme,
   page,
   openDrawer,
@@ -377,7 +380,7 @@ export const DesktopNav: React.FC<DesktopNavProps> = ({
           <SearchButton onSearch={onSearch} label="Buscar" />
           {bell}
           <BrowserStatusPill />
-          <ThemeSwatches design={design} theme={theme} onSetTheme={onSetTheme} />
+          <ThemeSwatches design={designId} theme={theme} onSetTheme={onSetTheme} />
         </div>
 
         <nav aria-label="Páginas" className="vz-dock glass-pill">
@@ -416,7 +419,7 @@ export const DesktopNav: React.FC<DesktopNavProps> = ({
         <BrowserStatusPill />
         <SearchButton onSearch={onSearch} label="Busca o pide algo" />
         {bell}
-        <ThemeMenu design={design} theme={theme} onSetTheme={onSetTheme} />
+        <ThemeMenu design={designId} theme={theme} onSetTheme={onSetTheme} />
       </div>
     </header>
   );

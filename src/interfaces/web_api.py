@@ -61,6 +61,8 @@ _DESIGN_THEMES: dict[str, tuple[str, ...]] = {
     "teatro": ("dark", "light"),
     "vision": ("alba", "medianoche", "aurora", "salvia"),
     "juguete": ("crema", "tinta", "caramelo", "mono"),
+    "aero": ("pradera", "boreal"),
+    "dorfic": ("estudio", "acero"),
 }
 _DEFAULT_DESIGN = "teatro"
 _VALID_DESIGNS = set(_DESIGN_THEMES)
@@ -1463,7 +1465,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
             if patch.design is not None and patch.design not in _VALID_DESIGNS:
                 raise HTTPException(
                     status_code=400,
-                    detail="Diseño inválido (usa 'teatro', 'vision' o 'juguete').",
+                    detail="Diseño inválido (usa uno de: " + ", ".join(_DESIGN_THEMES) + ").",
                 )
             if patch.theme is not None and patch.theme not in _VALID_THEMES:
                 raise HTTPException(

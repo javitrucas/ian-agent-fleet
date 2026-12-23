@@ -3,14 +3,15 @@
  *
  * Contrato (docs/rediseno-vision-juguete.md): el diseño y el tema se guardan en el servidor
  * (`/api/settings`) y se reflejan en `<html>` con tres atributos:
- *   data-design = teatro | vision | juguete
+ *   data-design = teatro | vision | juguete (la estructura: maquetación y componentes)
+ *   data-skin   = aero | dorfic (opcional: piel sobre la estructura de Juguete; ver SKIN_BASE)
  *   data-theme  = el tema dentro de ese diseño (dark, light, alba, medianoche…)
  *   data-scheme = light | dark (esquema de color efectivo; lo que antes era data-theme="light")
  *
  * Este mapa debe coincidir con `_DESIGN_THEMES` de `src/interfaces/web_api.py` y con el script
  * en línea de `web/index.html` (que aplica la caché antes del primer pintado).
  */
-import type { ColorScheme, DesignId, ThemeId } from "../types";
+import type { ColorScheme, DesignBase, DesignId, SkinId, ThemeId } from "../types";
 
 export interface ThemeMeta {
   id: ThemeId;
@@ -133,7 +134,65 @@ export const DESIGNS: DesignMeta[] = [
       },
     ],
   },
+  {
+    id: "aero",
+    name: "Aero",
+    description: "Cristal, gel y burbujas, como en 2007.",
+    themes: [
+      {
+        id: "pradera",
+        name: "Pradera",
+        description: "Cielo azul, hierba y ventanas de cristal.",
+        scheme: "light",
+        themeColor: "#2f7fd0",
+        swatch: { canvas: "#4aa3ea", surface: "#f6fbff", ink: "#0a2a43", accent: "#1f74be", accent2: "#7ed321" },
+      },
+      {
+        id: "boreal",
+        name: "Boreal",
+        description: "Aurora verde y cristal negro.",
+        scheme: "dark",
+        themeColor: "#04202b",
+        swatch: { canvas: "#043b48", surface: "#0a2833", ink: "#eefcff", accent: "#35d6c3", accent2: "#b6f04a" },
+      },
+    ],
+  },
+  {
+    id: "dorfic",
+    name: "DORFic",
+    description: "Blanco, acero y naranja: futuro de oficina.",
+    themes: [
+      {
+        id: "estudio",
+        name: "Estudio",
+        description: "Plástico blanco con circuitos naranjas.",
+        scheme: "light",
+        themeColor: "#eef0f2",
+        swatch: { canvas: "#e8ebee", surface: "#ffffff", ink: "#1f2327", accent: "#ff8a00", accent2: "#8d959d" },
+      },
+      {
+        id: "acero",
+        name: "Acero",
+        description: "Grafito cepillado y naranja encendido.",
+        scheme: "dark",
+        themeColor: "#1b1d20",
+        swatch: { canvas: "#191b1e", surface: "#2a2d31", ink: "#f5f5f3", accent: "#ff8a00", accent2: "#8d959d" },
+      },
+    ],
+  },
 ];
+
+/** Diseños que son una piel sobre la estructura de otro. */
+const SKIN_BASE: Record<SkinId, DesignBase> = { aero: "juguete", dorfic: "juguete" };
+
+export function isSkinId(v: unknown): v is SkinId {
+  return v === "aero" || v === "dorfic";
+}
+
+/** Estructura que usa un diseño (la suya, salvo en las pieles). */
+export function baseOf(design: DesignId): DesignBase {
+  return isSkinId(design) ? SKIN_BASE[design] : design;
+}
 
 export const DEFAULT_DESIGN: DesignId = "teatro";
 export const DEFAULT_THEME: ThemeId = "dark";
@@ -202,7 +261,9 @@ export function applyAppearance(design: unknown, theme: unknown): { design: Desi
   const r = resolveAppearance(design, theme);
   const meta = themeMeta(r.design, r.theme);
   const el = document.documentElement;
-  el.setAttribute("data-design", r.design);
+  el.setAttribute("data-design", baseOf(r.design));
+  if (isSkinId(r.design)) el.setAttribute("data-skin", r.design);
+  else el.removeAttribute("data-skin");
   el.setAttribute("data-theme", r.theme);
   el.setAttribute("data-scheme", meta.scheme);
   const tag = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

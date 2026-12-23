@@ -1,16 +1,22 @@
 import { useEffect, useState } from "react";
-import type { ColorScheme, DesignId, ThemeId } from "../../types";
-import { isDesignId } from "../../utils/design";
+import type { ColorScheme, DesignBase, DesignId, SkinId, ThemeId } from "../../types";
+import { isSkinId } from "../../utils/design";
 
-export function readDesign(): DesignId {
+export function readDesign(): DesignBase {
   if (typeof document === "undefined") return "teatro";
   const d = document.documentElement.dataset.design;
-  return isDesignId(d) ? d : "teatro";
+  return d === "vision" || d === "juguete" ? d : "teatro";
 }
 
-/** Diseño activo (`<html data-design>`): cambia en cuanto se aplica otro. */
-export function useDesign(): DesignId {
-  const [design, setDesign] = useState<DesignId>(readDesign);
+/** Piel activa (`<html data-skin>`): Aero o DORFic; `null` en los demás diseños. */
+export function readSkin(): SkinId | null {
+  const s = typeof document !== "undefined" ? document.documentElement.dataset.skin : undefined;
+  return isSkinId(s) ? s : null;
+}
+
+/** Estructura activa (`<html data-design>`; las pieles usan la de su base): cambia en cuanto se aplica otro. */
+export function useDesign(): DesignBase {
+  const [design, setDesign] = useState<DesignBase>(readDesign);
   useEffect(() => {
     const sync = () => setDesign(readDesign());
     sync();
@@ -21,12 +27,14 @@ export function useDesign(): DesignId {
   return design;
 }
 
-/** Diseño, tema y esquema activos, para selectores rápidos. */
-export function useAppearanceAttrs(): { design: DesignId; theme: ThemeId; scheme: ColorScheme } {
+/** Estructura, diseño elegido (`designId`, incluye pieles), tema y esquema activos. */
+export function useAppearanceAttrs(): { design: DesignBase; designId: DesignId; skin: SkinId | null; theme: ThemeId; scheme: ColorScheme } {
   const read = () => {
     const el = document.documentElement.dataset;
     return {
       design: readDesign(),
+      designId: readSkin() ?? readDesign(),
+      skin: readSkin(),
       theme: (el.theme || "dark") as ThemeId,
       scheme: (el.scheme === "light" ? "light" : "dark") as ColorScheme,
     };
@@ -35,11 +43,11 @@ export function useAppearanceAttrs(): { design: DesignId; theme: ThemeId; scheme
   useEffect(() => {
     const sync = () => {
       const n = read();
-      setV((cur) => (cur.design === n.design && cur.theme === n.theme && cur.scheme === n.scheme ? cur : n));
+      setV((cur) => (cur.designId === n.designId && cur.theme === n.theme && cur.scheme === n.scheme ? cur : n));
     };
     sync();
     const obs = new MutationObserver(sync);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-design", "data-theme", "data-scheme"] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-design", "data-skin", "data-theme", "data-scheme"] });
     return () => obs.disconnect();
   }, []);
   return v;

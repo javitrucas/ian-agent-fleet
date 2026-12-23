@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { DesignId } from "../../types";
+import type { DesignBase as DesignId } from "../../types";
 
 function read(): DesignId {
   const v = typeof document !== "undefined" ? document.documentElement.dataset.design : "";
