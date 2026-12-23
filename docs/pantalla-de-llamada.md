@@ -45,10 +45,12 @@ con MediaPipe, a unas 30 veces por segundo, sin red ni tokens.
 
 | Gesto | Efecto |
 | --- | --- |
-| Pellizcar y mover | Arrastra el panel; en una foto ampliada, la recorre; en un resultado ampliado, lo desplaza |
-| Pellizco corto | Amplía el panel o pulsa el botón que hay debajo; en el fondo, reduce |
-| Pellizcar con las dos manos | Cambia el tamaño, o acerca la foto ampliada |
-| Puño cerrado casi un segundo | Reduce el panel ampliado; si no lo está, lo cierra (nunca la cámara) |
+| Cerrar la mano (o pellizcar) y mover | Arrastra el panel; en una foto ampliada, la recorre; en un resultado ampliado, lo desplaza |
+| Cerrar y abrir enseguida | Amplía el panel o pulsa el botón que hay debajo; en el fondo, reduce |
+| Cerrar las dos manos | Cambia el tamaño, o acerca la foto ampliada |
+
+Se cierra un panel con su botón de cerrar. La mano detectada se dibuja sobre la imagen de la cámara y un aviso dice en cada
+momento qué ve y qué hacer; tras cuatro agarres solo aparece si se pierde la mano.
 
 - `handTracking.ts` interpreta los puntos de la mano sin tocar el DOM; `handPointer.ts` los convierte en eventos de puntero,
   así que los paneles no distinguen una mano de un dedo.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { Camera, Check, ExternalLink, Loader2, RotateCw, ScanSearch, Search, SwitchCamera, X, ZoomIn, ZoomOut } from "lucide-react";
 import { humanToolLabel } from "../../utils/toolLabels";
-import { startHandControl } from "./handControl";
+import { startHandControl, type HandsSeen } from "./handControl";
 import { detectObjects } from "./objectDetector";
 import { ArtifactContent, BrowserContent, CameraContent, PhotoContent, ResultsContent } from "./StageContents";
 import { StagePanel } from "./StagePanel";
@@ -15,11 +15,19 @@ interface Step { id: string; tool: string; status: "active" | "done" | "error" }
 type StageMessage = Record<string, any>;
 
 const CAPTURE_SIDE = 1280;
-const GESTURE_HINTS: Record<Exclude<GestureState, "off">, string> = {
+const GESTURE_HINTS = {
   loading: "Preparando el control con gestos…",
-  on: "Pellizca para coger un panel o, si sueltas enseguida, ampliarlo. Con las dos manos cambias su tamaño. El puño cerrado lo reduce o lo cierra.",
   error: "Este navegador no puede seguir las manos. La pantalla táctil y la voz funcionan igual.",
 };
+
+/** Lo que toca hacer ahora mismo, según lo que ve la cámara. */
+const HAND_HINTS: Record<HandsSeen, string> = {
+  none: "No veo tu mano. Levántala abierta delante de la cámara.",
+  open: "Te veo la mano. Llévala hasta un panel y ciérrala para agarrarlo.",
+  holding: "Agarrado. Mueve el puño para arrastrar; abre la mano para soltar. Si abres enseguida, se amplía.",
+};
+/** Agarres hasta dar por aprendido el gesto y dejar de guiar. */
+const LEARNT = 4;
 
 function toBlob(source: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, type = "image/jpeg"): Promise<Blob> {
   const fit = Math.min(1, CAPTURE_SIDE / Math.max(sw, sh));
@@ -88,7 +96,9 @@ export function useCallStage(send: (message: object) => void): {
   const [mirrored, setMirrored] = useState(false);
   const [detect, setDetect] = useState(true);
   const [gestures, setGestures] = useState<GestureState>("off");
-  const [hint, setHint] = useState(false);
+  const [seen, setSeen] = useState<HandsSeen>("none");
+  const [grabs, setGrabs] = useState(0);
+  const [errorShown, setErrorShown] = useState(false);
   const [askedFor, setAskedFor] = useState<"camera" | "gestures">("camera");
   const [flash, setFlash] = useState(0);
   const [steps, setSteps] = useState<Step[]>([]);
@@ -100,6 +110,7 @@ export function useCallStage(send: (message: object) => void): {
   const cameraRun = useRef(0);
   const layerEl = useRef<HTMLDivElement | null>(null);
   const handsEl = useRef<HTMLDivElement | null>(null);
+  const sketch = useRef<HTMLCanvasElement | null>(null);
   const mirroredRef = useRef(mirrored);
   mirroredRef.current = mirrored;
   const sendRef = useRef(send);
@@ -174,16 +185,18 @@ export function useCallStage(send: (message: object) => void): {
   const following = camera === "on" && (gestures === "loading" || gestures === "on");
   useEffect(() => {
     if (!following || !layerEl.current || !handsEl.current) return;
+    setSeen("none");
+    setGrabs(0);
     return startHandControl({
-      layer: layerEl.current, host: handsEl.current, video: () => video.current, mirrored: () => mirroredRef.current,
-      onReady: () => setGestures("on"), onError: () => setGestures("error"),
+      layer: layerEl.current, host: handsEl.current, video: () => video.current, sketch: () => sketch.current, mirrored: () => mirroredRef.current,
+      onReady: () => setGestures("on"), onSeen: setSeen, onGrab: () => setGrabs((n) => n + 1), onError: () => setGestures("error"),
     });
   }, [following]);
 
   useEffect(() => {
-    setHint(gestures !== "off");
-    if (gestures !== "on" && gestures !== "error") return;
-    const timer = setTimeout(() => setHint(false), gestures === "on" ? 11000 : 6000);
+    setErrorShown(gestures === "error");
+    if (gestures !== "error") return;
+    const timer = setTimeout(() => setErrorShown(false), 6000);
     return () => clearTimeout(timer);
   }, [gestures]);
 
@@ -353,8 +366,12 @@ export function useCallStage(send: (message: object) => void): {
     </div>
   );
 
+  // Al aprender el gesto se deja de guiar, pero siempre se avisa si se pierde la mano.
+  const hint = gestures === "on" ? (grabs < LEARNT || seen === "none") && HAND_HINTS[seen]
+    : gestures === "loading" ? GESTURE_HINTS.loading : errorShown && GESTURE_HINTS.error;
+
   const layer = (
-    <div ref={layerEl} className="hud-layer">
+    <div ref={layerEl} className="hud-layer" data-hands={gestures === "on" || undefined}>
       <svg width="0" height="0" aria-hidden="true"><filter id="hud-sharpen"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" /></filter></svg>
       {state.focused !== null && <div className="hud-scrim" onClick={() => dispatch({ type: "focus", n: null })} />}
       {state.panels.map((p) => {
@@ -368,14 +385,14 @@ export function useCallStage(send: (message: object) => void): {
             {p.kind === "artifact" && <ArtifactContent panel={p} focused={focused} docTheme={doc.theme || "dark"} docScheme={doc.scheme || "dark"} />}
             {p.kind === "results" && <ResultsContent panel={p} />}
             {p.kind === "browser" && <BrowserContent sessionId={p.sessionId ?? ""} />}
-            {p.kind === "camera" && <CameraContent stream={stream} mirrored={mirrored} videoRef={video} detect={detect && gestures !== "loading" && gestures !== "on"} />}
+            {p.kind === "camera" && <CameraContent stream={stream} mirrored={mirrored} videoRef={video} sketchRef={sketch} detect={detect && gestures !== "loading" && gestures !== "on"} />}
           </StagePanel>
         );
       })}
       <div ref={handsEl} className="hud-hands" aria-hidden="true" />
-      {hint && gestures !== "off" && (
+      {hint && (
         <p className="hud-hint" role="status">
-          {gestures === "loading" && <Loader2 aria-hidden="true" />}{GESTURE_HINTS[gestures]}
+          {gestures === "loading" && <Loader2 aria-hidden="true" />}{hint}
         </p>
       )}
       {flash > 0 && <div key={flash} className="hud-flash" aria-hidden="true" />}

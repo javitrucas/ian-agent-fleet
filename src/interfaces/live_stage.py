@@ -667,8 +667,8 @@ class LiveStage:
             await self._open_camera(purpose="gestures")
         await self.send({"event": "gestures", "active": True})
         return {"estado": (
-            "Activando los gestos; la pantalla avisa cuando estén listos. Pellizcar y mover arrastra, un pellizco corto amplía, "
-            "pellizcar con las dos manos agranda y el puño cerrado un segundo reduce o cierra."
+            "Activando los gestos; la pantalla avisa cuando estén listos. Con la mano levantada ante la cámara, cerrarla sobre un panel "
+            "lo agarra y moverla lo arrastra; cerrar y abrir enseguida lo amplía o pulsa un botón; cerrar las dos manos cambia el tamaño."
         )}
 
     async def _open_camera(self, **ask: str) -> int:

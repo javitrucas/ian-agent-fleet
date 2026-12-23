@@ -1,25 +1,30 @@
-/** De los 21 puntos de cada mano a un cursor con pellizco y puño. Sin DOM: solo números. */
+/** De los 21 puntos de cada mano a un cursor que agarra. Sin DOM: solo números. */
 export type Landmarks = [number, number][];
+
+/** Huesos para dibujar la mano: pares de puntos. */
+export const BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
+];
 
 export interface Hand {
   id: number;
   /** Posición en pantalla, de 0 a 1. */
   x: number;
   y: number;
-  pinching: boolean;
-  fist: boolean;
+  /** Mano cerrada o pellizcando: las dos cosas agarran, porque cada persona hace una. */
+  holding: boolean;
 }
 
 /** Zona de la imagen que recorre toda la pantalla: así se llega a las esquinas sin sacar la mano del encuadre. */
-const REGION = { left: 0.15, right: 0.85, top: 0.2, bottom: 0.78 };
-const PINCH_ON = 0.28;
+const REGION = { left: 0.2, right: 0.8, top: 0.25, bottom: 0.8 };
+const PINCH_ON = 0.32;
 const PINCH_OFF = 0.42;
-const FIST_FRAMES = 2;
-const LOST_MS = 250;
-/** Cerrar la mano mueve el cursor: vale el sitio al que apuntaba justo antes. */
-const REWIND_MS = 200;
+const LOST_MS = 350;
 const SAME_HAND = 0.3;
 const [WRIST, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, PINKY_MCP] = [0, 4, 5, 8, 9, 17];
+/** Los nudillos: a diferencia de los dedos, casi no se mueven al cerrar la mano, y el cursor no salta. */
+const KNUCKLES = [5, 9, 13, 17];
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
@@ -44,7 +49,6 @@ export function readPose(hand: Landmarks, aspect: number) {
   return {
     palm, folded,
     gap: d(THUMB_TIP, INDEX_TIP) / palm,
-    closed: folded === 4 && d(INDEX_TIP, WRIST) < 1.15 * d(INDEX_MCP, WRIST),
   };
 }
 
@@ -53,8 +57,8 @@ interface Tracked extends Hand {
   seen: number;
   smoothX: Smooth;
   smoothY: Smooth;
-  closedFrames: number;
-  trail: { at: number; x: number; y: number }[];
+  /** Fotogramas seguidos en los que la mano parece haber cambiado entre abierta y cerrada. */
+  changing: number;
 }
 
 export class HandTracker {
@@ -89,39 +93,30 @@ export class HandTracker {
     for (const points of fresh) {
       if (used.has(points)) continue;
       const hand: Tracked = {
-        id: this.nextId++, x: 0, y: 0, pinching: false, fist: false, palm: points[MIDDLE_MCP], seen: now,
-        smoothX: new Smooth(), smoothY: new Smooth(), closedFrames: 0, trail: [],
+        id: this.nextId++, x: 0, y: 0, holding: false, palm: points[MIDDLE_MCP], seen: now,
+        smoothX: new Smooth(), smoothY: new Smooth(), changing: 0,
       };
       this.read(hand, points, view, now);
       this.hands.push(hand);
     }
-    return this.hands.map(({ id, x, y, pinching, fist }) => ({ id, x, y, pinching, fist }));
+    return this.hands.map(({ id, x, y, holding }) => ({ id, x, y, holding }));
   }
 
   private read(hand: Tracked, points: Landmarks, { aspect, mirrored }: { aspect: number; mirrored: boolean }, now: number) {
     const dt = (now - hand.seen) / 1000;
     hand.seen = now;
     hand.palm = points[MIDDLE_MCP];
-    const pose = readPose(points, aspect);
-    hand.closedFrames = pose.closed && !hand.pinching ? hand.closedFrames + 1 : 0;
-    const wasFist = hand.fist;
-    hand.fist = wasFist ? pose.folded >= 3 : hand.closedFrames >= FIST_FRAMES;
-    // Mientras parece un puño no se empieza un pellizco, pero un pellizco en marcha nunca pasa a puño.
-    hand.pinching = !hand.fist && (hand.pinching ? pose.gap < PINCH_OFF : pose.gap < PINCH_ON && !pose.closed);
-
-    const rawX = (points[THUMB_TIP][0] + points[INDEX_TIP][0]) / 2;
-    const rawY = (points[THUMB_TIP][1] + points[INDEX_TIP][1]) / 2;
-    const x = hand.smoothX.next(clamp(((mirrored ? 1 - rawX : rawX) - REGION.left) / (REGION.right - REGION.left)), dt);
-    const y = hand.smoothY.next(clamp((rawY - REGION.top) / (REGION.bottom - REGION.top)), dt);
-    if (hand.fist) {
-      if (!wasFist) {
-        const before = hand.trail.filter(({ at }) => at <= now - REWIND_MS).pop() ?? hand.trail[0];
-        if (before) [hand.x, hand.y] = [before.x, before.y];
-        hand.trail = [];
-      }
-      return;
+    const { gap, folded } = readPose(points, aspect);
+    const holding = hand.holding ? gap < PINCH_OFF || folded >= 3 : gap < PINCH_ON || folded === 4;
+    // Dos fotogramas seguidos: uno suelto suele ser un error de lectura.
+    hand.changing = holding === hand.holding ? 0 : hand.changing + 1;
+    if (hand.changing >= 2) {
+      hand.holding = holding;
+      hand.changing = 0;
     }
-    [hand.x, hand.y] = [x, y];
-    hand.trail = [...hand.trail.filter(({ at }) => at > now - 600), { at: now, x, y }];
+    const middle = (axis: 0 | 1) => KNUCKLES.reduce((sum, i) => sum + points[i][axis], 0) / KNUCKLES.length;
+    const rawX = middle(0);
+    hand.x = hand.smoothX.next(clamp(((mirrored ? 1 - rawX : rawX) - REGION.left) / (REGION.right - REGION.left)), dt);
+    hand.y = hand.smoothY.next(clamp((middle(1) - REGION.top) / (REGION.bottom - REGION.top)), dt);
   }
 }

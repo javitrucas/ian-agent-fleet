@@ -128,6 +128,8 @@ html[data-design="juguete"] .live-call-stage {
 .hud-doing { padding: 7px 2px 0; font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .hud-camera { position: relative; margin-inline: auto; width: min(100%, calc(var(--h) * var(--ratio))); aspect-ratio: var(--ratio); background: #000; }
+.hud-camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--hud); }
+.hud-camera canvas[data-mirrored] { transform: scaleX(-1); }
 .hud-camera video { width: 100%; height: 100%; }
 .hud-camera video[data-mirrored] { transform: scaleX(-1); }
 .hud-note { position: absolute; inset: auto 0 0; padding: 6px 8px; font-size: .75rem; background: rgba(0, 0, 0, .72); }
@@ -141,10 +143,12 @@ html[data-design="juguete"] .live-call-stage {
 .hud-answer { max-width: min(68ch, var(--w)); max-height: 5.2em; margin-inline: auto; padding: 8px 4px 2px; overflow-y: auto; font-size: .88rem; line-height: 1.5; touch-action: pan-y; }
 
 /* Manos: el punto sigue los dedos y el anillo se llena mientras se mantiene el puño */
-.hud-hand { --held: 0; position: fixed; top: 0; left: 0; z-index: 9600; pointer-events: none; will-change: transform; }
+.hud-hand { position: fixed; top: 0; left: 0; z-index: 9600; pointer-events: none; will-change: transform; }
 .hud-hand i { position: absolute; top: -17px; left: -17px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--hud); background: rgba(10, 9, 14, .42); box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), 0 0 18px color-mix(in srgb, var(--hud) 45%, transparent); transition: transform 130ms var(--ease-out, ease-out), background-color 130ms; animation: hud-fade 160ms ease-out; }
-.hud-hand[data-pose="pinch"] i { transform: scale(.56); background: var(--hud); }
-.hud-hand[data-pose="fist"] i { transform: scale(1.35); background: conic-gradient(var(--hud) calc(var(--held) * 1turn), rgba(10, 9, 14, .55) 0); }
+.hud-hand[data-pose="hold"] i { transform: scale(.56); background: var(--hud); }
+/* Con las manos en el aire se apunta peor: botones más grandes */
+.hud-layer[data-hands] .hud-head { height: 48px; }
+.hud-layer[data-hands] .hud-head button { width: 44px; height: 44px; }
 .hud-panel[data-aim] .hud-frame { outline: 2px solid var(--hud); outline-offset: 3px; }
 .hud-layer button[data-aim] { background: color-mix(in srgb, var(--hud) 32%, transparent); }
 .hud-ask .hud-yes[data-aim] { background: var(--hud); }

@@ -1,17 +1,21 @@
 import type { Hand } from "./handTracking";
 
-const DEAD_ZONE = 26;
+const DEAD_ZONE = 34;
+/** Al cerrar la mano el cursor se mueve un poco: hasta que se asienta no cuenta como arrastre. */
+const SETTLE_MS = 300;
 const TAP_MS = 900;
-const FIST_MS = 900;
-const BUTTON_SLIP = 40;
+const BUTTON_SLIP = 45;
+/** Los botones atraen el cursor: en el aire no se afina como con un dedo. */
+const BUTTON_REACH = 14;
 const FOLLOW_MS = 45;
 /** Lejos de los identificadores que reparte el navegador a ratones y dedos. */
 const POINTER_ID = 90000;
 
+interface Anchor { restX: number; restY: number; since: number }
 type Hold =
-  | { kind: "panel"; panel: Element; x: number; y: number; slipX: number; slipY: number; free: boolean; since: number }
+  | Anchor & { kind: "panel"; panel: Element; x: number; y: number; slipX: number; slipY: number; free: boolean }
   | { kind: "scroll"; box: Element; y: number }
-  | { kind: "press"; target: HTMLElement; x: number; y: number };
+  | Anchor & { kind: "press"; target: HTMLElement };
 
 interface Cursor {
   hand: Hand;
@@ -19,10 +23,8 @@ interface Cursor {
   x: number;
   y: number;
   hold: Hold | null;
-  pinched: boolean;
+  held: boolean;
   aim: Element | null;
-  fist: { panel: Element; since: number } | null;
-  fistUsed: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ export class HandPointer {
   private raf = 0;
   private last = performance.now();
 
-  constructor(private layer: HTMLElement, private host: HTMLElement) {
+  constructor(private layer: HTMLElement, private host: HTMLElement, private onGrab?: () => void) {
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -52,7 +54,7 @@ export class HandPointer {
       el.append(document.createElement("i"));
       this.host.append(el);
       this.cursors.set(hand.id, {
-        hand, el, x: hand.x * innerWidth, y: hand.y * innerHeight, hold: null, pinched: false, aim: null, fist: null, fistUsed: false,
+        hand, el, x: hand.x * innerWidth, y: hand.y * innerHeight, hold: null, held: false, aim: null,
       });
     }
   }
@@ -76,14 +78,13 @@ export class HandPointer {
       const { hand } = cursor;
       cursor.x += (hand.x * innerWidth - cursor.x) * blend;
       cursor.y += (hand.y * innerHeight - cursor.y) * blend;
-      if (hand.pinching && !cursor.pinched) this.grab(cursor, now);
-      else if (hand.pinching) this.drag(cursor);
-      else if (cursor.pinched) this.release(cursor, false, now);
-      cursor.pinched = hand.pinching;
+      if (hand.holding && !cursor.held) this.grab(cursor, now);
+      else if (hand.holding) this.drag(cursor, now);
+      else if (cursor.held) this.release(cursor, false, now);
+      cursor.held = hand.holding;
       if (!cursor.hold) this.aim(cursor, this.under(cursor.x, cursor.y));
-      this.squeeze(cursor, now);
       cursor.el.style.transform = `translate(${cursor.x.toFixed(1)}px, ${cursor.y.toFixed(1)}px)`;
-      cursor.el.dataset.pose = hand.fist ? "fist" : hand.pinching ? "pinch" : "open";
+      cursor.el.dataset.pose = hand.holding ? "hold" : "open";
     }
     this.raf = requestAnimationFrame(this.frame);
   };
@@ -92,7 +93,16 @@ export class HandPointer {
   private under(x: number, y: number): HTMLElement | null {
     const hit = document.elementFromPoint(x, y);
     if (!hit || !this.layer.contains(hit)) return null;
-    return hit.closest<HTMLElement>("button:not(:disabled), .hud-panel, .hud-scrim");
+    const target = hit.closest<HTMLElement>("button:not(:disabled), .hud-panel, .hud-scrim");
+    if (!target?.matches(".hud-panel")) return target;
+    let near: HTMLElement | null = null;
+    let best = BUTTON_REACH;
+    for (const button of target.querySelectorAll<HTMLElement>(".hud-head button, .hud-tools button:not(:disabled)")) {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+      if (away < best) [near, best] = [button, away];
+    }
+    return near ?? target;
   }
 
   private aim(cursor: Cursor, target: Element | null) {
@@ -116,8 +126,9 @@ export class HandPointer {
     const target = partner?.hold?.kind === "panel" ? partner.hold.panel as HTMLElement : this.under(x, y);
     if (!target) return;
     this.aim(cursor, target);
+    this.onGrab?.();
     if (!target.matches(".hud-panel")) {
-      cursor.hold = { kind: "press", target, x, y };
+      cursor.hold = { kind: "press", target, restX: x, restY: y, since: now };
       return;
     }
     const scroller = target.matches("[data-focused]") ? target.querySelector(".hud-artifact, .hud-results") : null;
@@ -126,8 +137,14 @@ export class HandPointer {
       return;
     }
     if (partner?.hold?.kind === "panel") this.unstick(partner, partner.hold);
-    cursor.hold = { kind: "panel", panel: target, x, y, slipX: 0, slipY: 0, free: Boolean(partner), since: now };
-    this.send("pointerdown", target, cursor, x, y);
+    this.hold(cursor, target, Boolean(partner), now);
+  }
+
+  private hold(cursor: Cursor, panel: HTMLElement, free: boolean, now: number) {
+    const { x, y } = cursor;
+    this.aim(cursor, panel);
+    cursor.hold = { kind: "panel", panel, x, y, slipX: 0, slipY: 0, free, restX: x, restY: y, since: now };
+    this.send("pointerdown", panel, cursor, x, y);
   }
 
   /** Sale de la zona muerta sin que el panel dé un salto. */
@@ -138,14 +155,20 @@ export class HandPointer {
     hold.slipY = cursor.y - hold.y;
   }
 
-  private drag(cursor: Cursor) {
+  private drag(cursor: Cursor, now: number) {
     const { hold, x, y } = cursor;
     if (hold?.kind === "scroll") {
       hold.box.scrollTop -= y - hold.y;
       hold.y = y;
     }
+    if (hold && hold.kind !== "scroll" && now - hold.since < SETTLE_MS) [hold.restX, hold.restY] = [x, y];
+    if (hold?.kind === "press" && Math.hypot(x - hold.restX, y - hold.restY) > BUTTON_SLIP) {
+      // Cerró la mano sobre un botón pero tira de él: quería agarrar el panel.
+      const panel = hold.target.closest<HTMLElement>(".hud-panel:not([data-focused])");
+      if (panel) this.hold(cursor, panel, true, now);
+    }
     if (hold?.kind !== "panel") return;
-    if (!hold.free && Math.hypot(x - hold.x, y - hold.y) > DEAD_ZONE) this.unstick(cursor, hold);
+    if (!hold.free && Math.hypot(x - hold.restX, y - hold.restY) > DEAD_ZONE) this.unstick(cursor, hold);
     if (hold.free) this.send("pointermove", hold.panel, cursor, x - hold.slipX, y - hold.slipY);
   }
 
@@ -156,35 +179,8 @@ export class HandPointer {
       const still = !hold.free && now - hold.since > TAP_MS;
       this.send(cancelled || still ? "pointercancel" : "pointerup", hold.panel, cursor, x - hold.slipX, y - hold.slipY);
     } else if (hold?.kind === "press" && !cancelled && hold.target.isConnected
-      && (hold.target.matches(".hud-scrim") || Math.hypot(x - hold.x, y - hold.y) < BUTTON_SLIP)) {
+      && (hold.target.matches(".hud-scrim") || Math.hypot(x - hold.restX, y - hold.restY) < BUTTON_SLIP)) {
       hold.target.click();
     }
-  }
-
-  private squeeze(cursor: Cursor, now: number) {
-    if (!cursor.hand.fist) {
-      cursor.fistUsed = false;
-      if (cursor.fist) cursor.el.style.setProperty("--held", "0");
-      cursor.fist = null;
-      return;
-    }
-    if (cursor.fistUsed) return;
-    if (!cursor.fist) {
-      const target = this.under(cursor.hand.x * innerWidth, cursor.hand.y * innerHeight);
-      const panel = target?.matches(".hud-scrim") ? this.layer.querySelector(".hud-panel[data-focused]") : target?.closest(".hud-panel");
-      cursor.fistUsed = !panel || panel.matches('[data-kind="camera"], [data-closing]');
-      if (!cursor.fistUsed && panel) cursor.fist = { panel, since: now };
-      return;
-    }
-    const { panel, since } = cursor.fist;
-    const held = Math.min(1, (now - since) / FIST_MS);
-    cursor.el.style.setProperty("--held", held.toFixed(3));
-    if (held < 1) return;
-    cursor.fistUsed = true;
-    cursor.fist = null;
-    cursor.el.style.setProperty("--held", "0");
-    // Los mismos botones de la cabecera: el primero amplía o reduce y el último cierra.
-    const buttons = panel.querySelectorAll<HTMLElement>(".hud-head button");
-    buttons[panel.matches("[data-focused]") ? 0 : buttons.length - 1]?.click();
   }
 }
