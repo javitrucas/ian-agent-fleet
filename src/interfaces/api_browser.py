@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import base64
+import json
+import time
+from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from src.tools.browser import BrowserService
@@ -83,4 +86,54 @@ def build_browser_router(container: Any) -> APIRouter:
             raise HTTPException(status_code=404, detail="No hay ninguna captura del navegador todavía.")
         return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
+    @router.get("/live")
+    async def live_view(session_id: str = Query(..., min_length=1, max_length=128)) -> StreamingResponse:
+        """SSE of what Elias is doing in this session: page frames and the pointer. View only."""
+        svc = _svc()
+        return StreamingResponse(
+            _live_events(svc, session_id), media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+
     return router
+
+
+_LIVE_POLL_SEC = 0.15
+_LIVE_IDLE_TICK_SEC = 0.6
+_LIVE_KEEPALIVE_SEC = 15.0
+
+
+async def _live_events(svc: BrowserService, session_id: str) -> AsyncIterator[str]:
+    frame_seq = action_seq = -1
+    last_state: tuple[bool, str] | None = None
+    last_sent = last_frame = time.monotonic()
+    svc.live_attach(session_id)
+    try:
+        while True:
+            state = svc.live_state(session_id)
+            if state is None:
+                return
+            event: dict[str, Any] = {}
+            now = time.monotonic()
+            if (state["open"], state["url"]) != last_state:
+                last_state = (state["open"], state["url"])
+                event.update(open=state["open"], url=state["url"])
+            if state["action_seq"] != action_seq:
+                action_seq = state["action_seq"]
+                event["action"] = state["action"]
+            if state["frame"] and state["frame_seq"] != frame_seq:
+                frame_seq, last_frame = state["frame_seq"], now
+                event["frame"] = base64.b64encode(state["frame"]).decode("ascii")
+            if event:
+                last_sent = now
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            elif now - last_sent > _LIVE_KEEPALIVE_SEC:
+                last_sent = now
+                yield ": sigo aquí\n\n"
+            if state["open"] and now - last_frame > _LIVE_IDLE_TICK_SEC:
+                last_frame = now
+                await asyncio.to_thread(svc.live_tick, session_id)
+            await asyncio.sleep(_LIVE_POLL_SEC)
+    finally:
+        # The generator may be closing because the client left: do not await here.
+        asyncio.get_running_loop().run_in_executor(None, svc.live_detach, session_id)

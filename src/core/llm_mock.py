@@ -52,6 +52,7 @@ class MockLLMClient:
         mime_type: str = "image/jpeg",
         prompt: str = "",
         model: str = "gemini-3.1-flash-lite",
+        instruction: str = "",
     ) -> str:
         if not image_bytes:
             return "Imagen vacía."

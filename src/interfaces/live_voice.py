@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from uuid import uuid4
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from google import genai
 from google.genai import types
 
 from src.core.tracing import TurnTracer
+from src.interfaces.live_stage import STAGE_INSTRUCTION, STAGE_TOOL_NAMES, LiveStage, StageHub, install_live_stage, stage_tools
 from src.interfaces.web_security import websocket_authorized
 
 if TYPE_CHECKING:
@@ -29,6 +31,7 @@ _INSTRUCTION = (
     "Si el usuario te vuelve a hablar, contéstale si puedes y no repitas una consulta ya iniciada. "
     "Al recibir el resultado, explica qué ocurrió sin inventar datos ni acciones. "
     "Las confirmaciones se revisan en el chat."
+    + STAGE_INSTRUCTION
 )
 
 
@@ -56,6 +59,7 @@ def _export_voice_trace(
 def install_live_voice(app: FastAPI, container: AppContainer) -> None:
     active_sessions: set[str] = set()
     fleet_jobs: set[asyncio.Task] = set()
+    hub = install_live_stage(app)
 
     @app.websocket("/api/voice/live")
     async def live_voice(socket: WebSocket) -> None:
@@ -80,7 +84,7 @@ def install_live_voice(app: FastAPI, container: AppContainer) -> None:
         connection_trace = _new_trace(session_id)
         try:
             async with asyncio.timeout(600):
-                await run_live_voice(socket, container, session_id, fleet_jobs, call_id)
+                await run_live_voice(socket, container, session_id, fleet_jobs, call_id, hub)
         except WebSocketDisconnect:
             pass
         except Exception as exc:
@@ -106,6 +110,7 @@ def install_live_voice(app: FastAPI, container: AppContainer) -> None:
 
 async def run_live_voice(
     socket: WebSocket, container: AppContainer, session_id: str, fleet_jobs: set[asyncio.Task], call_id: str,
+    hub: StageHub,
 ) -> None:
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
@@ -118,7 +123,7 @@ async def run_live_voice(
             description="Consulta datos personales o actuales, ejecuta una acción o encarga una tarea a la flota.",
             parameters_json_schema={"type": "object", "properties": {}},
             behavior=types.Behavior.NON_BLOCKING,
-        )])],
+        ), *stage_tools()])],
     )
     client = genai.Client(api_key=container.settings.gemini_api_key)
     async with client.aio as aio, aio.live.connect(model=_MODEL, config=config) as live:
@@ -161,6 +166,8 @@ async def run_live_voice(
                 else:
                     await socket.send_json(payload)
 
+        stage = LiveStage(container, hub, send)
+
         async def upload() -> None:
             while True:
                 message = await socket.receive()
@@ -169,12 +176,29 @@ async def run_live_voice(
                 if message.get("text") == "end_audio":
                     await live.send_realtime_input(audio_stream_end=True)
                     continue
+                if message.get("text"):
+                    try:
+                        note = json.loads(message["text"][:65536])
+                    except ValueError:
+                        continue
+                    if isinstance(note, dict):
+                        stage.on_client(note)
+                    continue
                 pcm = message.get("bytes")
                 if pcm and len(pcm) <= 8192 and len(pcm) % 2 == 0:
                     await live.send_realtime_input(audio=types.Blob(data=pcm, mime_type="audio/pcm;rate=16000"))
 
-        async def respond(function_id: str, name: str, request: str) -> None:
+        async def respond(function_id: str, name: str, request: str, args: dict[str, Any]) -> None:
             if function_id in cancelled:
+                return
+            if name in STAGE_TOOL_NAMES:
+                payload, aloud = await stage.handle(name, args)
+                turn_trace.record_span(name=f"live:{name}", kind="tool", agent="orchestrator", start_ms=turn_trace.elapsed_ms())
+                if function_id not in cancelled:
+                    await live.send_tool_response(function_responses=[types.FunctionResponse(
+                        id=function_id, name=name, response=payload,
+                        scheduling=types.FunctionResponseScheduling.WHEN_IDLE if aloud else types.FunctionResponseScheduling.SILENT,
+                    )])
                 return
             if name != "pedir_a_ian" or not request:
                 payload = {"estado": "Pide al usuario que repita la solicitud."}
@@ -183,8 +207,19 @@ async def run_live_voice(
             else:
                 trace = _new_trace(session_id)
                 result = None
+                loop = asyncio.get_running_loop()
+                fleet_events: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+                def on_event(event: dict[str, Any]) -> None:
+                    if event.get("type") in {"artifact", "tool_start", "tool_end"}:
+                        loop.call_soon_threadsafe(fleet_events.put_nowait, event)
+
+                async def show_progress() -> None:
+                    while True:
+                        await stage.on_fleet_event(await fleet_events.get(), session_id)
+
                 job = asyncio.create_task(asyncio.to_thread(
-                    container.orchestrator.handle_user_message, session_id, request, allow_confirmation=False,
+                    container.orchestrator.handle_user_message, session_id, request, on_event, allow_confirmation=False,
                 ))
                 fleet_jobs.add(job)
 
@@ -204,13 +239,19 @@ async def run_live_voice(
                     )
 
                 job.add_done_callback(release)
+                progress: asyncio.Task | None = None
                 try:
                     await send({"event": "working"})
+                    progress = asyncio.create_task(show_progress())
                     result = await asyncio.shield(job)
+                    await stage.show_result(result.visual_artifacts)
                 except (WebSocketDisconnect, OSError):
                     return
                 except Exception:
                     log.exception("Fleet call failed")
+                finally:
+                    if progress is not None:
+                        progress.cancel()
                 if result is None:
                     await send({"event": "work_error"})
                     payload = {"estado": "La consulta no se pudo completar."}
@@ -220,7 +261,8 @@ async def run_live_voice(
                         "event": "result", "agent": agent, "confirmation": bool(result.pending_confirmations),
                         "interrupted": function_id in cancelled,
                     })
-                    payload = {"respuesta": result.reply[:6000], "confirmacion_pendiente": bool(result.pending_confirmations)}
+                    payload = {"respuesta": result.reply[:6000], "confirmacion_pendiente": bool(result.pending_confirmations),
+                               "paneles": stage.describe()}
             if function_id not in cancelled:
                 await live.send_tool_response(function_responses=[
                     types.FunctionResponse(
@@ -238,12 +280,14 @@ async def run_live_voice(
                     if content:
                         if content.interrupted:
                             flush_turn("interrumpido")
+                            stage.ian_spoke()
                             utterance = ""
                             await send({"event": "interrupt"})
                         if content.input_transcription and content.input_transcription.text:
                             fragment = content.input_transcription.text
                             utterance = (utterance + fragment)[-2500:]
                             input_text.append(fragment)
+                            stage.heard_user(fragment)
                             await send({"event": "user", "text": fragment})
                         if content.output_transcription and content.output_transcription.text:
                             output_text.append(content.output_transcription.text)
@@ -262,7 +306,9 @@ async def run_live_voice(
                             if not function.id or not function.name or function.id in handled:
                                 continue
                             handled.add(function.id)
-                            task = asyncio.create_task(respond(function.id, function.name, utterance.strip()))
+                            task = asyncio.create_task(
+                                respond(function.id, function.name, utterance.strip(), dict(function.args or {})),
+                            )
                             response_jobs[function.id] = task
 
                             def remove(done: asyncio.Task, call_id: str = function.id) -> None:
@@ -272,9 +318,11 @@ async def run_live_voice(
                                     log.warning("Live tool response failed: %s", type(done.exception()).__name__)
 
                             task.add_done_callback(remove)
-                            utterance = ""
+                            if function.name not in STAGE_TOOL_NAMES:
+                                utterance = ""
                     if content and content.turn_complete:
                         flush_turn("completado")
+                        stage.ian_spoke()
                         utterance = ""
                         await send({"event": "turn_complete"})
 
