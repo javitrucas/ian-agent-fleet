@@ -1867,7 +1867,8 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 return FileResponse(str(root_file), media_type=media_type, headers=headers)
         index_file = dist_dir / "index.html"
         if index_file.exists():
-            return FileResponse(str(index_file))
+            # Sin esto el navegador decide cuánto la guarda y, tras un despliegue, el móvil sigue con la versión vieja.
+            return FileResponse(str(index_file), headers={"Cache-Control": "no-cache"})
         return HTMLResponse(
             "<html><body style='background:#06080D;color:#E5E7EB;font-family:sans-serif;padding:40px'>"
             "<h2>Ian Web UI aún no compilada</h2>"

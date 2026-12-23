@@ -115,6 +115,8 @@ def test_push_api_and_spa_root_files(tmp_path: Path) -> None:
     sw = client.get("/sw.js")
     assert sw.status_code == 200 and "text/javascript" in sw.headers["content-type"]
     assert sw.headers["cache-control"] == "no-cache"
+    # La página principal también se revalida: si no, el móvil se queda con la versión anterior tras un despliegue.
+    assert client.get("/").headers["cache-control"] == "no-cache"
     manifest = client.get("/manifest.webmanifest")
     assert manifest.headers["content-type"].startswith("application/manifest+json")
     assert client.get("/chat").text == "<html>spa</html>"
