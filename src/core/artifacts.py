@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
@@ -208,6 +209,26 @@ def build_map_payload(
         "markers": markers,
         "elevation_profile": elevation_profile or [],
     }
+
+
+# Above this many characters an artifact without native `spec` (a browser screenshot, mostly) leaves the history.
+_DEFER_CHARS = 20_000
+# Marks where the PNG goes inside `html`, so the same image does not travel twice. Mirrored in web/src/utils/deferredArtifact.ts.
+PNG_SLOT = "{{ian:png_b64}}"
+
+
+def defer_heavy_artifact(art: dict[str, Any], message_id: int) -> dict[str, Any]:
+    """History version of a stored artifact: heavy ones go without `html`/`png_b64`, plus the URL to fetch them."""
+    if art.get("spec") or not art.get("artifact_id") or len(art.get("html") or "") + len(art.get("png_b64") or "") < _DEFER_CHARS:
+        return art
+    url = f"/api/chat/artifacts/{message_id}/{quote(str(art['artifact_id']), safe='')}"
+    return {**art, "html": "", "png_b64": None, "deferred_url": url}
+
+
+def slim_artifact(art: dict[str, Any]) -> dict[str, Any]:
+    """Full artifact, with the PNG embedded in `html` replaced by `PNG_SLOT`."""
+    png, html = art.get("png_b64"), art.get("html")
+    return {**art, "html": html.replace(png, PNG_SLOT)} if png and html else art
 
 
 def public_artifact_dict(art: Any) -> dict[str, Any]:

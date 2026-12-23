@@ -5,6 +5,7 @@ import { useDocumentTheme } from "../hooks/useDocumentTheme";
 import { ArtifactRenderer } from "./artifacts/ArtifactRenderer";
 import { sanitizeSvg } from "../utils/sanitize";
 import { artifactAgentKey, artifactAuthor } from "../utils/artifactAuthor";
+import { loadDeferredArtifact } from "../utils/deferredArtifact";
 
 interface InlineChatVisualProps {
   artifact: VisualArtifactItem;
@@ -38,7 +39,66 @@ function kindBadgeLabel(kind: string, specType?: string): string {
  * Renders Natalia/Ian visual artifacts natively inside the assistant chat stream
  * (Gemini / ChatGPT Canvas style) with auto-sizing iframe height and dark/light sync.
  */
-export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ artifact, onExpand }) => {
+export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ artifact, onExpand }) =>
+  artifact.deferred_url ? (
+    <DeferredVisual artifact={artifact} url={artifact.deferred_url} onExpand={onExpand} />
+  ) : (
+    <LoadedVisual artifact={artifact} onExpand={onExpand} />
+  ),
+);
+
+/** Hueco del tamaño de la captura: la pide cuando está a punto de verse. */
+const DeferredVisual: React.FC<InlineChatVisualProps & { url: string }> = ({ artifact, url, onExpand }) => {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [near, setNear] = useState(false);
+  const [full, setFull] = useState<VisualArtifactItem | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || near) return;
+    if (typeof IntersectionObserver === "undefined") return setNear(true);
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), {
+      root: el.closest(".chat-scroll"),
+      rootMargin: "500px 0px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+
+  useEffect(() => {
+    if (!near || full || failed) return;
+    let alive = true;
+    loadDeferredArtifact(url).then(
+      (art) => alive && setFull(art),
+      () => alive && setFailed(true),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [near, full, failed, url]);
+
+  if (full) return <LoadedVisual artifact={full} onExpand={onExpand} />;
+  return (
+    <div
+      ref={box}
+      data-agent={artifactAgentKey(artifact)}
+      aria-busy={!failed}
+      className="art-card mt-3 rounded-2xl overflow-hidden border border-fg/10 w-full h-[420px] flex flex-col items-center justify-center gap-3 px-4 text-center text-xs text-fg-2"
+    >
+      <span className="font-medium">{artifact.title || kindBadgeLabel(artifact.kind)}</span>
+      {failed ? (
+        <button type="button" onClick={() => setFailed(false)} className="pressable ui-btn px-3 py-1.5 rounded-lg border border-line text-fg">
+          No se ha podido cargar. Reintentar
+        </button>
+      ) : (
+        <span>Cargando…</span>
+      )}
+    </div>
+  );
+};
+
+const LoadedVisual: React.FC<InlineChatVisualProps> = ({ artifact, onExpand }) => {
   const activeTheme = useDocumentTheme();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [viewMode, setViewMode] = useState<"interactive" | "svg">(
@@ -258,4 +318,4 @@ export const InlineChatVisual: React.FC<InlineChatVisualProps> = React.memo(({ a
       </div>
     </div>
   );
-});
+};
