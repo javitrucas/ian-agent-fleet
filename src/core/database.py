@@ -1137,6 +1137,17 @@ class Database:
         self._attach_turn_summaries(chronological)
         return chronological
 
+    def get_message_artifact(self, message_id: int, artifact_id: str) -> dict[str, Any] | None:
+        """One stored visual artifact, complete (the chat history leaves the heavy ones out)."""
+        with self._lock:
+            row = self._conn.execute("SELECT artifacts_json FROM messages WHERE id = ?", (message_id,)).fetchone()
+        try:
+            stored = json.loads((row["artifacts_json"] if row else None) or "[]")
+        except ValueError:
+            return None
+        items = stored if isinstance(stored, list) else []
+        return next((a for a in items if isinstance(a, dict) and a.get("artifact_id") == artifact_id), None)
+
     def _attach_turn_summaries(self, items: list[dict[str, Any]]) -> None:
         """Add a compact ``turn_summary`` (agents, tools, duration, cost) to assistant messages."""
         turn_ids = sorted({str(i["turn_id"]) for i in items if i.get("turn_id")})

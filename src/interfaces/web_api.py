@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -33,6 +33,7 @@ def _remember_client_location(session_id: str, payload: Any) -> None:
     if loc is not None:
         update_from_coordinates_async(loc.latitude, loc.longitude, source="gps_web")
 from src.tools.data_analysis import dataset_prompt, is_data_file
+from src.core.artifacts import defer_heavy_artifact, slim_artifact
 from src.core.agent_catalog import (
     AGENT_CATALOG,
     AVAILABLE_ENGINEER_SDK_MODELS,
@@ -863,12 +864,22 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     ) -> dict[str, Any]:
         active_limit = container.orchestrator.max_history_messages
         messages = await asyncio.to_thread(container.db.get_chat_history, session_id, limit, active_limit)
+        for msg in messages:
+            msg["visual_artifacts"] = [defer_heavy_artifact(a, msg["id"]) if isinstance(a, dict) else a for a in msg["visual_artifacts"]]
         return {
             "session_id": session_id,
             "max_history_messages": active_limit,
             "count": len(messages),
             "messages": messages,
         }
+
+    @app.get("/api/chat/artifacts/{message_id}/{artifact_id}")
+    async def get_chat_artifact(message_id: int, artifact_id: str) -> JSONResponse:
+        art = await asyncio.to_thread(container.db.get_message_artifact, message_id, artifact_id)
+        if art is None:
+            raise HTTPException(status_code=404, detail="Esa captura ya no existe.")
+        # Un artefacto guardado no cambia: el navegador lo pide una sola vez.
+        return JSONResponse(slim_artifact(art), headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     @app.delete("/api/chat/history")
     async def clear_chat_history(session_id: str = Query(_DEFAULT_WEB_SESSION)) -> dict[str, Any]:

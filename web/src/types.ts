@@ -73,6 +73,8 @@ export interface VisualArtifactItem {
   html: string;
   svg: string;
   png_b64?: string | null;
+  /** El historial lo manda sin `html` ni `png_b64` por peso: se piden aquí al acercarse a él. */
+  deferred_url?: string;
   spec?: ArtifactSpec | null;
 }
 
