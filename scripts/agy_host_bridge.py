@@ -8,6 +8,8 @@ using the host user's own authenticated session (`agy -p ... --output-format jso
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import os
 import shutil
@@ -15,6 +17,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +26,7 @@ from typing import Any
 _USAGE_CACHE_LOCK = threading.Lock()
 _USAGE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 _ISOLATED_CWD_DIR: str | None = None
+_MAX_IMAGE_BYTES = 6 * 1024 * 1024
 _LEVEL_SUFFIXES = ("-xhigh", "-high", "-medium", "-low")
 
 
@@ -210,6 +214,19 @@ def execute_agy_prompt(
     }
 
 
+def execute_agy_image_prompt(*, image_b64: str, **kwargs: Any) -> dict[str, Any]:
+    """Run a prompt next to `./imagen.jpg` in a private directory that is deleted afterwards."""
+    try:
+        image = base64.b64decode(image_b64, validate=True)
+    except (binascii.Error, ValueError):
+        image = b""
+    if not image.startswith(b"\xff\xd8\xff") or len(image) > _MAX_IMAGE_BYTES:
+        return {"status": "error", "error_code": "bad_image", "message": "La imagen debe ser un JPEG de hasta 6 MB."}
+    with tempfile.TemporaryDirectory(prefix="agy_image_") as work_dir:
+        (Path(work_dir) / "imagen.jpg").write_bytes(image)
+        return execute_agy_prompt(**{**kwargs, "cwd": work_dir, "use_repo_cwd": False})
+
+
 def _parse_agy_usage(stdout_text: str) -> dict[str, Any]:
     """Parse `agy usage --json` output into normalized % remaining/used buckets."""
     raw = (stdout_text or "").strip()
@@ -328,6 +345,7 @@ def make_handler(bridge_token: str = "", default_cwd: str | None = None):
                     {
                         "status": "ok" if agy_bin else "agy_missing",
                         "agy_installed": bool(agy_bin),
+                        "images": True,
                         "agy_path": agy_bin,
                         "message": (
                             f"Antigravity CLI lista ({agy_bin})"
@@ -370,7 +388,9 @@ def make_handler(bridge_token: str = "", default_cwd: str | None = None):
             use_repo_cwd = bool(req.get("use_repo_cwd", False))
             explicit_cwd = str(req.get("cwd") or "")
             chosen_cwd = explicit_cwd or (default_cwd if use_repo_cwd else None)
-            result = execute_agy_prompt(
+            image_b64 = str(req.get("image_b64") or "")
+            run = partial(execute_agy_image_prompt, image_b64=image_b64) if image_b64 else execute_agy_prompt
+            result = run(
                 prompt=prompt,
                 model=str(req.get("model") or ""),
                 effort=str(req.get("effort") or "low"),

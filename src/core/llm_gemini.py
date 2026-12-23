@@ -288,10 +288,14 @@ class GoogleGenAIClient:
         mime_type: str = "image/jpeg",
         prompt: str = "",
         model: str = "gemini-3.1-flash-lite",
+        instruction: str = "",
     ) -> str:
-        """Analyze image bytes natively using Gemini Vision (tickets, whiteboards, meals, screenshots)."""
+        """Analyze image bytes natively using Gemini Vision (tickets, whiteboards, meals, screenshots).
+
+        `instruction` replaces the descriptive prompt entirely; it must come from our own code.
+        """
         fallback_model = "gemini-flash-lite-latest" if model != "gemini-flash-lite-latest" else "gemini-3.5-flash-lite"
-        clean_prompt = build_vision_prompt(prompt)
+        clean_prompt = instruction or build_vision_prompt(prompt)
         contents = [
             types.Content(
                 role="user",

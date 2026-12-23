@@ -1054,6 +1054,41 @@ class _PlaywrightEngine:
             return page.screenshot(type="png", full_page=True, clip=clip, timeout=20_000)
         return page.screenshot(type="png", timeout=20_000)
 
+    def start_screencast(self, page: Any, on_frame: Callable[[bytes], None]) -> Any:
+        """Stream JPEG frames of `page`. They only arrive while Playwright runs on this thread."""
+        cdp = self._context.new_cdp_session(page)
+
+        def handle(event: dict[str, Any]) -> None:
+            on_frame(base64.b64decode(event["data"]))
+            try:
+                cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+            except Exception:  # page closed between the frame and its ack
+                pass
+
+        cdp.on("Page.screencastFrame", handle)
+        cdp.send("Page.startScreencast", {
+            "format": "jpeg", "quality": 55, "maxWidth": 1024, "maxHeight": 768, "everyNthFrame": 2,
+        })
+        return cdp
+
+    def stop_screencast(self, cdp: Any) -> None:
+        try:
+            cdp.detach()
+        except Exception:
+            pass
+
+    def element_center(self, page: Any, ref: str) -> tuple[float, float] | None:
+        """Centre of an element as a 0-1 fraction of the viewport."""
+        loc = self._locator(page, ref)
+        loc.scroll_into_view_if_needed(timeout=ACTION_TIMEOUT_MS)
+        box = loc.bounding_box(timeout=ACTION_TIMEOUT_MS)
+        if not box:
+            return None
+        return (
+            (box["x"] + box["width"] / 2) / VIEWPORT["width"],
+            (box["y"] + box["height"] / 2) / VIEWPORT["height"],
+        )
+
     def page_info(self, page: Any) -> tuple[str, str]:
         try:
             return page.url, page.title()
@@ -1432,6 +1467,24 @@ class _Session:
         return self.pages[self.active]
 
 
+class _LiveView:
+    """What someone watching a session sees: the last frame, the last action and the current page."""
+
+    def __init__(self) -> None:
+        self.viewers = 0
+        self.frame: bytes | None = None
+        self.frame_seq = 0
+        self.action: dict[str, Any] = {}
+        self.action_seq = 0
+        self.url = ""
+        self.page: Any = None
+        self.cast: Any = None
+
+    def push_frame(self, frame: bytes) -> None:
+        self.frame = frame
+        self.frame_seq += 1
+
+
 def _current_session_id() -> str:
     try:
         from src.tools.calendar_api import current_session_var
@@ -1496,6 +1549,8 @@ class BrowserService:
         self._last_error: str = ""
         self._profile_cache: dict[str, str] | None = None
         self._closed = False
+        self._live: dict[str, _LiveView] = {}
+        self._inflight = 0
         atexit.register(self._atexit)
 
     # ---- threading ---------------------------------------------------------------
@@ -1626,6 +1681,7 @@ class BrowserService:
         sess.pages.append(page)
         sess.active = len(sess.pages) - 1
         self._prune_pages(sess)
+        self._follow_live(sess)
         return page
 
     def _require_page(self, sess: _Session) -> Any:
@@ -1676,8 +1732,18 @@ class BrowserService:
         if blocked:
             return blocked
         sess = self._session()
+
+        def watched(active: _Session) -> dict[str, Any]:
+            self._follow_live(active)
+            try:
+                return impl(active)
+            finally:
+                self._follow_live(active)
+
+        with self._lock:
+            self._inflight += 1
         try:
-            result = self._call(impl, sess, timeout=timeout)
+            result = self._call(watched, sess, timeout=timeout)
             self._last_error = ""
         except BrowserUnavailableError as exc:
             self._last_error = str(exc)
@@ -1695,6 +1761,8 @@ class BrowserService:
                     self._sessions.clear()
             return {"status": "error", "message": msg}
         finally:
+            with self._lock:
+                self._inflight -= 1
             sess.last_activity = time.monotonic()
             self._ensure_reaper_if_running()
         return result
@@ -1702,6 +1770,96 @@ class BrowserService:
     def _ensure_reaper_if_running(self) -> None:
         if not self.use_mock and self.engine.is_running():
             self._ensure_reaper()
+
+    # ---- live view ---------------------------------------------------------------------
+
+    def live_attach(self, session_id: str) -> None:
+        """Start watching a session. Frames are only captured while somebody watches."""
+        with self._lock:
+            self._live.setdefault(session_id, _LiveView()).viewers += 1
+
+    def live_detach(self, session_id: str) -> None:
+        with self._lock:
+            view = self._live.get(session_id)
+            if view is None:
+                return
+            view.viewers -= 1
+            if view.viewers > 0:
+                return
+            del self._live[session_id]
+        if view.cast is not None and self.engine.is_running():
+            try:
+                self._call(self.engine.stop_screencast, view.cast, timeout=10)
+            except Exception:
+                logger.debug("Elias: no se pudo parar la vista en directo", exc_info=True)
+
+    def _follow_live(self, sess: _Session) -> None:
+        """Keep the stream on the session's active tab. Never breaks the action being watched."""
+        view = self._live.get(sess.session_id)
+        page = sess.page()
+        if view is None or page is None or not self.engine.page_alive(page):
+            return
+        try:
+            view.url = self.engine.page_info(page)[0]
+            if view.page is page:
+                return
+            if self.use_mock:
+                view.page = page
+                view.push_frame(self.engine.screenshot(page, False))
+                return
+            if view.cast is not None:
+                self.engine.stop_screencast(view.cast)
+            view.page = page
+            view.cast = self.engine.start_screencast(page, view.push_frame)
+        except Exception:
+            logger.debug("Elias: vista en directo no disponible", exc_info=True)
+
+    def _show_action(self, sess: _Session, page: Any, kind: str, target: str = "", ref: str = "") -> None:
+        """Tell viewers what is about to happen and where the pointer is."""
+        view = self._live.get(sess.session_id)
+        if view is None:
+            return
+        center = None
+        if ref and not self.use_mock:
+            try:
+                center = self.engine.element_center(page, ref)
+            except Exception:
+                center = None
+        view.action = {"kind": kind, "target": _truncate(target, 60), "x": center[0] if center else None,
+                       "y": center[1] if center else None}
+        view.action_seq += 1
+
+    def live_state(self, session_id: str) -> dict[str, Any] | None:
+        view = self._live.get(session_id)
+        if view is None:
+            return None
+        with self._lock:
+            sess = self._sessions.get(session_id)
+            open_now = bool(sess and sess.pages) and self.engine.is_running()
+        return {
+            "open": open_now, "url": view.url, "frame": view.frame, "frame_seq": view.frame_seq,
+            "action": view.action, "action_seq": view.action_seq,
+        }
+
+    def live_tick(self, session_id: str) -> None:
+        """Let pending frames through while the agent is thinking (no Playwright call in progress)."""
+        with self._lock:
+            sess = self._sessions.get(session_id)
+            if self.use_mock or self._inflight or sess is None or not sess.pages:
+                return
+        if not self.engine.is_running():
+            return
+
+        def impl() -> None:
+            page = sess.page()
+            if page is not None and self.engine.page_alive(page):
+                self._follow_live(sess)
+                page.wait_for_timeout(40)
+
+        try:
+            self._call(impl, timeout=15)
+        except Exception:
+            logger.debug("Elias: refresco en directo omitido", exc_info=True)
 
     # ---- tools -------------------------------------------------------------------------
 
@@ -1714,6 +1872,7 @@ class BrowserService:
         def impl(sess: _Session) -> dict[str, Any]:
             page = self._ensure_page_impl(sess, new_tab=bool(new_tab))
             sess.awaiting_user = False
+            self._show_action(sess, page, "open", _host(clean))
             self.engine.goto(page, clean)
             notes = []
             cookie = self.engine.dismiss_cookies(page)
@@ -1742,6 +1901,7 @@ class BrowserService:
             blocked = check_click_guard(el, page_url=url, elements=sess.elements, frames=sess.frames)
             if blocked:
                 return {**blocked, "ref": ref, "element": _truncate(el.get("name"), 80)}
+            self._show_action(sess, page, "click", str(el.get("name") or ""), str(ref))
             new_pages = self.engine.click(page, str(ref))
             notes = []
             if new_pages:
@@ -1768,6 +1928,7 @@ class BrowserService:
             if submit and page_has_payment_inputs(sess.elements, sess.frames):
                 return {"status": "blocked_payment_step", "message": PAYMENT_HANDOFF_MSG}
             sequential = _norm(el.get("role")) == "combobox" or (bool(el.get("aria_autocomplete")) and el.get("tag") == "input")
+            self._show_action(sess, page, "type", str(el.get("name") or el.get("placeholder") or ""), str(ref))
             self.engine.fill(page, str(ref), text, sequential=sequential)
             if submit:
                 self.engine.press(page, "Enter", str(ref))
@@ -1797,6 +1958,7 @@ class BrowserService:
                     "status": "blocked_personal_data",
                     "message": "Los datos de documentos (DNI/pasaporte) los introduce el usuario, no Elias.",
                 }
+            self._show_action(sess, page, "select", str(el.get("name") or ""), str(ref))
             chosen = self.engine.select(page, str(ref), str(value_or_label))
             return {"status": "ok", "selected": chosen}
 
@@ -1825,6 +1987,7 @@ class BrowserService:
 
         def impl(sess: _Session) -> dict[str, Any]:
             page = self._require_page(sess)
+            self._show_action(sess, page, "scroll")
             self.engine.scroll(page, direction, amount)
             return {"status": "ok", **self._snapshot_impl(sess, compact=True)}
 
@@ -1833,6 +1996,7 @@ class BrowserService:
     def browser_back(self) -> dict[str, Any]:
         def impl(sess: _Session) -> dict[str, Any]:
             page = self._require_page(sess)
+            self._show_action(sess, page, "back")
             self.engine.back(page)
             return {"status": "ok", **self._snapshot_impl(sess, compact=True)}
 

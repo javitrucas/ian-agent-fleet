@@ -66,6 +66,7 @@ def check_agy_bridge_health(bridge_url: str, token: str = "", timeout_sec: float
         return {
             "reachable": True,
             "agy_installed": bool(data.get("agy_installed")),
+            "images": bool(data.get("images")),
             "bridge_url": url,
             "message": str(data.get("message") or "Puente conectado."),
         }
@@ -235,8 +236,12 @@ def call_agy_bridge_prompt(
     use_repo_cwd: bool = False,
     token: str = "",
     timeout_sec: float = 180.0,
+    image_b64: str = "",
 ) -> dict[str, Any]:
-    """Send a single headless prompt to the host `agy` bridge and return parsed JSON."""
+    """Send a single headless prompt to the host `agy` bridge and return parsed JSON.
+
+    `image_b64` (JPEG) is placed by the bridge as `./imagen.jpg` in a throwaway working directory.
+    """
     url = (bridge_url or "").strip().rstrip("/")
     if not url:
         raise RuntimeError("AGY_BRIDGE_URL no configurada.")
@@ -248,6 +253,7 @@ def call_agy_bridge_prompt(
             "effort": effort,
             "use_repo_cwd": bool(use_repo_cwd),
             "timeout_sec": int(timeout_sec),
+            **({"image_b64": image_b64} if image_b64 else {}),
         },
         ensure_ascii=False,
     ).encode("utf-8")

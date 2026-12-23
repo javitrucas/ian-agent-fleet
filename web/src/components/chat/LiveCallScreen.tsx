@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Mic, MicOff, PhoneOff } from "lucide-react";
+import { AudioLines, Hand, Mic, MicOff, PhoneOff } from "lucide-react";
 import { OrganicFaceSvg, ROLE_PROFILES, type AvatarRole } from "../IanFace";
 import { useReducedMotion } from "../uiMotion";
 import { Mola } from "../shell/Mola";
 import { useAppearanceAttrs } from "../shell/useDesign";
+import { useCallStage } from "../stage/useCallStage";
 import type { AvatarState } from "../../types";
 import "./liveCallScreen.css";
 
@@ -54,6 +55,10 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   const playbackContext = useRef<AudioContext | null>(null);
   const frames = useRef<Int16Array[]>([]);
   const samples = useRef(0);
+  const stage = useCallStage((message) => {
+    if (connection.current?.readyState === WebSocket.OPEN) connection.current.send(JSON.stringify(message));
+  });
+  const { onMessage: onStageMessage, stopCamera, reset: resetStage } = stage;
 
   useEffect(() => {
     let closed = false;
@@ -100,6 +105,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
     function fail(message: string) {
       if (closed) return;
       close();
+      stopCamera();
       setHasNote(samples.current > 0);
       setAudioBlocked(false);
       setStatus(message);
@@ -237,6 +243,9 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
               break;
             case "unavailable":
               fail(message.message);
+              break;
+            default:
+              onStageMessage(message);
           }
         };
         capture = new AudioWorkletNode(context, "ian-call-capture", { numberOfOutputs: 0 });
@@ -255,6 +264,10 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
             }
             return;
           }
+          if (buffering) {
+            buffering = false;
+            setStatus(delegated ? "Te escucho mientras consulta la flota" : "Te escucho");
+          }
           ws.send(data);
         };
       } catch (error) {
@@ -270,9 +283,10 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
 
     void connect();
     return close;
-  }, [attempt, sessionId]);
+  }, [attempt, onStageMessage, sessionId, stopCamera]);
 
   function retry() {
+    resetStage();
     setPhase("thinking");
     setStatus("Preparando micrófono…");
     setCanFallback(false);
@@ -309,7 +323,8 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   const credited = agent === "orchestrator" ? "" : ROLE_PROFILES[agent].name;
 
   return (
-    <main className="live-call-stage" data-theme={darkTheme} data-scheme={darkTheme ? "dark" : undefined}>
+    <main className="live-call-stage" data-theme={darkTheme} data-scheme={darkTheme ? "dark" : undefined}
+      data-panels={stage.busy || undefined}>
       <div className="live-call-top"><AudioLines size={17} aria-hidden="true" /> Llamada</div>
       <section className="live-call-portrait" aria-label="Ian">
         {design === "teatro" ? (
@@ -325,7 +340,9 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
         <p role="status">{muted && phase === "listening" ? "Micrófono silenciado" : status}</p>
         {credited && <p className="live-call-credit">Consulta resuelta por {credited}</p>}
       </section>
+      {stage.layer}
       <div className="live-call-bottom">
+        {stage.activity}
         {caption && <p className="live-call-caption">{caption}</p>}
         {(confirmation || interruptedResult) && <button className="live-call-action" onClick={onHangup}>
           {confirmation ? "Volver al chat para revisar la acción" : "Ver el resultado en el chat"}
@@ -343,6 +360,11 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
             aria-label={muted ? "Activar micrófono" : "Silenciar micrófono"}
             disabled={phase === "error"} onClick={toggleMute}>
             {muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+          </button>
+          <button type="button" className="live-call-control" aria-pressed={stage.gesturesOn}
+            aria-label={stage.gesturesOn ? "Dejar el control con gestos" : "Controlar la pantalla con gestos (abre la cámara)"}
+            title="Control con gestos" disabled={phase === "error" || phase === "thinking"} onClick={stage.toggleGestures}>
+            <Hand aria-hidden="true" />
           </button>
           <button type="button" className="live-call-control live-call-hangup" aria-label="Colgar" onClick={onHangup}>
             <PhoneOff aria-hidden="true" />

@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 from fastapi import FastAPI, WebSocketDisconnect
@@ -116,7 +116,9 @@ def test_live_keeps_dialogue_and_tracing_while_fleet_works(monkeypatch):
         assert not release_work.is_set()
         release_work.set()
         assert websocket.receive_json() == {"event": "result", "agent": "librarian", "confirmation": False, "interrupted": True}
-    orchestrator.handle_user_message.assert_called_once_with("web:test", "Busca mi nota de voz", allow_confirmation=False)
+    orchestrator.handle_user_message.assert_called_once_with(
+        "web:test", "Busca mi nota de voz", ANY, allow_confirmation=False,
+    )
 
     assert replies == []
     exported = [(call.args[0], call.kwargs["reply"]) for call in orchestrator.trace_exporter.export.call_args_list]

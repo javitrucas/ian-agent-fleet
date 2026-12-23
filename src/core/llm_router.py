@@ -870,6 +870,7 @@ class ResilientLLMRouter:
         mime_type: str = "image/jpeg",
         prompt: str = "",
         model: str = "gemini-flash-lite-latest",
+        instruction: str = "",
     ) -> str:
         if self.gemini_client is None:
             raise RuntimeError("Se necesita GEMINI_API_KEY para analizar imágenes con Gemini Vision.")
@@ -879,6 +880,7 @@ class ResilientLLMRouter:
             mime_type=mime_type,
             prompt=prompt,
             model=chosen,
+            **({"instruction": instruction} if instruction else {}),
         )
 
     def embed_text(self, text: str) -> list[float]:
