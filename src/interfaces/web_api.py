@@ -61,7 +61,7 @@ _DESIGN_THEMES: dict[str, tuple[str, ...]] = {
     "teatro": ("dark", "light"),
     "vision": ("alba", "medianoche", "aurora", "salvia"),
     "juguete": ("crema", "tinta", "caramelo", "mono"),
-    "aero": ("pradera", "boreal"),
+    "aero": ("pradera", "boreal", "arrecife", "abisal"),
     "dorfic": ("estudio", "acero"),
 }
 _DEFAULT_DESIGN = "teatro"

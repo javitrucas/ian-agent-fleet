@@ -1,3 +1,7 @@
+import deepSea from "../../assets/aero-abisal.webp";
+import reef from "../../assets/aero-arrecife.webp";
+import betta from "../../assets/aqua/betta.webp";
+import clownfish from "../../assets/aqua/payaso.webp";
 import React, { useRef } from "react";
 import { Check } from "lucide-react";
 import type { DesignId, ThemeId } from "../../types";
@@ -121,18 +125,25 @@ const JuguetePreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
 const AeroPreview: React.FC<{ t: ThemeMeta }> = ({ t }) => {
   const s = t.swatch;
   const dark = t.scheme === "dark";
+  const aqua = t.id === "arrecife" || t.id === "abisal";
+  const land = dark ? `radial-gradient(60% 50% at 30% 100%, ${hexAlpha(s.accent, 0.75)}, transparent), ${s.canvas}` : `radial-gradient(40% 50% at 88% 4%, #fff, transparent), linear-gradient(#2f86dc, #a9e2fb 74%)`;
+  const sea = `url("${dark ? deepSea : reef}") 0% 100% / 130% auto`;
   const gel = (c: string) => `linear-gradient(${hexAlpha("#ffffff", 0.75)}, ${hexAlpha("#ffffff", 0.18)} 49%, transparent 50%, ${hexAlpha("#ffffff", 0.35)}), ${c}`;
   return (
-    <div className="absolute inset-0" style={{ background: dark ? `radial-gradient(60% 50% at 30% 100%, ${hexAlpha(s.accent, 0.75)}, transparent), ${s.canvas}` : `radial-gradient(40% 50% at 88% 4%, #fff, transparent), linear-gradient(#2f86dc, #a9e2fb 74%)` }}>
+    <div className="absolute inset-0" style={{ background: aqua ? sea : land }}>
+      {aqua ? (
+        <img src={dark ? betta : clownfish} alt="" className="absolute left-[24%] bottom-[7%] w-[24%]" />
+      ) : (
       <div className="absolute -left-[10%] -right-[10%] bottom-[-30%] h-[52%] rounded-[50%]" style={{ background: dark ? hexAlpha(s.accent2, 0.35) : `linear-gradient(#b9ea4c, #3f9f1c)` }} />
-      <div className="absolute left-[7%] top-[30%] aspect-square rounded-full flex items-center justify-center" style={{ width: "27%", background: gel(dark ? "#0c8fae" : s.accent), boxShadow: `0 0 0 1px ${hexAlpha("#ffffff", 0.7)}, 0 4px 8px ${hexAlpha("#002b4d", 0.5)}` }}>
+      )}
+      <div className="absolute left-[7%] top-[30%] aspect-square rounded-full flex items-center justify-center" style={{ width: "27%", background: gel(aqua ? (dark ? "#1a7fd0" : "#0d8fbe") : dark ? "#0c8fae" : s.accent), boxShadow: `0 0 0 1px ${hexAlpha("#ffffff", 0.7)}, 0 4px 8px ${hexAlpha("#002b4d", 0.5)}` }}>
         <MiniFace color="#ffffff" size={20} />
       </div>
       <div className="absolute right-[6%] top-[12%] bottom-[12%] w-[52%] rounded-[6px] p-[3%] pt-[8%]" style={{ background: `linear-gradient(115deg, ${hexAlpha("#ffffff", dark ? 0.3 : 0.75)}, ${hexAlpha("#ffffff", dark ? 0.08 : 0.35)} 60%)`, border: `1px solid ${hexAlpha("#ffffff", dark ? 0.45 : 0.95)}`, boxShadow: `0 4px 10px ${hexAlpha("#002b4d", 0.45)}` }}>
         <span className="absolute right-[4%] top-0 h-[9%] w-[18%] rounded-b-[2px]" style={{ background: gel("#c8382b") }} />
         <div className="relative h-full rounded-[2px]" style={{ background: s.surface }}>
-          <span className="absolute right-[8%] top-[14%] h-[20%] w-[50%] rounded-full" style={{ background: gel(dark ? "#0b7f78" : s.accent) }} />
-          <span className="absolute left-[8%] top-[46%] h-[20%] w-[62%] rounded-full" style={{ background: gel(dark ? "#4f9a16" : s.accent2) }} />
+          <span className="absolute right-[8%] top-[14%] h-[20%] w-[50%] rounded-full" style={{ background: gel(aqua && dark ? "#1669a8" : dark ? "#0b7f78" : s.accent) }} />
+          <span className="absolute left-[8%] top-[46%] h-[20%] w-[62%] rounded-full" style={{ background: gel(dark && !aqua ? "#4f9a16" : s.accent2) }} />
         </div>
       </div>
     </div>

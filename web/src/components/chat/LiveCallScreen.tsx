@@ -46,7 +46,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   const [interruptedResult, setInterruptedResult] = useState(false);
   const [hasNote, setHasNote] = useState(false);
   const reducedMotion = useReducedMotion();
-  const { design, skin } = useAppearanceAttrs();
+  const { design, skin, theme } = useAppearanceAttrs();
   const voiceEnergy = useRef(0);
   const haloRef = useRef<HTMLSpanElement | null>(null);
   const mutedRef = useRef(false);
@@ -305,7 +305,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
   }, [design, reducedMotion]);
 
   // La llamada es siempre oscura: cada diseño usa su tema oscuro (Teatro conserva su estilo propio)
-  const darkTheme = skin === "aero" ? "boreal" : skin === "dorfic" ? "acero" : design === "vision" ? "medianoche" : design === "juguete" ? "tinta" : undefined;
+  const darkTheme = skin === "aero" ? (theme === "arrecife" || theme === "abisal" ? "abisal" : "boreal") : skin === "dorfic" ? "acero" : design === "vision" ? "medianoche" : design === "juguete" ? "tinta" : undefined;
   const credited = agent === "orchestrator" ? "" : ROLE_PROFILES[agent].name;
 
   return (
