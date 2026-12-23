@@ -44,13 +44,14 @@ def _new_trace(session_id: str) -> TurnTracer:
 
 def _export_voice_trace(
     container: AppContainer, trace: TurnTracer, *, call_id: str, name: str, user: str = "", reply: str = "",
+    screen: Any = None,
 ) -> None:
     exporter = getattr(container.orchestrator, "trace_exporter", None)
     if exporter is None:
         return
     try:
         payload = trace.finalize()
-        payload.update(trace_name=name, call_id=call_id, user_message=user.strip())
+        payload.update(trace_name=name, call_id=call_id, user_message=user.strip(), screen=screen)
         exporter.export(payload, reply=reply.strip())
     except Exception:
         log.warning("No se pudo preparar la traza de la llamada", exc_info=True)
@@ -82,15 +83,17 @@ def install_live_voice(app: FastAPI, container: AppContainer) -> None:
         active_sessions.add(session_id)
         call_id = uuid4().hex[:12]
         connection_trace = _new_trace(session_id)
+        summary: dict[str, Any] = {"final": "el usuario ha colgado"}
         try:
             async with asyncio.timeout(600):
-                await run_live_voice(socket, container, session_id, fleet_jobs, call_id, hub)
+                await run_live_voice(socket, container, session_id, fleet_jobs, call_id, hub, summary)
         except WebSocketDisconnect:
             pass
         except Exception as exc:
             connection_trace.status = "error"
+            summary["final"] = f"corte: {type(exc).__name__}"
             connection_trace.record_span(name="live:connection_error", kind="transport", agent="orchestrator",
-                                         start_ms=connection_trace.elapsed_ms(), status="error", detail=type(exc).__name__)
+                                         start_ms=connection_trace.elapsed_ms(), status="error", detail=f"{type(exc).__name__}: {exc}")
             log.warning("Live voice ended: %s (%s)", type(exc).__name__, getattr(exc, "code", ""))
             try:
                 await socket.send_json({
@@ -101,7 +104,8 @@ def install_live_voice(app: FastAPI, container: AppContainer) -> None:
                 pass
         finally:
             active_sessions.discard(session_id)
-            _export_voice_trace(container, connection_trace, call_id=call_id, name="voice:llamada")
+            _export_voice_trace(container, connection_trace, call_id=call_id, name="voice:llamada",
+                                reply=json.dumps(summary, ensure_ascii=False, default=str))
             try:
                 await socket.close()
             except (RuntimeError, OSError, WebSocketDisconnect):
@@ -110,7 +114,7 @@ def install_live_voice(app: FastAPI, container: AppContainer) -> None:
 
 async def run_live_voice(
     socket: WebSocket, container: AppContainer, session_id: str, fleet_jobs: set[asyncio.Task], call_id: str,
-    hub: StageHub,
+    hub: StageHub, summary: dict[str, Any],
 ) -> None:
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
@@ -142,7 +146,12 @@ async def run_live_voice(
 
         def flush_turn(outcome: str) -> None:
             nonlocal turn_trace, usage, audio_output
-            if input_text or output_text or audio_output:
+            spoken = bool(input_text or output_text or audio_output)
+            closing = outcome == "cierre de llamada"
+            if not spoken and not closing:
+                return  # what happened on screen waits for the turn it belongs to
+            summary["turnos"] = summary.get("turnos", 0) + spoken
+            if spoken:
                 turn_trace.record_span(
                     name="live:audio_turn", kind="llm", agent="orchestrator", start_ms=0, model=_MODEL,
                     tokens_in=(usage.prompt_token_count or 0) if usage else 0,
@@ -151,8 +160,10 @@ async def run_live_voice(
                 )
                 _export_voice_trace(
                     container, turn_trace, call_id=call_id, name="voice:turno",
-                    user="".join(input_text), reply="".join(output_text),
+                    user="".join(input_text), reply="".join(output_text), screen=stage.describe(),
                 )
+            elif turn_trace.finalize()["spans"]:
+                _export_voice_trace(container, turn_trace, call_id=call_id, name="voice:pantalla", screen=stage.describe())
             input_text.clear()
             output_text.clear()
             usage = None
@@ -166,7 +177,13 @@ async def run_live_voice(
                 else:
                     await socket.send_json(payload)
 
-        stage = LiveStage(container, hub, send)
+        def record(**span: Any) -> None:
+            duration = span.pop("duration_ms", 0)
+            turn_trace.record_span(
+                agent="orchestrator", start_ms=max(0, turn_trace.elapsed_ms() - duration), duration_ms=duration, **span,
+            )
+
+        stage = LiveStage(container, hub, send, record)
 
         async def upload() -> None:
             while True:
@@ -193,7 +210,6 @@ async def run_live_voice(
                 return
             if name in STAGE_TOOL_NAMES:
                 payload, aloud = await stage.handle(name, args)
-                turn_trace.record_span(name=f"live:{name}", kind="tool", agent="orchestrator", start_ms=turn_trace.elapsed_ms())
                 if function_id not in cancelled:
                     await live.send_tool_response(function_responses=[types.FunctionResponse(
                         id=function_id, name=name, response=payload,
@@ -231,7 +247,7 @@ async def run_live_voice(
                     trace.status = "error" if failure else "ok"
                     trace.record_span(
                         name="live:pedir_a_ian", kind="tool", agent="orchestrator", start_ms=0,
-                        status=trace.status, detail=type(failure).__name__ if failure else "",
+                        status=trace.status, detail=f"{type(failure).__name__}: {failure}" if failure else "",
                     )
                     _export_voice_trace(
                         container, trace, call_id=call_id, name="voice:delegación", user=request,
@@ -337,3 +353,4 @@ async def run_live_voice(
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
             flush_turn("cierre de llamada")
+            summary.update(dispositivo=stage.device, pantalla=dict(stage.stats))

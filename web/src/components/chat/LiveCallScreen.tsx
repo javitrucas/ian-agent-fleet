@@ -75,6 +75,16 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
     let newCaption = true;
     const sources = new Set<AudioBufferSourceNode>();
 
+    function report(name: string, data: object, error = false) {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "log", name, data, error }));
+    }
+
+    // Fallos de la página durante la llamada: desde el servidor no se verían.
+    const onPageError = (event: ErrorEvent) => report("error_de_la_página", { mensaje: event.message, donde: `${event.filename}:${event.lineno}` }, true);
+    const onRejection = (event: PromiseRejectionEvent) => report("error_de_la_página", { mensaje: String(event.reason) }, true);
+    window.addEventListener("error", onPageError);
+    window.addEventListener("unhandledrejection", onRejection);
+
     function stopPlayback() {
       for (const source of sources) {
         source.onended = null;
@@ -90,6 +100,8 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
       closed = true;
       clearTimeout(setupTimer);
       clearTimeout(connectTimer);
+      window.removeEventListener("error", onPageError);
+      window.removeEventListener("unhandledrejection", onRejection);
       if (playbackContext.current === context) playbackContext.current = null;
       if (ws) {
         ws.onclose = ws.onmessage = ws.onerror = null;
@@ -104,6 +116,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
 
     function fail(message: string) {
       if (closed) return;
+      report("llamada_fallida", { mensaje: message }, true);
       close();
       stopCamera();
       setHasNote(samples.current > 0);
@@ -192,6 +205,10 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
               clearTimeout(connectTimer);
               setPhase("listening");
               setStatus("Te escucho");
+              report("dispositivo", {
+                navegador: navigator.userAgent, pantalla: `${innerWidth}x${innerHeight}`, densidad: devicePixelRatio,
+                tactil: navigator.maxTouchPoints > 0, diseno: document.documentElement.dataset.design ?? "teatro", microfono_hz: context?.sampleRate,
+              });
               break;
             case "interrupt":
               stopPlayback();
@@ -261,6 +278,7 @@ export function LiveCallScreen({ sessionId, onHangup, onSendNote, onFallback }: 
             if (!buffering) {
               buffering = true;
               setStatus("Conexión lenta…");
+              report("conexión_lenta", { pendiente: ws.bufferedAmount }, true);
             }
             return;
           }
