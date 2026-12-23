@@ -115,7 +115,31 @@ def test_push_api_and_spa_root_files(tmp_path: Path) -> None:
     sw = client.get("/sw.js")
     assert sw.status_code == 200 and "text/javascript" in sw.headers["content-type"]
     assert sw.headers["cache-control"] == "no-cache"
+    # La página principal también se revalida: si no, el móvil se queda con la versión anterior tras un despliegue.
+    assert client.get("/").headers["cache-control"] == "no-cache"
     manifest = client.get("/manifest.webmanifest")
     assert manifest.headers["content-type"].startswith("application/manifest+json")
     assert client.get("/chat").text == "<html>spa</html>"
     assert client.get("/../t.db").text == "<html>spa</html>"
+
+
+def test_built_assets_are_compressed_and_cached(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>spa</html>")
+    code = "console.log('ian');\n" * 400
+    (dist / "assets" / "index-abc123.js").write_text(code)
+    (dist / "assets" / "foto-abc123.webp").write_bytes(b"RIFF" * 50)
+    client = TestClient(create_web_app(build_app_container(_make_settings(tmp_path)), static_dir=dist))
+
+    js = client.get("/assets/index-abc123.js", headers={"Accept-Encoding": "gzip"})
+    assert js.text == code and js.headers["content-encoding"] == "gzip"
+    assert int(js.headers["content-length"]) < len(code) / 4
+    assert "javascript" in js.headers["content-type"] and "immutable" in js.headers["cache-control"]
+    plain = client.get("/assets/index-abc123.js", headers={"Accept-Encoding": "identity"})
+    assert plain.text == code and "content-encoding" not in plain.headers
+    photo = client.get("/assets/foto-abc123.webp", headers={"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in photo.headers and "immutable" in photo.headers["cache-control"]
+    assert client.get("/assets/no-existe.js").status_code == 404
+    etag = js.headers["etag"]
+    assert client.get("/assets/index-abc123.js", headers={"If-None-Match": etag}).status_code == 304

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 import asyncio
 import base64
+import gzip
 import hmac
 import html as html_lib
 import json
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -105,6 +106,40 @@ def speech_text(markdown: str, max_chars: int = 700) -> str:
 # Root files of the built SPA (from web/public) that the browser/iOS fetch by fixed URL.
 _ROOT_FILE_TYPES = {".webmanifest": "application/manifest+json", ".js": "text/javascript"}
 _NO_CACHE_FILES = {"sw.js", "manifest.webmanifest"}
+
+
+_GZIP_ASSETS = {".js", ".mjs", ".css"}
+
+
+class _BuiltAssets(StaticFiles):
+    """The Vite build: compressed, and cached for good (every file name carries its content hash).
+
+    Only these static files are compressed; the API streams (SSE) stay untouched.
+    """
+
+    def __init__(self, directory: str) -> None:
+        super().__init__(directory=directory)
+        self._zipped: dict[tuple[str, int], bytes] = {}
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code not in (200, 304):
+            return response
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        file = Path(getattr(response, "path", "") or "")
+        if response.status_code != 200 or scope["method"] != "GET" or file.suffix not in _GZIP_ASSETS:
+            return response
+        response.headers["Vary"] = "Accept-Encoding"
+        headers = {k.lower(): v for k, v in scope["headers"]}
+        if b"gzip" not in headers.get(b"accept-encoding", b"") or b"range" in headers:
+            return response
+        key = (str(file), file.stat().st_mtime_ns)
+        body = self._zipped.get(key)
+        if body is None:
+            body = await asyncio.to_thread(lambda: gzip.compress(file.read_bytes(), 6))
+            self._zipped[key] = body
+        kept = {k: v for k, v in response.headers.items() if k not in ("content-length", "accept-ranges")}
+        return Response(body, headers={**kept, "Content-Encoding": "gzip"})
 
 
 class ChatRequest(BaseModel):
@@ -1853,7 +1888,7 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
     # Serve built Vite SPA if present
     assets_dir = dist_dir / "assets"
     if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+        app.mount("/assets", _BuiltAssets(str(assets_dir)), name="assets")
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
@@ -1867,7 +1902,8 @@ def create_web_app(container: AppContainer, *, static_dir: Path | None = None) -
                 return FileResponse(str(root_file), media_type=media_type, headers=headers)
         index_file = dist_dir / "index.html"
         if index_file.exists():
-            return FileResponse(str(index_file))
+            # Sin esto el navegador decide cuánto la guarda y, tras un despliegue, el móvil sigue con la versión vieja.
+            return FileResponse(str(index_file), headers={"Cache-Control": "no-cache"})
         return HTMLResponse(
             "<html><body style='background:#06080D;color:#E5E7EB;font-family:sans-serif;padding:40px'>"
             "<h2>Ian Web UI aún no compilada</h2>"

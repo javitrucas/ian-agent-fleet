@@ -601,11 +601,8 @@ html[data-skin="aero"] .live-call-portrait h1 { text-shadow: 0 1px 4px rgba(0, 1
 .aq-life { position: absolute; inset: 0; }
 .aq-defs { position: absolute; }
 .aq-surface { position: absolute; top: var(--water); height: 0; width: 100%; }
-.aq-fish { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 3px 4px rgba(0, 40, 90, 0.35)); }
+.aq-fish { position: absolute; left: 0; top: 0; will-change: transform; }
 .aq-fish canvas { display: block; width: 100%; height: auto; }
-html[data-theme="abisal"] .aq-fish { filter: brightness(0.82) saturate(0.95) drop-shadow(0 3px 5px rgba(0, 8, 30, 0.6)); }
-html[data-theme="abisal"] .aq-fish--betta { filter: brightness(1.02) drop-shadow(0 0 14px rgba(90, 170, 255, 0.45)); }
-html[data-theme="abisal"] .aq-fish--medusa { filter: drop-shadow(0 0 12px rgba(150, 190, 255, 0.7)); }
 .aq-flake { position: absolute; left: -3px; top: -3px; width: 7px; height: 5px; border-radius: 45% 55% 50% 40%; background: linear-gradient(#ffd37a, #d9601a); box-shadow: 0 0 0 0.5px rgba(90, 30, 0, 0.6); }
 /* El salto: arco por encima del agua, recortado por la superficie */
 .aq-leap { position: absolute; left: 0; top: 0; width: min(48%, 66vw); height: calc(var(--water) + 3px); overflow: hidden; visibility: hidden; }

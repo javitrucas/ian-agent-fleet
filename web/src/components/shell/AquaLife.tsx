@@ -35,6 +35,8 @@ const ART: Record<Species, { src: string; ratio: number; flex: number; amp: numb
 
 /** Láminas verticales en que se parte la foto para que el cuerpo ondule. */
 const SLICES = 26;
+/** Redibujar el cuerpo cuesta mucho más que moverlo: el lienzo va a unas 24 imágenes por segundo y la posición, a las de la pantalla. */
+const REDRAW_MS = 40;
 
 const photos = new Map<Species, HTMLImageElement>();
 const photo = (kind: Species) => {
@@ -49,11 +51,11 @@ const photo = (kind: Species) => {
 };
 
 /** Dibuja el pez con la cola a medio batir: una onda recorre el cuerpo y muere antes de la cabeza. */
-function drawFish(cv: HTMLCanvasElement, kind: Species, w: number, ph: number) {
+function drawFish(cv: HTMLCanvasElement, kind: Species, w: number, ph: number, deep: boolean) {
   const img = photo(kind);
   const g = cv.getContext("2d");
   if (!g || !img.complete || !img.naturalWidth) return;
-  const { ratio, flex, amp } = ART[kind];
+  const { ratio } = ART[kind];
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const W = Math.round(w * dpr);
   const pad = Math.round(W * 0.05);
@@ -62,7 +64,6 @@ function drawFish(cv: HTMLCanvasElement, kind: Species, w: number, ph: number) {
     cv.width = W;
     cv.height = H + pad * 2;
   } else g.clearRect(0, 0, cv.width, cv.height);
-  const sw = img.naturalWidth / SLICES;
   const sh = img.naturalHeight;
   if (kind === "medusa") {
     // Campana arriba y tentáculos que ondean: láminas horizontales.
@@ -78,6 +79,20 @@ function drawFish(cv: HTMLCanvasElement, kind: Species, w: number, ph: number) {
     }
     return;
   }
+  drawBody(g, img, kind, W, H, pad, ph);
+  // De noche, a media luz. Se pinta aquí y no con un filtro CSS, que habría que recalcular en cada fotograma.
+  if (deep && kind !== "betta") {
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = "rgba(2, 14, 44, 0.24)";
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.globalCompositeOperation = "source-over";
+  }
+}
+
+function drawBody(g: CanvasRenderingContext2D, img: HTMLImageElement, kind: Species, W: number, H: number, pad: number, ph: number) {
+  const { flex, amp } = ART[kind];
+  const sw = img.naturalWidth / SLICES;
+  const sh = img.naturalHeight;
   // De la cabeza (derecha) a la cola: cada lámina se estrecha según gira hacia el fondo.
   let x = W - 2;
   for (let n = SLICES - 1; n >= 0; n--) {
@@ -116,7 +131,7 @@ const DEEP: FishSpec[] = [
   { kind: "payaso", s: 58, v: 34, x: 0.5, y: 0.7 },
 ];
 
-type Swimmer = FishSpec & { el: HTMLElement; cv: HTMLCanvasElement; px: number; py: number; vx: number; vy: number; face: number; dir: 1 | -1; ph: number; lane: number; scared: number };
+type Swimmer = FishSpec & { el: HTMLElement; cv: HTMLCanvasElement; px: number; py: number; vx: number; vy: number; face: number; dir: 1 | -1; ph: number; lane: number; scared: number; hidden: boolean; drawn: number };
 type Flake = { el: HTMLElement; x: number; y: number; vy: number; ph: number };
 
 /** Lo que no es agua: los controles y las ventanas se quedan con su clic. */
@@ -162,24 +177,32 @@ export const AquaLife: React.FC<{ deep: boolean; busy: boolean; calm: boolean }>
     const list: Swimmer[] = Array.from(host.querySelectorAll<HTMLElement>(".aq-fish")).map((el, i) => {
       const f = fish[i];
       const dir = f.x < 0.5 ? 1 : -1;
-      return { ...f, el, cv: el.querySelector("canvas") as HTMLCanvasElement, px: box.l + (box.r - box.l) * f.x, py: box.t + (box.b - box.t) * f.y, vx: f.v * dir, vy: 0, face: dir, dir, ph: i * 1.7, lane: f.y, scared: 0 };
+      return { ...f, el, cv: el.querySelector("canvas") as HTMLCanvasElement, px: box.l + (box.r - box.l) * f.x, py: box.t + (box.b - box.t) * f.y, vx: f.v * dir, vy: 0, face: dir, dir, ph: i * 1.7, lane: f.y, scared: 0, hidden: false, drawn: 0 };
     });
-    const paint = (f: Swimmer) => {
+    /** `now` a 0: redibujar siempre (tamaño nuevo, foto recién llegada). */
+    const paint = (f: Swimmer, now = 0) => {
+      if (f.hidden) return;
       const w = f.s * box.k;
       const h = w * ART[f.kind].ratio + w * 0.1;
-      f.el.style.width = `${w}px`;
+      if (!now) f.el.style.width = `${w}px`;
       const tilt = f.kind === "medusa" ? Math.sin(f.ph * 0.4) * 6 : Math.max(-24, Math.min(24, (f.vy / (Math.abs(f.vx) + 24)) * 40)) * Math.sign(f.face || 1);
       const face = f.kind === "medusa" ? 1 : Math.abs(f.face) < 0.14 ? 0.14 * Math.sign(f.face || 1) : f.face;
       f.el.style.transform = `translate3d(${(f.px - w / 2).toFixed(1)}px, ${(f.py - h / 2).toFixed(1)}px, 0) rotate(${tilt.toFixed(1)}deg) scaleX(${face.toFixed(3)})`;
-      drawFish(f.cv, f.kind, w, f.ph);
+      if (now && now - f.drawn < REDRAW_MS) return;
+      f.drawn = now;
+      drawFish(f.cv, f.kind, w, f.ph, deep);
     };
-    list.forEach(paint);
+    // En el móvil el CSS esconde medio banco: esos ni se mueven ni se dibujan.
+    const checkHidden = () => list.forEach((f) => (f.hidden = getComputedStyle(f.el).display === "none"));
+    checkHidden();
+    list.forEach((f) => paint(f));
     // Quietos (vida apagada) no hay bucle que los repinte cuando llega la foto.
-    const ready = () => list.forEach(paint);
+    const ready = () => list.forEach((f) => paint(f));
     for (const k of new Set(list.map((f) => f.kind))) if (!photo(k).complete) photo(k).addEventListener("load", ready, { once: true });
     const onResize = () => {
       const old = box;
       box = area();
+      checkHidden();
       for (const f of list) {
         f.px = box.l + ((f.px - old.l) / Math.max(1, old.r - old.l)) * (box.r - box.l);
         f.py = box.t + ((f.py - old.t) / Math.max(1, old.b - old.t)) * (box.b - box.t);
@@ -249,6 +272,7 @@ export const AquaLife: React.FC<{ deep: boolean; busy: boolean; calm: boolean }>
       }
       const hurry = busyRef.current ? 1.7 : 1;
       for (const f of list) {
+        if (f.hidden) continue;
         const w = f.s * box.k;
         f.scared = Math.max(0, f.scared - dt * 0.8);
         if (f.kind === "medusa") {
@@ -259,7 +283,7 @@ export const AquaLife: React.FC<{ deep: boolean; busy: boolean; calm: boolean }>
           if (f.py < box.t + w) f.py += 12 * dt;
           if (f.px > box.r - w / 2) f.vx = -f.v;
           if (f.px < box.l + w / 2) f.vx = f.v;
-          paint(f);
+          paint(f, now);
           continue;
         }
         let food: Flake | null = null;
@@ -305,7 +329,7 @@ export const AquaLife: React.FC<{ deep: boolean; busy: boolean; calm: boolean }>
         f.py = Math.max(box.t + w * 0.3, Math.min(box.b - w * 0.2, f.py + f.vy * dt));
         f.face += (f.dir - f.face) * (1 - Math.exp(-dt * 7));
         f.ph += dt * (f.kind === "tortuga" ? 1.5 : 3 + Math.hypot(f.vx, f.vy) * 0.075);
-        paint(f);
+        paint(f, now);
       }
     };
     raf = requestAnimationFrame(tick);
@@ -315,7 +339,7 @@ export const AquaLife: React.FC<{ deep: boolean; busy: boolean; calm: boolean }>
       stopLayout();
       flakes.forEach((k) => k.el.remove());
     };
-  }, [calm, fish]);
+  }, [calm, deep, fish]);
 
   return (
     <div ref={root} className="aq-life">
