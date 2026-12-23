@@ -394,7 +394,14 @@ export const OrganicFaceSvg: React.FC<OrganicFaceSvgProps> = React.memo(
       const stiffness = isOrbit ? 95 : 135;
       const damping = isOrbit ? 16 : 18;
 
+      let lastDrawMs = 0;
       const tick = (nowMs: number) => {
+        // Son cuatro caras siempre en marcha: a 30 imágenes por segundo se ven igual y cuestan la mitad (o la cuarta parte a 120 Hz).
+        if (nowMs - lastDrawMs < 30) {
+          rafId = window.requestAnimationFrame(tick);
+          return;
+        }
+        lastDrawMs = nowMs;
         const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevNowMs) * 0.001));
         prevNowMs = nowMs;
         const dtScale = dt * 60;

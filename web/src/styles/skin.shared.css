@@ -43,6 +43,8 @@ html[data-skin] .cfg-nav__item[aria-selected="true"] .cfg-nav__hint { color: var
 /* ── Burbujas (Aero) ─────────────────────────────────────────────────────────────────────────── */
 .skin-bubbles { position: absolute; inset: 0 auto 0 0; width: 100%; overflow: hidden; }
 @media (min-width: 768px) { .skin-bubbles { width: min(66vw, 48%); } }
+/* En el móvil solo se ve una franja: con la mitad basta, y se ahorra batería */
+@media (max-width: 767px) { .skin-bubble:not(.skin-bubble--burst):nth-child(even) { display: none; } }
 .skin-bubble {
   position: absolute;
   top: 100%;
