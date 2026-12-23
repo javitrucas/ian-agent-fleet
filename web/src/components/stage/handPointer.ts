@@ -1,4 +1,4 @@
-import type { Hand } from "./handTracking";
+import type { Hand, Landmarks } from "./handTracking";
 
 const DEAD_ZONE = 34;
 /** Al cerrar la mano el cursor se mueve un poco: hasta que se asienta no cuenta como arrastre. */
@@ -12,6 +12,38 @@ const FOLLOW_MS = 45;
 const POINTER_ID = 90000;
 
 interface Anchor { restX: number; restY: number; since: number }
+/** Dedos (cadenas de puntos) y contorno de la palma, para dibujar la mano. */
+const FINGERS = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+const PALM = [0, 1, 2, 5, 9, 13, 17];
+/** Cerrar la mano un poco antes de llegar al panel, o casi encima, también lo agarra. */
+const LATE_MS = 700;
+const PANEL_REACH = 60;
+const HAND_BOX = 380;
+
+/** Silueta de la mano con su contorno; la transparencia la pone el CSS para que los dedos no se marquen al cruzarse. */
+function drawHand(canvas: HTMLCanvasElement, shape: Landmarks, size: number) {
+  const ratio = Math.min(2, devicePixelRatio || 1);
+  if (canvas.width !== HAND_BOX * ratio) canvas.width = canvas.height = HAND_BOX * ratio;
+  const pen = canvas.getContext("2d");
+  if (!pen) return;
+  pen.setTransform(ratio * size, 0, 0, ratio * size, (canvas.width / 2), (canvas.height / 2));
+  pen.clearRect(-9, -9, 18, 18);
+  pen.lineCap = pen.lineJoin = "round";
+  const { color, borderTopColor } = getComputedStyle(canvas);
+  for (const [paint, extra] of [[borderTopColor, 0.07], [color, 0]] as const) {
+    pen.strokeStyle = pen.fillStyle = paint;
+    pen.lineWidth = 0.24 + extra;
+    pen.beginPath();
+    for (const finger of FINGERS) finger.forEach((i, at) => (at ? pen.lineTo(...shape[i]) : pen.moveTo(...shape[i])));
+    pen.stroke();
+    pen.beginPath();
+    PALM.forEach((i, at) => (at ? pen.lineTo(...shape[i]) : pen.moveTo(...shape[i])));
+    pen.closePath();
+    pen.fill();
+    pen.stroke();
+  }
+}
+
 type Hold =
   | Anchor & { kind: "panel"; panel: Element; x: number; y: number; slipX: number; slipY: number; free: boolean }
   | { kind: "scroll"; box: Element; y: number }
@@ -20,10 +52,13 @@ type Hold =
 interface Cursor {
   hand: Hand;
   el: HTMLElement;
+  canvas: HTMLCanvasElement;
+  shape: Landmarks;
   x: number;
   y: number;
   hold: Hold | null;
   held: boolean;
+  closedAt: number;
   aim: Element | null;
 }
 
@@ -51,12 +86,20 @@ export class HandPointer {
       }
       const el = document.createElement("div");
       el.className = "hud-hand";
-      el.append(document.createElement("i"));
+      const canvas = document.createElement("canvas");
+      el.append(canvas, document.createElement("i"));
       this.host.append(el);
       this.cursors.set(hand.id, {
-        hand, el, x: hand.x * innerWidth, y: hand.y * innerHeight, hold: null, held: false, aim: null,
+        hand, el, canvas, shape: hand.shape, x: hand.x * innerWidth, y: hand.y * innerHeight, hold: null, held: false, closedAt: 0, aim: null,
       });
     }
+  }
+
+  /** Si alguna mano tiene algo cogido, o se cerró donde no hay nada. */
+  get grip(): "holding" | "missed" | null {
+    const all = [...this.cursors.values()];
+    if (all.some((cursor) => cursor.hold)) return "holding";
+    return all.some((cursor) => cursor.held && performance.now() - cursor.closedAt > LATE_MS) ? "missed" : null;
   }
 
   stop() {
@@ -78,12 +121,15 @@ export class HandPointer {
       const { hand } = cursor;
       cursor.x += (hand.x * innerWidth - cursor.x) * blend;
       cursor.y += (hand.y * innerHeight - cursor.y) * blend;
-      if (hand.holding && !cursor.held) this.grab(cursor, now);
+      if (hand.holding && !cursor.held) cursor.closedAt = now;
+      if (hand.holding && !cursor.hold && now - cursor.closedAt < LATE_MS) this.grab(cursor, now);
       else if (hand.holding) this.drag(cursor, now);
       else if (cursor.held) this.release(cursor, false, now);
       cursor.held = hand.holding;
       if (!cursor.hold) this.aim(cursor, this.under(cursor.x, cursor.y));
       cursor.el.style.transform = `translate(${cursor.x.toFixed(1)}px, ${cursor.y.toFixed(1)}px)`;
+      cursor.shape = cursor.shape.map(([x, y], i) => [x + (hand.shape[i][0] - x) * blend, y + (hand.shape[i][1] - y) * blend]);
+      if (cursor.shape.length) drawHand(cursor.canvas, cursor.shape, Math.max(62, Math.min(96, innerHeight * 0.1)));
       cursor.el.dataset.pose = hand.holding ? "hold" : "open";
     }
     this.raf = requestAnimationFrame(this.frame);
@@ -92,17 +138,21 @@ export class HandPointer {
   /** Botón, panel o fondo bajo el punto; nada que esté fuera de la pantalla flotante. Los enlaces no cuentan. */
   private under(x: number, y: number): HTMLElement | null {
     const hit = document.elementFromPoint(x, y);
-    if (!hit || !this.layer.contains(hit)) return null;
+    if (!hit || !this.layer.contains(hit)) return hit?.closest("button") ? null : this.nearest(x, y, ".hud-panel:not([data-closing])", this.layer, PANEL_REACH);
     const target = hit.closest<HTMLElement>("button:not(:disabled), .hud-panel, .hud-scrim");
     if (!target?.matches(".hud-panel")) return target;
+    return this.nearest(x, y, ".hud-head button, .hud-tools button:not(:disabled)", target, BUTTON_REACH) ?? target;
+  }
+
+  private nearest(x: number, y: number, selector: string, inside: HTMLElement, reach: number): HTMLElement | null {
     let near: HTMLElement | null = null;
-    let best = BUTTON_REACH;
-    for (const button of target.querySelectorAll<HTMLElement>(".hud-head button, .hud-tools button:not(:disabled)")) {
-      const { left, right, top, bottom } = button.getBoundingClientRect();
+    let best = reach;
+    for (const el of inside.querySelectorAll<HTMLElement>(selector)) {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
       const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
-      if (away < best) [near, best] = [button, away];
+      if (away < best) [near, best] = [el, away];
     }
-    return near ?? target;
+    return near;
   }
 
   private aim(cursor: Cursor, target: Element | null) {

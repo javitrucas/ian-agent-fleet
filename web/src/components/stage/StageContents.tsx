@@ -135,11 +135,10 @@ export function BrowserContent({ sessionId }: { sessionId: string }) {
   );
 }
 
-export function CameraContent({ stream, mirrored, videoRef, sketchRef, detect }: {
+export function CameraContent({ stream, mirrored, videoRef, detect }: {
   stream: MediaStream | null;
   mirrored: boolean;
   videoRef: RefObject<HTMLVideoElement>;
-  sketchRef: RefObject<HTMLCanvasElement>;
   detect: boolean;
 }) {
   const [boxes, setBoxes] = useState<StageBox[]>([]);
@@ -185,7 +184,6 @@ export function CameraContent({ stream, mirrored, videoRef, sketchRef, detect }:
       <video ref={videoRef} muted playsInline autoPlay data-mirrored={mirrored || undefined}
         onLoadedMetadata={({ currentTarget: v }) => setRatio(v.videoWidth / v.videoHeight || 4 / 3)}
         onResize={({ currentTarget: v }) => setRatio(v.videoWidth / v.videoHeight || 4 / 3)} />
-      <canvas ref={sketchRef} data-mirrored={mirrored || undefined} aria-hidden="true" />
       {detect && <BoxLayer boxes={shown} />}
       {detect && failed && <p className="hud-note">Este navegador no puede reconocer objetos en directo.</p>}
     </div>

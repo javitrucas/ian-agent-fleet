@@ -24,6 +24,7 @@ const GESTURE_HINTS = {
 const HAND_HINTS: Record<HandsSeen, string> = {
   none: "No veo tu mano. Levántala abierta delante de la cámara.",
   open: "Te veo la mano. Llévala hasta un panel y ciérrala para agarrarlo.",
+  missed: "Ahí no hay nada que agarrar. Abre la mano, ponla sobre un panel y ciérrala.",
   holding: "Agarrado. Mueve el puño para arrastrar; abre la mano para soltar. Si abres enseguida, se amplía.",
 };
 /** Agarres hasta dar por aprendido el gesto y dejar de guiar. */
@@ -110,7 +111,6 @@ export function useCallStage(send: (message: object) => void): {
   const cameraRun = useRef(0);
   const layerEl = useRef<HTMLDivElement | null>(null);
   const handsEl = useRef<HTMLDivElement | null>(null);
-  const sketch = useRef<HTMLCanvasElement | null>(null);
   const mirroredRef = useRef(mirrored);
   mirroredRef.current = mirrored;
   const sendRef = useRef(send);
@@ -148,7 +148,10 @@ export function useCallStage(send: (message: object) => void): {
       tracks.current = media;
       setFacing(side);
       // En un portátil la cámara no declara orientación, pero siempre mira al usuario.
-      setMirrored((track.getSettings().facingMode ?? "user") === "user");
+      const facesUser = (track.getSettings().facingMode ?? "user") === "user";
+      setMirrored(facesUser);
+      // Quien abre la cámara que le mira espera poder usar las manos sin buscar otro botón.
+      if (facesUser) setGestures((now) => (now === "on" ? now : "loading"));
       setStream(media);
       setCamera("on");
       sendRef.current({ type: "camera", state: byButton ? "user_on" : "on" });
@@ -188,7 +191,7 @@ export function useCallStage(send: (message: object) => void): {
     setSeen("none");
     setGrabs(0);
     return startHandControl({
-      layer: layerEl.current, host: handsEl.current, video: () => video.current, sketch: () => sketch.current, mirrored: () => mirroredRef.current,
+      layer: layerEl.current, host: handsEl.current, video: () => video.current, mirrored: () => mirroredRef.current,
       onReady: () => setGestures("on"), onSeen: setSeen, onGrab: () => setGrabs((n) => n + 1), onError: () => setGestures("error"),
     });
   }, [following]);
@@ -385,7 +388,7 @@ export function useCallStage(send: (message: object) => void): {
             {p.kind === "artifact" && <ArtifactContent panel={p} focused={focused} docTheme={doc.theme || "dark"} docScheme={doc.scheme || "dark"} />}
             {p.kind === "results" && <ResultsContent panel={p} />}
             {p.kind === "browser" && <BrowserContent sessionId={p.sessionId ?? ""} />}
-            {p.kind === "camera" && <CameraContent stream={stream} mirrored={mirrored} videoRef={video} sketchRef={sketch} detect={detect && gestures !== "loading" && gestures !== "on"} />}
+            {p.kind === "camera" && <CameraContent stream={stream} mirrored={mirrored} videoRef={video} detect={detect && gestures !== "loading" && gestures !== "on"} />}
           </StagePanel>
         );
       })}
