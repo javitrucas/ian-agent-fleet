@@ -40,7 +40,8 @@ aviso no se usa. `deploy_vps.sh` **no** actualiza el puente: hay que copiar `scr
 
 ## Gestos con las manos
 
-El botón de la mano o la herramienta `control_gestos` abren la cámara frontal (con el mismo permiso) y siguen hasta dos manos
+Se encienden solos al abrir una cámara que mira al usuario; con la trasera del móvil hay que pedirlos. El botón de la mano y la
+herramienta `control_gestos` abren la frontal (con el mismo permiso) o los apagan. Siguen hasta dos manos
 con MediaPipe, a unas 30 veces por segundo, sin red ni tokens.
 
 | Gesto | Efecto |
@@ -49,7 +50,7 @@ con MediaPipe, a unas 30 veces por segundo, sin red ni tokens.
 | Cerrar y abrir enseguida | Amplía el panel o pulsa el botón que hay debajo; en el fondo, reduce |
 | Cerrar las dos manos | Cambia el tamaño, o acerca la foto ampliada |
 
-Se cierra un panel con su botón de cerrar. La mano detectada se dibuja sobre la imagen de la cámara y un aviso dice en cada
+Se cierra un panel con su botón de cerrar. La mano se dibuja semitransparente sobre la pantalla y un aviso dice en cada
 momento qué ve y qué hacer; tras cuatro agarres solo aparece si se pierde la mano.
 
 - `handTracking.ts` interpreta los puntos de la mano sin tocar el DOM; `handPointer.ts` los convierte en eventos de puntero,

@@ -1,12 +1,6 @@
 /** De los 21 puntos de cada mano a un cursor que agarra. Sin DOM: solo números. */
 export type Landmarks = [number, number][];
 
-/** Huesos para dibujar la mano: pares de puntos. */
-export const BONES = [
-  [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
-];
-
 export interface Hand {
   id: number;
   /** Posición en pantalla, de 0 a 1. */
@@ -14,13 +8,17 @@ export interface Hand {
   y: number;
   /** Mano cerrada o pellizcando: las dos cosas agarran, porque cada persona hace una. */
   holding: boolean;
+  /** Los 21 puntos alrededor del cursor, en palmas: para dibujar la mano. */
+  shape: Landmarks;
 }
 
 /** Zona de la imagen que recorre toda la pantalla: así se llega a las esquinas sin sacar la mano del encuadre. */
-const REGION = { left: 0.2, right: 0.8, top: 0.25, bottom: 0.8 };
+const REGION = { left: 0.14, right: 0.86, top: 0.22, bottom: 0.82 };
 const PINCH_ON = 0.32;
 const PINCH_OFF = 0.42;
 const LOST_MS = 350;
+/** Al arrastrar deprisa el puño sale borroso y se pierde: no por eso ha soltado el panel. */
+const LOST_HOLDING_MS = 800;
 const SAME_HAND = 0.3;
 const [WRIST, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, PINKY_MCP] = [0, 4, 5, 8, 9, 17];
 /** Los nudillos: a diferencia de los dedos, casi no se mueven al cerrar la mano, y el cursor no salta. */
@@ -59,6 +57,8 @@ interface Tracked extends Hand {
   smoothY: Smooth;
   /** Fotogramas seguidos en los que la mano parece haber cambiado entre abierta y cerrada. */
   changing: number;
+  /** Fotogramas con la mano claramente abierta: hasta verla así no agarra, para que no lo haga al subirla. */
+  opened: number;
 }
 
 export class HandTracker {
@@ -87,36 +87,38 @@ export class HandTracker {
       this.read(hand, points, view, now);
     }
     // En un aparato lento, un solo fotograma fallido ya pasaría del margen.
-    const margin = Math.max(LOST_MS, 2.2 * Math.min(400, now - this.last));
+    const slack = 2.2 * Math.min(400, now - this.last);
     this.last = now;
-    this.hands = this.hands.filter((hand) => now - hand.seen <= margin);
+    this.hands = this.hands.filter((hand) => now - hand.seen <= Math.max(hand.holding ? LOST_HOLDING_MS : LOST_MS, slack));
     for (const points of fresh) {
       if (used.has(points)) continue;
       const hand: Tracked = {
-        id: this.nextId++, x: 0, y: 0, holding: false, palm: points[MIDDLE_MCP], seen: now,
-        smoothX: new Smooth(), smoothY: new Smooth(), changing: 0,
+        id: this.nextId++, x: 0, y: 0, holding: false, shape: [], palm: points[MIDDLE_MCP], seen: now,
+        smoothX: new Smooth(), smoothY: new Smooth(), changing: 0, opened: 0,
       };
       this.read(hand, points, view, now);
       this.hands.push(hand);
     }
-    return this.hands.map(({ id, x, y, holding }) => ({ id, x, y, holding }));
+    return this.hands.map(({ id, x, y, holding, shape }) => ({ id, x, y, holding, shape }));
   }
 
   private read(hand: Tracked, points: Landmarks, { aspect, mirrored }: { aspect: number; mirrored: boolean }, now: number) {
     const dt = (now - hand.seen) / 1000;
     hand.seen = now;
     hand.palm = points[MIDDLE_MCP];
-    const { gap, folded } = readPose(points, aspect);
-    const holding = hand.holding ? gap < PINCH_OFF || folded >= 3 : gap < PINCH_ON || folded === 4;
+    const { gap, folded, palm } = readPose(points, aspect);
+    const middle = (axis: 0 | 1) => KNUCKLES.reduce((sum, i) => sum + points[i][axis], 0) / KNUCKLES.length;
+    const [rawX, rawY] = [middle(0), middle(1)];
+    const holding = hand.holding ? gap < PINCH_OFF || folded >= 3 : hand.opened >= 3 && (gap < PINCH_ON || folded === 4);
+    if (gap > PINCH_OFF && folded <= 1 && rawY < REGION.bottom) hand.opened += 1;
     // Dos fotogramas seguidos: uno suelto suele ser un error de lectura.
     hand.changing = holding === hand.holding ? 0 : hand.changing + 1;
     if (hand.changing >= 2) {
       hand.holding = holding;
       hand.changing = 0;
     }
-    const middle = (axis: 0 | 1) => KNUCKLES.reduce((sum, i) => sum + points[i][axis], 0) / KNUCKLES.length;
-    const rawX = middle(0);
+    hand.shape = points.map(([px, py]) => [((mirrored ? rawX - px : px - rawX) * aspect) / palm, (py - rawY) / palm]);
     hand.x = hand.smoothX.next(clamp(((mirrored ? 1 - rawX : rawX) - REGION.left) / (REGION.right - REGION.left)), dt);
-    hand.y = hand.smoothY.next(clamp((middle(1) - REGION.top) / (REGION.bottom - REGION.top)), dt);
+    hand.y = hand.smoothY.next(clamp((rawY - REGION.top) / (REGION.bottom - REGION.top)), dt);
   }
 }

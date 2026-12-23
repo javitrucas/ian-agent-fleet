@@ -128,8 +128,6 @@ html[data-design="juguete"] .live-call-stage {
 .hud-doing { padding: 7px 2px 0; font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .hud-camera { position: relative; margin-inline: auto; width: min(100%, calc(var(--h) * var(--ratio))); aspect-ratio: var(--ratio); background: #000; }
-.hud-camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--hud); }
-.hud-camera canvas[data-mirrored] { transform: scaleX(-1); }
 .hud-camera video { width: 100%; height: 100%; }
 .hud-camera video[data-mirrored] { transform: scaleX(-1); }
 .hud-note { position: absolute; inset: auto 0 0; padding: 6px 8px; font-size: .75rem; background: rgba(0, 0, 0, .72); }
@@ -144,12 +142,15 @@ html[data-design="juguete"] .live-call-stage {
 
 /* Manos: el punto sigue los dedos y el anillo se llena mientras se mantiene el puño */
 .hud-hand { position: fixed; top: 0; left: 0; z-index: 9600; pointer-events: none; will-change: transform; }
-.hud-hand i { position: absolute; top: -17px; left: -17px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--hud); background: rgba(10, 9, 14, .42); box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), 0 0 18px color-mix(in srgb, var(--hud) 45%, transparent); transition: transform 130ms var(--ease-out, ease-out), background-color 130ms; animation: hud-fade 160ms ease-out; }
-.hud-hand[data-pose="hold"] i { transform: scale(.56); background: var(--hud); }
+/* Tu mano, semitransparente, para ver qué estás tocando */
+.hud-hand canvas { position: absolute; top: -190px; left: -190px; width: 380px; height: 380px; color: color-mix(in srgb, var(--hud-ink) 82%, var(--hud)); border: 0 solid #0b0a10; opacity: .42; transition: opacity 130ms; animation: hud-hand-in 160ms ease-out; }
+.hud-hand[data-pose="hold"] canvas { color: var(--hud); opacity: .68; }
+.hud-hand i { position: absolute; top: -9px; left: -9px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; background: var(--hud); box-shadow: 0 0 0 2px rgba(0, 0, 0, .6); transition: transform 130ms var(--ease-out, ease-out); }
+.hud-hand[data-pose="hold"] i { transform: scale(1.35); }
 /* Con las manos en el aire se apunta peor: botones más grandes */
 .hud-layer[data-hands] .hud-head { height: 48px; }
 .hud-layer[data-hands] .hud-head button { width: 44px; height: 44px; }
-.hud-panel[data-aim] .hud-frame { outline: 2px solid var(--hud); outline-offset: 3px; }
+.hud-panel[data-aim] .hud-frame { outline: 3px solid var(--hud); outline-offset: 3px; box-shadow: 0 0 46px color-mix(in srgb, var(--hud) 55%, transparent); }
 .hud-layer button[data-aim] { background: color-mix(in srgb, var(--hud) 32%, transparent); }
 .hud-ask .hud-yes[data-aim] { background: var(--hud); }
 .hud-hint { position: absolute; top: max(56px, calc(env(safe-area-inset-top) + 44px)); left: 50%; z-index: 9300; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(92vw, 60ch); padding: 10px 16px; border-radius: 12px; font-size: .88rem; line-height: 1.45; color: var(--hud-ink); background: var(--hud-glass); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hud) 36%, transparent); transform: translateX(-50%); animation: hud-fade 220ms ease-out; }
@@ -174,6 +175,7 @@ html[data-design="juguete"] .live-call-stage {
 @keyframes hud-out { to { opacity: 0; clip-path: inset(49% 0); } }
 @keyframes hud-float { from { translate: 0 -4px; } to { translate: 0 4px; } }
 @keyframes hud-fade { from { opacity: 0; } }
+@keyframes hud-hand-in { from { opacity: 0; } }
 @keyframes hud-scan { from { background-position: 0 -52%; } to { background-position: 0 152%; } }
 @keyframes hud-blink { 50% { opacity: .35; } }
 @keyframes hud-click { 40% { scale: 2.1; opacity: .5; } }
