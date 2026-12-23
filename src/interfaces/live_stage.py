@@ -15,7 +15,7 @@ import secrets
 import time
 import unicodedata
 import urllib.request
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from fastapi import FastAPI, HTTPException, Request
@@ -45,8 +45,11 @@ _ANSWER_PAUSE_SEC = 0.7
 _USER_AGENT = "Mozilla/5.0 (compatible; image-preview)"
 
 Send = Callable[[dict[str, Any]], Awaitable[None]]
+Record = Callable[..., None]  # keyword arguments of TurnTracer.record_span
 Region = tuple[float, float, float, float]  # ymin, xmin, ymax, xmax over 1000
 Capture = tuple[bytes, Region]
+_MAX_CLIENT_LOGS = 1500  # per call: a broken page must not flood the traces
+_THUMB_SIDE = 640
 _WHOLE: Region = (0.0, 0.0, 1000.0, 1000.0)
 
 STAGE_INSTRUCTION = (
@@ -168,6 +171,17 @@ def normalize_image(raw: bytes) -> bytes:
         return out.getvalue()
 
 
+def _thumbnail(jpeg: bytes) -> bytes:
+    """Enough to see in a trace what was on screen."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(jpeg)) as img:
+        img.thumbnail((_THUMB_SIDE, _THUMB_SIDE))
+        out = io.BytesIO()
+        img.save(out, "JPEG", quality=75)
+        return out.getvalue()
+
+
 class _PublicOnlyRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
         validate_public_http_url(newurl)
@@ -283,10 +297,13 @@ class StageError(Exception):
 
 
 class LiveStage:
-    def __init__(self, container: AppContainer, hub: StageHub, send: Send) -> None:
+    def __init__(self, container: AppContainer, hub: StageHub, send: Send, record: Record | None = None) -> None:
         self.container = container
         self.hub = hub
         self.send = send
+        self._record = record or (lambda **_: None)
+        self.stats: Counter[str] = Counter()
+        self.device: dict[str, Any] = {}
         self._next_panel = 1
         self._panels: dict[int, dict[str, Any]] = {}
         self._focused: int | None = None
@@ -327,12 +344,32 @@ class LiveStage:
                 self._boxes[n] = _clean_boxes(message.get("boxes"))
         elif kind == "camera":
             self._on_camera(str(message.get("state") or ""), str(message.get("message") or ""))
+        elif kind == "log":
+            self._on_log(str(message.get("name") or "")[:60], message.get("data"), message.get("error") is True)
         elif kind == "capture_failed":
             future = self._capture_failures.get(str(message.get("request") or ""))
             if future is not None and not future.done():
                 future.set_exception(StageError("La pantalla no ha podido entregar esa imagen."))
 
+    def note(self, name: str, data: Any = None, *, error: bool = False, image: bytes | None = None) -> None:
+        """One thing that happened on screen, for the traces."""
+        self.stats[name] += 1
+        self._record(
+            name=f"pantalla:{name}", kind="event", input=data, image=image, status="error" if error else "ok",
+            detail=str(data)[:200] if error else "",
+        )
+
+    def _on_log(self, name: str, data: Any, error: bool) -> None:
+        """What only the page knows: taps, hand gestures, device and browser failures."""
+        self.stats["avisos_de_la_página"] += 1
+        if not name or self.stats["avisos_de_la_página"] > _MAX_CLIENT_LOGS or len(str(data)) > 4000:
+            return
+        if name == "dispositivo" and isinstance(data, dict):
+            self.device = data
+        self.note(name, data, error=error)
+
     def _on_camera(self, state: str, message: str) -> None:
+        self.note("cámara", {"estado": state, **({"mensaje": message[:200]} if message else {})}, error=state == "error")
         if state == "allowed" and self._camera == "asking":  # the button; the page is already starting it
             self._camera = "starting"
         elif state == "on" and self._camera == "starting":
@@ -358,11 +395,16 @@ class LiveStage:
 
     # ---- panels -----------------------------------------------------------------------
 
-    async def _add_panel(self, kind: str, title: str, **extra: Any) -> int:
+    async def _add_panel(self, kind: str, title: str, *, seen: bytes | None = None, **extra: Any) -> int:
         n = self._next_panel
         self._next_panel += 1
         self._panels[n] = {"n": n, "title": title[:120], "kind": kind, "since": time.monotonic()}
         await self.send({"event": "panel", "panel": {"n": n, "kind": kind, "title": title[:120], **extra}})
+        # Charts carry their data; their rendered copies would only repeat it.
+        shown = {k: v for k, v in extra.items() if k not in {"url", "artifact", "session_id"} and v}
+        if isinstance(extra.get("artifact"), dict):
+            shown.update({k: extra["artifact"].get(k) for k in ("kind", "spec") if extra["artifact"].get(k)})
+        self.note("panel_nuevo", {"panel": n, "tipo": kind, "titulo": title[:120], **shown}, image=seen)
         return n
 
     async def show_artifact(self, artifact: dict[str, Any]) -> int | None:
@@ -425,15 +467,24 @@ class LiveStage:
 
     async def handle(self, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Run a tool. Returns its result and whether Ian should say something about it."""
+        started, failure = time.monotonic(), ""
+        before = self.describe()
         try:
             result = await getattr(self, f"_tool_{name}")(args)
             aloud = name in _WAITING_TOOLS
         except StageError as exc:
-            result, aloud = {"estado": str(exc)}, True
-        except Exception:
+            result, aloud, failure = {"estado": str(exc)}, True, str(exc)
+        except Exception as exc:
             log.exception("Fallo en la pantalla de la llamada: %s", name)
             result, aloud = {"estado": "No ha funcionado. Díselo al usuario."}, True
-        return {**result, "paneles": self.describe()}, aloud
+            failure = f"{type(exc).__name__}: {exc}"
+        result = {**result, "paneles": self.describe()}
+        self.stats["herramientas_fallidas" if failure else "herramientas"] += 1
+        self._record(
+            name=f"live:{name}", kind="tool", duration_ms=int((time.monotonic() - started) * 1000),
+            input={"argumentos": args, "paneles": before}, output=result, status="error" if failure else "ok", detail=failure,
+        )
+        return result, aloud
 
     async def _tool_buscar_imagenes(self, args: dict[str, Any]) -> dict[str, Any]:
         query = " ".join(str(args.get("consulta") or "").split())[:200]
@@ -455,7 +506,7 @@ class LiveStage:
                     "photo", str(item.get("title") or query),
                     url=f"/api/voice/stage/images/{self.hub.add_image(jpeg)}",
                     source=source if source.startswith(("https://", "http://")) else "",
-                    original=str(item.get("image") or ""),
+                    original=str(item.get("image") or ""), seen=await asyncio.to_thread(_thumbnail, jpeg),
                 ))
         except Exception as exc:
             if not shown:
@@ -481,7 +532,8 @@ class LiveStage:
                 except Exception as exc:
                     log.debug("Imagen de las notas ilegible: %s", type(exc).__name__)
                     continue
-                n = await self._add_panel("photo", image.title, url=f"/api/voice/stage/images/{self.hub.add_image(jpeg)}")
+                n = await self._add_panel("photo", image.title, url=f"/api/voice/stage/images/{self.hub.add_image(jpeg)}",
+                                          seen=await asyncio.to_thread(_thumbnail, jpeg))
                 shown.append({"panel": n, "nota": image.note})
         except PersonalImagesError as exc:
             raise StageError(str(exc)) from exc
@@ -618,6 +670,7 @@ class LiveStage:
 
     async def _analyze(self, n: int, jpeg: bytes, question: str, region: Region = _WHOLE) -> dict[str, Any]:
         await self.send({"event": "looking", "n": n, "active": True})
+        started, failure = time.monotonic(), ""
         seen: dict[str, Any] = {"respuesta": "", "objetos": [], "motor": ""}
         try:
             seen = await asyncio.to_thread(
@@ -631,8 +684,13 @@ class LiveStage:
                     y0 + c * (y1 - y0) / 1000, x0 + d * (x1 - x0) / 1000,
                 ]
         except RuntimeError as exc:
-            raise StageError(str(exc)) from exc
+            failure = str(exc)
+            raise StageError(failure) from exc
         finally:
+            self._record(
+                name="live:visión", kind="tool", duration_ms=int((time.monotonic() - started) * 1000),
+                input={"panel": n, "pregunta": question}, output=seen, image=jpeg, status="error" if failure else "ok", detail=failure,
+            )
             if seen["objetos"]:
                 self._boxes[n] = seen["objetos"]
             await self.send({
@@ -696,6 +754,7 @@ class LiveStage:
             # Wait for a pause, so «sí… bueno, no» is heard whole.
             if self._answer and time.monotonic() - self._answer_at > _ANSWER_PAUSE_SEC:
                 answer = consent_from(self._answer)
+                self.note("respuesta_al_permiso", {"dicho": self._answer[:300], "entendido": {True: "sí", False: "no"}.get(answer, "ninguna de las dos")})
                 self._answer = ""
                 if answer is False:
                     return
@@ -727,7 +786,8 @@ class LiveStage:
         if self._camera != "on":
             raise StageError("La cámara está cerrada. Hay que abrirla antes.")
         jpeg, _ = await self._capture({"event": "capture", "camera": True})
-        return await self._add_panel("photo", "Foto de la cámara", url=f"/api/voice/stage/images/{self.hub.add_image(jpeg)}"), jpeg
+        return await self._add_panel("photo", "Foto de la cámara", url=f"/api/voice/stage/images/{self.hub.add_image(jpeg)}",
+                                      seen=await asyncio.to_thread(_thumbnail, jpeg)), jpeg
 
     async def _tool_hacer_foto(self, args: dict[str, Any]) -> dict[str, Any]:
         n, jpeg = await self._take_photo()

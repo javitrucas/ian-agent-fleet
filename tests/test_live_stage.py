@@ -344,3 +344,31 @@ def test_live_browser_view_streams_only_its_session_and_cleans_up():
         await asyncio.sleep(0.05)
         assert svc.live_state("web:a") is None
     asyncio.run(scenario())
+
+
+def test_everything_on_screen_reaches_the_traces(monkeypatch):
+    monkeypatch.setattr(live_stage, "look_at_image", lambda *a: {"respuesta": "Un pato", "objetos": [], "motor": "agy"})
+
+    async def scenario():
+        spans = []
+        stage, _ = make_stage()
+        stage = LiveStage(stage.container, stage.hub, stage.send, lambda **span: spans.append(span))
+
+        async def capture(event):
+            return picture(), live_stage._WHOLE
+        monkeypatch.setattr(stage, "_capture", capture)
+        await stage._add_panel("photo", "Pato", seen=b"jpeg")
+        await stage.handle("mirar_imagen", {"pregunta": "¿qué es?"})
+        await stage.handle("hacer_foto", {})
+        stage.on_client({"type": "log", "name": "usuario", "data": {"accion": "ampliar", "panel": 1, "con": "mano"}})
+        stage.on_client({"type": "log", "name": "error_de_la_página", "data": {"mensaje": "x"}, "error": True})
+        stage.on_client({"type": "log", "name": "enorme", "data": "x" * 5000})
+        by_name = {span["name"]: span for span in spans}
+        assert by_name["pantalla:panel_nuevo"]["image"] == b"jpeg"
+        assert by_name["live:visión"]["image"] == picture() and by_name["live:visión"]["output"]["motor"] == "agy"
+        look = by_name["live:mirar_imagen"]
+        assert look["input"]["argumentos"] == {"pregunta": "¿qué es?"} and look["output"]["respuesta"] == "Un pato"
+        assert by_name["live:hacer_foto"]["status"] == "error" and "cerrada" in by_name["live:hacer_foto"]["detail"]
+        assert by_name["pantalla:usuario"]["input"]["con"] == "mano"
+        assert by_name["pantalla:error_de_la_página"]["status"] == "error" and "pantalla:enorme" not in by_name
+    asyncio.run(scenario())

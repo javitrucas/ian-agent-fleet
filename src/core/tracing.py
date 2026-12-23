@@ -25,6 +25,9 @@ class TraceSpan:
     model: str = ""
     status: str = "ok"
     detail: str = ""
+    input: Any = None
+    output: Any = None
+    image: bytes | None = None  # JPEG of what was on screen; only for the exporter
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -39,6 +42,7 @@ class TraceSpan:
             "model": self.model,
             "status": self.status,
             "detail": self.detail,
+            **{key: getattr(self, key) for key in ("input", "output", "image") if getattr(self, key) is not None},
         }
 
 
@@ -84,6 +88,9 @@ class TurnTracer:
         model: str = "",
         status: str = "ok",
         detail: str = "",
+        input: Any = None,
+        output: Any = None,
+        image: bytes | None = None,
     ) -> TraceSpan:
         with self._lock:
             self._seq += 1
@@ -101,6 +108,9 @@ class TurnTracer:
                 model=model or "",
                 status=status or "ok",
                 detail=(detail or "")[:200],
+                input=input,
+                output=output,
+                image=image,
             )
             self._spans.append(span)
             return span

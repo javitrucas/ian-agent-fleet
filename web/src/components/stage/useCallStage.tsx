@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { Camera, Check, ExternalLink, Loader2, RotateCw, ScanSearch, Search, SwitchCamera, X, ZoomIn, ZoomOut } from "lucide-react";
 import { humanToolLabel } from "../../utils/toolLabels";
 import { startHandControl, type HandsSeen } from "./handControl";
 import { detectObjects } from "./objectDetector";
 import { ArtifactContent, BrowserContent, CameraContent, PhotoContent, ResultsContent } from "./StageContents";
 import { StagePanel } from "./StagePanel";
-import { clampView, EMPTY_STAGE, stageReducer, type StageOp, type StagePanelData } from "./stageModel";
+import { clampView, EMPTY_STAGE, stageReducer, type StageAction, type StageOp, type StagePanelData } from "./stageModel";
 import "./callStage.css";
 
 type CameraState = "off" | "ask" | "starting" | "on";
@@ -19,6 +19,16 @@ const GESTURE_HINTS = {
   loading: "Preparando el control con gestos…",
   error: "Este navegador no puede seguir las manos. La pantalla táctil y la voz funcionan igual.",
 };
+
+/** Lo que ha hecho el usuario, para el registro; `null` si no dice nada. */
+function describeAction(action: StageAction): { accion: string; panel?: number | null } | null {
+  if (action.type === "focus") return { accion: action.n === null ? "reducir" : "ampliar", panel: action.n };
+  if (action.type === "op") return { accion: action.op.op, panel: action.op.n };
+  if (action.type !== "patch") return null;
+  const { patch, n: panel } = action;
+  return patch.view ? { accion: "zoom_o_recorrer", panel } : patch.x !== undefined || patch.scale !== undefined ? { accion: "mover_o_escalar", panel, ...patch }
+    : patch.showBoxes !== undefined ? { accion: "recuadros", panel } : null;
+}
 
 /** Lo que toca hacer ahora mismo, según lo que ve la cámara. */
 const HAND_HINTS: Record<HandsSeen, string> = {
@@ -109,12 +119,41 @@ export function useCallStage(send: (message: object) => void): {
   const video = useRef<HTMLVideoElement | null>(null);
   const tracks = useRef<MediaStream | null>(null);
   const cameraRun = useRef(0);
+  const via = useRef("ratón");
   const layerEl = useRef<HTMLDivElement | null>(null);
   const handsEl = useRef<HTMLDivElement | null>(null);
   const mirroredRef = useRef(mirrored);
   mirroredRef.current = mirrored;
   const sendRef = useRef(send);
   sendRef.current = send;
+
+  const log = useCallback((name: string, data?: unknown, error = false) => {
+    sendRef.current({ type: "log", name, data, error });
+  }, []);
+  // Todo lo que hace el usuario pasa por aquí; lo que pide Ian usa `dispatch` y ya lo registra el servidor.
+  const userDispatch = useMemo(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return (action: StageAction) => {
+      dispatch(action);
+      const done = describeAction(action);
+      if (!done) return;
+      clearTimeout(timer);
+      const entry = { ...done, con: via.current };
+      // Un arrastre o un zoom son muchos cambios seguidos: cuenta el último.
+      if (action.type === "patch") timer = setTimeout(() => log("usuario", entry), 500);
+      else log("usuario", entry);
+    };
+  }, [log]);
+  useEffect(() => {
+    const el = layerEl.current;
+    if (!el) return;
+    const mark = (event: Event) => {
+      via.current = !event.isTrusted ? "mano" : event instanceof PointerEvent && event.pointerType ? event.pointerType : event.type === "wheel" ? "rueda" : via.current;
+    };
+    const kinds = ["pointerdown", "click", "wheel"];
+    for (const kind of kinds) el.addEventListener(kind, mark, { capture: true, passive: true });
+    return () => { for (const kind of kinds) el.removeEventListener(kind, mark, { capture: true }); };
+  }, []);
 
   const stopCamera = useCallback(() => {
     cameraRun.current += 1;
@@ -192,9 +231,15 @@ export function useCallStage(send: (message: object) => void): {
     setGrabs(0);
     return startHandControl({
       layer: layerEl.current, host: handsEl.current, video: () => video.current, mirrored: () => mirroredRef.current,
-      onReady: () => setGestures("on"), onSeen: setSeen, onGrab: () => setGrabs((n) => n + 1), onError: () => setGestures("error"),
+      onReady: () => setGestures("on"), onSeen: setSeen,
+      onGrab: (what) => { setGrabs((n) => n + 1); log("agarre", { sobre: what }); },
+      onReport: (report) => log("seguimiento_de_manos", report), onError: (reason) => { setGestures("error"); log("gestos_fallidos", { motivo: reason }, true); },
     });
-  }, [following]);
+  }, [following, log]);
+
+  useEffect(() => {
+    if (gestures === "on" || gestures === "off") log("gestos", { activos: gestures === "on" });
+  }, [gestures, log]);
 
   useEffect(() => {
     setErrorShown(gestures === "error");
@@ -231,7 +276,8 @@ export function useCallStage(send: (message: object) => void): {
         method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    } catch {
+    } catch (error) {
+      log("captura_fallida", { panel: message.n ?? "cámara", motivo: String(error) }, true);
       sendRef.current({ type: "capture_failed", request });
     }
   }, []);
@@ -246,9 +292,11 @@ export function useCallStage(send: (message: object) => void): {
       const boxes = await detectObjects(img);
       patch = { looking: false, boxes, answer: boxes.length ? "" : "No reconozco objetos comunes en esta imagen." };
       sendRef.current({ type: "boxes", n, boxes });
-    } catch { /* se queda el aviso */ }
+    } catch (error) {
+      log("recuadros_fallidos", { panel: n, motivo: String(error) }, true);
+    }
     dispatch({ type: "patch", n, patch });
-  }, []);
+  }, [log]);
 
   const onMessage = useCallback((message: StageMessage) => {
     switch (message.event) {
@@ -319,31 +367,31 @@ export function useCallStage(send: (message: object) => void): {
 
   useEffect(() => {
     if (state.focused === null) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") dispatch({ type: "focus", n: null }); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { via.current = "teclado"; userDispatch({ type: "focus", n: null }); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.focused]);
+  }, [state.focused, userDispatch]);
 
   const close = useCallback((panel: StagePanelData) => {
     if (panel.kind === "camera") {
       stopCamera();
       sendRef.current({ type: "camera", state: "off" });
     } else {
-      dispatch({ type: "op", op: { op: "cerrar", n: panel.n } });
+      userDispatch({ type: "op", op: { op: "cerrar", n: panel.n } });
     }
-  }, [stopCamera]);
+  }, [stopCamera, userDispatch]);
 
   const doc = document.documentElement.dataset;
 
   function photoTools(p: StagePanelData) {
-    const zoomBy = (factor: number) => dispatch({ type: "patch", n: p.n, patch: { view: clampView({ ...p.view, zoom: p.view.zoom * factor }) } });
+    const zoomBy = (factor: number) => userDispatch({ type: "patch", n: p.n, patch: { view: clampView({ ...p.view, zoom: p.view.zoom * factor }) } });
     return (
       <div className="hud-tools">
         <button type="button" aria-label="Alejar" disabled={p.view.zoom <= 1} onClick={() => zoomBy(1 / 1.6)}><ZoomOut aria-hidden="true" /></button>
         <button type="button" aria-label="Acercar" disabled={p.view.zoom >= 8} onClick={() => zoomBy(1.6)}><ZoomIn aria-hidden="true" /></button>
-        <button type="button" aria-label="Girar" onClick={() => dispatch({ type: "op", op: { op: "girar", n: p.n, degrees: 90 } })}><RotateCw aria-hidden="true" /></button>
+        <button type="button" aria-label="Girar" onClick={() => userDispatch({ type: "op", op: { op: "girar", n: p.n, degrees: 90 } })}><RotateCw aria-hidden="true" /></button>
         <button type="button" aria-label="Recuadrar objetos" aria-pressed={p.showBoxes && p.boxes.length > 0} disabled={p.looking}
-          onClick={() => (p.boxes.length ? dispatch({ type: "patch", n: p.n, patch: { showBoxes: !p.showBoxes } }) : void findObjects(p.n))}>
+          onClick={() => (p.boxes.length ? userDispatch({ type: "patch", n: p.n, patch: { showBoxes: !p.showBoxes } }) : void findObjects(p.n))}>
           <ScanSearch aria-hidden="true" />
         </button>
         <button type="button" className="hud-wide" aria-label="Buscar en Google" onClick={() => void findOnGoogle(p)}><Search aria-hidden="true" />Google</button>
@@ -358,7 +406,10 @@ export function useCallStage(send: (message: object) => void): {
     let answer = "Este navegador no deja copiar la imagen para buscarla en Google.";
     try {
       answer = await searchOnGoogle(img, p);
-    } catch { /* se queda el aviso */ }
+      log("boton_google", { panel: p.n, titulo: p.title });
+    } catch (error) {
+      log("boton_google", { panel: p.n, motivo: String(error) }, true);
+    }
     if (answer) dispatch({ type: "patch", n: p.n, patch: { answer } });
   }
 
@@ -376,11 +427,11 @@ export function useCallStage(send: (message: object) => void): {
   const layer = (
     <div ref={layerEl} className="hud-layer" data-hands={gestures === "on" || undefined}>
       <svg width="0" height="0" aria-hidden="true"><filter id="hud-sharpen"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" /></filter></svg>
-      {state.focused !== null && <div className="hud-scrim" onClick={() => dispatch({ type: "focus", n: null })} />}
+      {state.focused !== null && <div className="hud-scrim" onClick={() => userDispatch({ type: "focus", n: null })} />}
       {state.panels.map((p) => {
         const focused = p.n === state.focused;
         return (
-          <StagePanel key={p.n} panel={p} focused={focused} dispatch={dispatch} onClose={close}
+          <StagePanel key={p.n} panel={p} focused={focused} dispatch={userDispatch} onClose={close}
             tools={p.kind === "camera" ? cameraTools : p.kind === "photo" && focused ? photoTools(p) : undefined}>
             {p.kind === "photo" && <PhotoContent panel={p}
               imageRef={(el) => { if (el) images.current.set(p.n, el); else images.current.delete(p.n); }}
@@ -404,7 +455,7 @@ export function useCallStage(send: (message: object) => void): {
           <Camera aria-hidden="true" />
           <h2 id="hud-ask-title">{camera === "ask" ? (askedFor === "gestures" ? "¿Abro la cámara para seguir tus manos?" : "¿Abro la cámara?") : "Abriendo la cámara…"}</h2>
           <p id="hud-ask-text">{camera === "ask"
-            ? "Di «sí» o pulsa Abrir. El vídeo se queda en este dispositivo: Ian solo recibe las fotos que le pidas."
+            ? "Di «sí» o pulsa Abrir. El vídeo se queda en este dispositivo: Ian solo recibe las fotos que le pidas, y se guardan en el registro de la llamada."
             : "Si el navegador te pide permiso, acéptalo."}</p>
           <div>
             <button type="button" onClick={denyCamera}>{camera === "ask" ? "Ahora no" : "Cancelar"}</button>

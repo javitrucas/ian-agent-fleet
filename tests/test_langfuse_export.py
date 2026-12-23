@@ -87,3 +87,27 @@ def test_trace_name_tags_user_errors_and_redaction() -> None:
     assert ea["langfuse.trace.name"] == "stt · fallo"
     assert ea["langfuse.observation.level"] == "ERROR"
     assert ea["langfuse.observation.status_message"] == "timeout"
+
+
+def test_span_io_is_redacted_and_images_are_uploaded_once(monkeypatch) -> None:
+    exp = LangfuseExporter(host="https://cloud.langfuse.com", public_key="pk", secret_key="sk")
+    calls: list[tuple] = []
+
+    def call(method, path, body):
+        calls.append((method, path, body))
+        return b'{"mediaId": "m", "uploadUrl": null}'
+
+    monkeypatch.setattr(exp, "_post", lambda payload: calls.append(("OTLP", payload)))
+    monkeypatch.setattr(exp, "_call", call)
+    tracer = TurnTracer(turn_id="t", session_id="web:1", user_message="")
+    tracer.record_span(name="live:visión", kind="tool", agent="orchestrator", start_ms=0,
+                       input={"pregunta": "clave ghp_" + "a" * 36}, output={"respuesta": "un pato"}, image=b"jpeg")
+    exp.export(tracer.finalize() | {"screen": [{"panel": 1}]})
+    exp._queue.join()
+
+    root, span = calls[0][1]["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    given = json.loads(_attrs(span)["langfuse.observation.input"])
+    assert given["pregunta"] == "clave [REDACTED]" and given["imagen"].startswith("@@@langfuseMedia:type=image/jpeg|id=")
+    assert json.loads(_attrs(span)["langfuse.observation.output"]) == {"respuesta": "un pato"}
+    assert json.loads(_attrs(root)["langfuse.observation.metadata.screen"]) == [{"panel": 1}]
+    assert calls[1:] == [("POST", "/api/public/media", calls[1][2])] and calls[1][2]["traceId"] == root["traceId"]

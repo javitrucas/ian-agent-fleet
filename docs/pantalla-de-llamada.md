@@ -35,7 +35,7 @@ aviso no se usa. `deploy_vps.sh` **no** actualiza el puente: hay que copiar `scr
 
 - Solo se abre con el botón o con un «sí» dicho **después** de que Ian pregunte. Lo decide el servidor con la
   transcripción, no el modelo; ante cualquier «no», no se abre.
-- El vídeo no sale del dispositivo. Al servidor solo llegan las fotos pedidas, sin metadatos y solo en memoria.
+- El vídeo no sale del dispositivo. Al servidor solo llegan las fotos pedidas, sin metadatos.
 - Necesita HTTPS o localhost.
 
 ## Gestos con las manos
@@ -62,6 +62,24 @@ momento qué ve y qué hacer; tras cuatro agarres solo aparece si se pierde la m
 
 Los modelos corren en CPU en todos: arrancan antes que en GPU, van igual de rápido y no dependen del navegador. Hacen falta
 workers de tipo módulo y `OffscreenCanvas` con WebGL (Safari 17 o posterior); si faltan, se avisa y lo demás sigue funcionando.
+
+## Registro en Langfuse
+
+Cada llamada comparte `call_id` (metadatos) y `session.id`:
+
+| Traza | Qué lleva |
+| --- | --- |
+| `voice:turno` | Lo que dice cada uno, los paneles que había (`metadata.screen`) y, dentro, lo ocurrido desde el turno anterior |
+| `voice:delegación` | Lo que se pide a la flota y su respuesta |
+| `voice:pantalla` | Lo que pasó después del último turno |
+| `voice:llamada` | Resumen: turnos, dispositivo, cuántas veces pasó cada cosa y cómo terminó |
+
+Dentro de un turno, `live:*` son las herramientas (argumentos, resultado, duración y fallo) y `pantalla:*` los sucesos: paneles
+nuevos, toques del usuario y con qué (ratón, dedo o mano), agarres, cámara, permiso y errores del navegador. Para encontrar lo que
+falla, filtra por nivel `ERROR`.
+
+Se guardan las imágenes: las de cada panel en miniatura y las que Ian mira, enteras. No se guardan el audio, el vídeo de la cámara
+ni los fotogramas del navegador de Elias. Las claves se tachan del texto, no de las imágenes.
 
 ## Navegador en directo
 

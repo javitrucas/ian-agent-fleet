@@ -71,7 +71,7 @@ export class HandPointer {
   private raf = 0;
   private last = performance.now();
 
-  constructor(private layer: HTMLElement, private host: HTMLElement, private onGrab?: () => void) {
+  constructor(private layer: HTMLElement, private host: HTMLElement, private onGrab?: (what: string) => void) {
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -176,7 +176,7 @@ export class HandPointer {
     const target = partner?.hold?.kind === "panel" ? partner.hold.panel as HTMLElement : this.under(x, y);
     if (!target) return;
     this.aim(cursor, target);
-    this.onGrab?.();
+    this.onGrab?.(partner ? "segunda mano" : target.getAttribute("aria-label") ?? "fondo");
     if (!target.matches(".hud-panel")) {
       cursor.hold = { kind: "press", target, restX: x, restY: y, since: now };
       return;
