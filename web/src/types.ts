@@ -24,7 +24,7 @@ export type TeatroThemeId = "dark" | "light";
 export type VisionThemeId = "alba" | "medianoche" | "aurora" | "salvia";
 export type JugueteThemeId = "crema" | "tinta" | "caramelo" | "mono";
 /** Tema de color dentro de un diseño (ver `utils/design.ts`). */
-export type AeroThemeId = "pradera" | "boreal";
+export type AeroThemeId = "pradera" | "boreal" | "arrecife" | "abisal";
 export type DorficThemeId = "estudio" | "acero";
 export type ThemeId = TeatroThemeId | VisionThemeId | JugueteThemeId | AeroThemeId | DorficThemeId;
 /** Esquema de color efectivo de un tema: lo que antes era `data-theme="light|dark"`. */

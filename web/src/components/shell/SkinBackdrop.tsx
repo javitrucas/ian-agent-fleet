@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { SkinId } from "../../types";
+import type { SkinId, ThemeId } from "../../types";
+import { AquaLife } from "./AquaLife";
 
 interface SkinBackdropProps {
   skin: SkinId;
+  theme: ThemeId;
   /** Página con el escenario a la vista (el chat): solo ahí hay burbujas. */
   onStage: boolean;
   /** Un turno en marcha: circula corriente por los circuitos; al terminar suben burbujas. */
@@ -184,10 +186,15 @@ const DorficScene: React.FC = () => (
   </svg>
 );
 
-/** Fondo de las pieles Aero (paisaje + burbujas) y DORFic (escena vectorial). Decorativo. */
-export const SkinBackdrop: React.FC<SkinBackdropProps> = React.memo(({ skin, onStage, busy, calm }) => (
+/** Fondo de las pieles Aero (paisaje + burbujas, y peces en los temas de agua) y DORFic (escena vectorial). Decorativo. */
+export const SkinBackdrop: React.FC<SkinBackdropProps> = React.memo(({ skin, theme, onStage, busy, calm }) => (
   <div aria-hidden="true" className={`skin-bg skin-bg--${skin}`} data-busy={busy ? "" : undefined} data-calm={calm ? "" : undefined}>
-    {skin === "dorfic" ? <DorficScene /> : onStage && <Bubbles busy={busy} calm={calm} />}
+    {skin === "dorfic" ? <DorficScene /> : onStage && (
+      <>
+        {(theme === "arrecife" || theme === "abisal") && <AquaLife deep={theme === "abisal"} busy={busy} calm={calm} />}
+        <Bubbles busy={busy} calm={calm} />
+      </>
+    )}
   </div>
 ));
 SkinBackdrop.displayName = "SkinBackdrop";

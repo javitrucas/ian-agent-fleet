@@ -1859,7 +1859,7 @@ export function App() {
     <div className="app-root relative h-dvh w-screen overflow-hidden flex flex-col">
       {/* Warm atmospheric spotlight layer */}
       <div aria-hidden="true" className="stage-spotlight pointer-events-none fixed inset-0 z-0" />
-      {skin && <SkinBackdrop skin={skin} onStage={page === "chat"} busy={isBusyState} calm={agentLife.effective === "off"} />}
+      {skin && <SkinBackdrop skin={skin} theme={themeId} onStage={page === "chat"} busy={isBusyState} calm={agentLife.effective === "off"} />}
 
       {/* Top bar: subtle live identity + notifications bell + views dropdown */}
       {/* Phone header: one row under the notch (safe-area) */}

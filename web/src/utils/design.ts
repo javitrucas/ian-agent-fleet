@@ -155,6 +155,22 @@ export const DESIGNS: DesignMeta[] = [
         themeColor: "#04202b",
         swatch: { canvas: "#043b48", surface: "#0a2833", ink: "#eefcff", accent: "#35d6c3", accent2: "#b6f04a" },
       },
+      {
+        id: "arrecife",
+        name: "Arrecife",
+        description: "Peces de colores bajo la línea del agua.",
+        scheme: "light",
+        themeColor: "#1c86d8",
+        swatch: { canvas: "#22b4e8", surface: "#f5fdff", ink: "#05303f", accent: "#0e7199", accent2: "#ff7a1a" },
+      },
+      {
+        id: "abisal",
+        name: "Abisal",
+        description: "Arrecife de noche, con medusas y un betta.",
+        scheme: "dark",
+        themeColor: "#03102a",
+        swatch: { canvas: "#052a5c", surface: "#08203f", ink: "#ecf7ff", accent: "#4cc9ff", accent2: "#ff7fd8" },
+      },
     ],
   },
   {

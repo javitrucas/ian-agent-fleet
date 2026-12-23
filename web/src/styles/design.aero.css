@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────────────────────────────────────────
    design.aero.css — piel «Aero» (Frutiger Aero, 2004–2012): cristal, gel, burbujas y naturaleza.
-   Se apoya en la estructura de Juguete (ver skin.shared.css). Colores en tokens.css (Pradera · Boreal).
+   Se apoya en la estructura de Juguete (ver skin.shared.css). Colores en tokens.css (Pradera · Boreal · Arrecife · Abisal).
 
    Cómo se consigue el material de la época:
    · Gel: degradado con CORTE SECO al 49/50 % (la línea del brillo) y un filo blanco dentro del borde.
@@ -47,7 +47,7 @@ html[data-skin="aero"] {
   --shadow-tile: inset 0 1px 0 var(--rim), 0 1px 2px rgba(var(--shadow-rgb), 0.2);
   --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 2px 6px rgba(var(--shadow-rgb), 0.35), 0 16px 40px -6px rgba(var(--shadow-rgb), 0.55);
 }
-html[data-skin="aero"][data-theme="boreal"] {
+html[data-skin="aero"]:is([data-theme="boreal"], [data-theme="abisal"]) {
   --win-edge: rgba(0, 0, 0, 0.85);
   --win-client: #081f29;
   --rim: rgba(185, 250, 246, 0.34);
@@ -71,9 +71,58 @@ html[data-skin="aero"][data-theme="boreal"] {
   --title-glow: 0 0 6px rgba(0, 20, 28, 0.95), 0 0 12px rgba(0, 20, 28, 0.9);
 }
 
+html[data-skin="aero"][data-theme="arrecife"] {
+  --win-edge: rgba(0, 62, 92, 0.6);
+  --win-client: #f9feff;
+  --win-r: 14px;
+  --glass: linear-gradient(112deg, rgba(255, 255, 255, 0.74) 0%, rgba(214, 250, 255, 0.36) 24%, rgba(255, 255, 255, 0.6) 25%, rgba(176, 238, 252, 0.42) 52%, rgba(240, 254, 255, 0.62) 53%, rgba(160, 230, 250, 0.46) 100%);
+  --glass-solid: linear-gradient(#e4f9fe, #b9e9f6);
+  --btn-edge: #6fa3b5;
+  --btn-hot: linear-gradient(#effdff, #c4f1fb 49%, #98e2f5 50%, #c6f5ff);
+  --btn-hot-edge: #1f87a8;
+  --gel: linear-gradient(#a6ecf9, #1b7ba0 20%, #0e6c92 49%, #04527a 50%, #0c6f98 80%, #4fd0ea);
+  --gel-hot: linear-gradient(#c4f6ff, #1f85ab 20%, #12769d 49%, #085d86 50%, #127aa4 80%, #74e4f8);
+  --gel-edge: #04465f;
+  --go: linear-gradient(#ffd2a4, #f27a1c 49%, #cf5000 50%, #ff9b40);
+  --go-hot: linear-gradient(#ffe0c0, #ff8d33 49%, #e25d06 50%, #ffb066);
+  --go-edge: #8a3400;
+  --cmdbar: linear-gradient(#ffffff, #e6f8fd 48%, #cdeef7 49%, #dcf5fb);
+  --cmdbar-edge: #9accdb;
+  --field-edge: #6fa8bb;
+}
+html[data-skin="aero"][data-theme="abisal"] {
+  --win-client: #071b36;
+  --win-r: 14px;
+  --rim: rgba(170, 220, 255, 0.34);
+  --glass: linear-gradient(112deg, rgba(190, 228, 255, 0.36) 0%, rgba(90, 160, 230, 0.12) 24%, rgba(150, 210, 255, 0.24) 25%, rgba(10, 42, 92, 0.3) 52%, rgba(130, 200, 255, 0.22) 53%, rgba(4, 20, 52, 0.48) 100%);
+  --glass-solid: linear-gradient(#1c4676, #0a2347);
+  --btn: linear-gradient(#456a94, #203f66 49%, #0d2647 50%, #1c3d66);
+  --btn-edge: #010714;
+  --btn-hot: linear-gradient(#74b2e2, #28689e 49%, #0f4a7c 50%, #2f83c2);
+  --btn-hot-edge: #6fd4ff;
+  --btn-down: linear-gradient(#0b2647, #0a315c 49%, #0c4070 50%, #125688);
+  --gel: linear-gradient(#9adcff, #1f73b4 20%, #15609e 49%, #074684 50%, #1465a8 80%, #3fbcff);
+  --gel-hot: linear-gradient(#bfeaff, #2380c6 20%, #1a6db0 49%, #0b5396 50%, #1a74bd 80%, #66d2ff);
+  --gel-edge: #01183a;
+  --go: linear-gradient(#ffc2ee, #d8459f 49%, #aa1475 50%, #f573c6);
+  --go-hot: linear-gradient(#ffd8f5, #e95cb2 49%, #c22388 50%, #ff92d6);
+  --go-edge: #4d0535;
+  --cmdbar: linear-gradient(#28507e, #123052 48%, #092140 49%, #0f2f55);
+  --cmdbar-edge: #010a1c;
+  --field-bg: #04122a;
+  --field-edge: #2c5688;
+  --title-glow: 0 0 6px rgba(0, 10, 32, 0.95), 0 0 12px rgba(0, 10, 32, 0.9);
+}
+
 /* ── Escritorio ──────────────────────────────────────────────────────────────────────────────── */
 .skin-bg--aero { background: url("../assets/aero-pradera.webp") 30% 100% / cover no-repeat #4aa3ea; }
 html[data-theme="boreal"] .skin-bg--aero { background: url("../assets/aero-boreal.webp") 30% 100% / cover no-repeat #04202b; }
+/* El agua empieza al 20 % del alto de la imagen (1920 × 1200), anclada abajo: `--water` es su altura en pantalla */
+html[data-skin="aero"] { --aqua-h: max(100vh, 62.5vw); --water: calc(100vh - var(--aqua-h) * 0.8); }
+html[data-theme="arrecife"] .skin-bg--aero { background: url("../assets/aero-arrecife.webp") 0% 100% / auto var(--aqua-h) no-repeat #1c86d8; }
+html[data-theme="abisal"] .skin-bg--aero { background: url("../assets/aero-abisal.webp") 0% 100% / auto var(--aqua-h) no-repeat #03102a; }
+/* En el móvil solo se ve una franja: que sea toda bajo el agua */
+@media (max-width: 767px) { html:is([data-theme="arrecife"], [data-theme="abisal"]) { --aqua-h: 126vh; } }
 html[data-skin="aero"] .skin-bubble__skin {
   background:
     radial-gradient(ellipse 26% 15% at 32% 22%, rgba(255, 255, 255, 0.98) 45%, rgba(255, 255, 255, 0) 100%),
@@ -97,7 +146,7 @@ html[data-skin="aero"] ::-webkit-scrollbar-thumb {
 }
 html[data-skin="aero"] ::-webkit-scrollbar-thumb:vertical { background: linear-gradient(90deg, #fbfdfe, #e6eff5 49%, #cfdee9 50%, #dfeaf2); }
 html[data-skin="aero"] ::-webkit-scrollbar-thumb:vertical:hover { background: linear-gradient(90deg, #e6f6ff, #c4e8fb 49%, #9fd5f3 50%, #bfe7fb); border-color: var(--btn-hot-edge); }
-html[data-theme="boreal"][data-skin="aero"] ::-webkit-scrollbar-thumb:vertical { background: linear-gradient(90deg, #456a77, #22424e 49%, #0e2934 50%, #1d3f4b); }
+html:is([data-theme="boreal"], [data-theme="abisal"])[data-skin="aero"] ::-webkit-scrollbar-thumb:vertical { background: linear-gradient(90deg, #456a77, #22424e 49%, #0e2934 50%, #1d3f4b); }
 html[data-skin="aero"] .no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* ── Ventanas: marco de cristal, cliente opaco ───────────────────────────────────────────────── */
@@ -289,7 +338,7 @@ html[data-skin="aero"] :is(.ui-card, .ag-card, .life-tile, .cal-side, .cal-form,
   background: linear-gradient(color-mix(in srgb, #fff var(--sheen, 78%), var(--tc, var(--surface-select))), color-mix(in srgb, #fff var(--sheen-b, 30%), var(--tc, var(--surface-select))));
   box-shadow: inset 0 0 0 1px var(--rim), 0 1px 4px rgba(var(--shadow-rgb), 0.18);
 }
-html[data-skin="aero"][data-theme="boreal"] { --sheen: 13%; --sheen-b: 0%; }
+html[data-skin="aero"]:is([data-theme="boreal"], [data-theme="abisal"]) { --sheen: 13%; --sheen-b: 0%; }
 /* Fichas de agente y secciones de Sistema: placas de cristal teñido con reflejo */
 html[data-skin="aero"] :is(.ag-jtile, .sys-nav__item) {
   --tint: var(--m-tile, var(--mola-tile));
@@ -300,7 +349,7 @@ html[data-skin="aero"] :is(.ag-jtile, .sys-nav__item) {
 html[data-skin="aero"] .sys-nav__item[aria-current="true"] { border-color: var(--btn-hot-edge); box-shadow: inset 0 0 0 1px #fff, 0 0 0 2px #2f8fdb, 0 0 12px 2px #6fd0ff; }
 html[data-skin="aero"] .sys-detail { border: 1px solid var(--border-strong); border-radius: 8px; background: var(--win-client); }
 html[data-skin="aero"] .sys-detail__bar { background: linear-gradient(color-mix(in srgb, #fff var(--sheen, 78%), var(--mola-tile)), color-mix(in srgb, #fff 20%, var(--mola-tile)) 49%, var(--mola-tile) 50%, color-mix(in srgb, #fff var(--sheen, 30%), var(--mola-tile))); border-bottom: 1px solid var(--border-strong); }
-html[data-theme="boreal"] .sys-detail__bar { background: linear-gradient(color-mix(in srgb, #fff 20%, var(--mola-tile)), color-mix(in srgb, #fff 6%, var(--mola-tile)) 49%, var(--mola-tile) 50%); }
+html:is([data-theme="boreal"], [data-theme="abisal"]) .sys-detail__bar { background: linear-gradient(color-mix(in srgb, #fff 20%, var(--mola-tile)), color-mix(in srgb, #fff 6%, var(--mola-tile)) 49%, var(--mola-tile) 50%); }
 html[data-skin="aero"] :is(.sys-nav__name, .ag-kpi__v, .ag-big) { font-weight: 500; }
 html[data-skin="aero"] .cal-cell { background: linear-gradient(var(--field-bg), color-mix(in srgb, var(--surface-select) 38%, var(--field-bg))); }
 html[data-skin="aero"] .cal-cell[aria-pressed="true"] { border-color: var(--btn-hot-edge); background: linear-gradient(color-mix(in srgb, #9fdcff 26%, var(--field-bg)), color-mix(in srgb, #59bbf5 42%, var(--field-bg))); box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 60%, transparent), 0 0 8px color-mix(in srgb, #5cc4ff 70%, transparent); }
@@ -324,7 +373,7 @@ html[data-skin="aero"] :is(.ui-icon-tile, .note-row__ico) {
   background: linear-gradient(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.28) 49%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.35)), color-mix(in srgb, currentColor 34%, var(--dropdown-bg));
   box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.35);
 }
-html[data-theme="boreal"][data-skin="aero"] :is(.ui-icon-tile, .note-row__ico) { background: linear-gradient(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.1) 49%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.12)), color-mix(in srgb, currentColor 26%, var(--dropdown-bg)); }
+html:is([data-theme="boreal"], [data-theme="abisal"])[data-skin="aero"] :is(.ui-icon-tile, .note-row__ico) { background: linear-gradient(rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.1) 49%, rgba(255, 255, 255, 0) 50%, rgba(255, 255, 255, 0.12)), color-mix(in srgb, currentColor 26%, var(--dropdown-bg)); }
 
 /* ── Cajones y modales: marco de cristal ─────────────────────────────────────────────────────── */
 html[data-skin="aero"] :is(.drawer-panel, .modal-panel) {
@@ -449,7 +498,7 @@ html[data-skin="aero"] .chat-msg--user .chat-bubble {
   color: #fff;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 -8px 12px -6px rgba(140, 214, 255, 0.55), 0 2px 4px rgba(var(--shadow-rgb), 0.32);
 }
-html[data-theme="boreal"] .chat-msg--user .chat-bubble { background: linear-gradient(#138184, #07646a 60%, #0f787b); }
+html:is([data-theme="boreal"], [data-theme="abisal"]) .chat-msg--user .chat-bubble { background: linear-gradient(#138184, #07646a 60%, #0f787b); }
 html[data-skin="aero"] .chat-msg--user .chat-bubble::before { height: 11px; }
 html[data-skin="aero"] .chat-msg--user .chat-bubble :where(p, span, .text-fg, .text-ink-sky) { color: #fff; }
 html[data-skin="aero"] .chat-msg--assistant .chat-bubble {
@@ -458,7 +507,7 @@ html[data-skin="aero"] .chat-msg--assistant .chat-bubble {
   background: linear-gradient(color-mix(in srgb, var(--a-tile) 62%, var(--win-client)), color-mix(in srgb, var(--a-tile) 34%, var(--win-client)));
   box-shadow: inset 0 0 0 1px var(--rim), 0 2px 4px rgba(var(--shadow-rgb), 0.2);
 }
-html[data-theme="boreal"][data-skin="aero"] { --bub-gloss: 0.2; }
+html:is([data-theme="boreal"], [data-theme="abisal"])[data-skin="aero"] { --bub-gloss: 0.2; }
 html[data-skin="aero"] .chat-msg { animation-duration: 260ms; }
 
 /* Compositor: campo hundido con botón de gel verde */
@@ -507,7 +556,7 @@ html[data-skin="aero"] .live-card::after {
 html[data-skin="aero"] .live-card { overflow: hidden; }
 @keyframes aero-marquee { from { transform: translateX(-60%); } to { transform: translateX(240%); } }
 html[data-skin="aero"] .conf-card { border: 1px solid #c9a63a; border-radius: 6px; background: linear-gradient(color-mix(in srgb, #fff6cf 72%, var(--win-client)), color-mix(in srgb, #ffe89b 60%, var(--win-client))); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7); }
-html[data-theme="boreal"] .conf-card { background: linear-gradient(#4a4320, #2f2b14); box-shadow: inset 0 0 0 1px rgba(255, 240, 170, 0.25); }
+html:is([data-theme="boreal"], [data-theme="abisal"]) .conf-card { background: linear-gradient(#4a4320, #2f2b14); box-shadow: inset 0 0 0 1px rgba(255, 240, 170, 0.25); }
 html[data-skin="aero"] .chat-markdown th { background: var(--cmdbar); font-weight: 500; }
 
 /* ── Móvil: cabecera azul de iPhone OS y barra inferior negra brillante ──────────────────────── */
@@ -521,10 +570,10 @@ html[data-skin="aero"] .chat-markdown th { background: var(--cmdbar); font-weigh
     color: #fff;
     text-shadow: 0 -1px 0 rgba(0, 24, 48, 0.75);
   }
-  html[data-theme="boreal"][data-skin="aero"] .mhead { background: linear-gradient(#5f7c86, #22424d 49%, #0b2731 50%, #15363f); }
+  html:is([data-theme="boreal"], [data-theme="abisal"])[data-skin="aero"] .mhead { background: linear-gradient(#5f7c86, #22424d 49%, #0b2731 50%, #15363f); }
   html[data-skin="aero"] .mhead :is(.nav-bell, .glass-pill) { border: 1px solid var(--gel-edge); border-radius: 6px; background: linear-gradient(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.12) 49%, rgba(0, 24, 48, 0.12) 50%, rgba(0, 24, 48, 0.02)); box-shadow: inset 0 1px 2px rgba(0, 24, 48, 0.4), 0 1px 0 rgba(255, 255, 255, 0.4); }
   /* Los menús que cuelgan de la cabecera no heredan su texto blanco */
-  html[data-theme="pradera"] .mhead .glass-dropdown { --text-primary: #0a2a43; --text-secondary: #2a4c66; color: var(--text-primary); text-shadow: none; }
+  html:is([data-theme="pradera"], [data-theme="arrecife"]) .mhead .glass-dropdown { --text-primary: #0a2a43; --text-secondary: #2a4c66; color: var(--text-primary); text-shadow: none; }
   html[data-skin="aero"] .mtab {
     margin: 0;
     padding: 3px 4px calc(3px + var(--sab));
@@ -543,11 +592,55 @@ html[data-skin="aero"] .chat-markdown th { background: var(--cmdbar); font-weigh
 
 /* ── Llamada: siempre de noche, sobre la aurora ──────────────────────────────────────────────── */
 html[data-skin="aero"][data-design] .live-call-stage { background: url("../assets/aero-boreal.webp") 40% 100% / cover no-repeat #04202b; }
+html[data-skin="aero"][data-design]:is([data-theme="arrecife"], [data-theme="abisal"]) .live-call-stage { background: url("../assets/aero-abisal.webp") 34% 100% / cover no-repeat #03102a; }
 html[data-skin="aero"][data-design] .live-call-control { border: 1px solid #01090d; background: linear-gradient(#5b8492, #22424e 49%, #0e2934 50%, #28525f); color: #fff; box-shadow: inset 0 0 0 1px rgba(200, 255, 250, 0.4), 0 3px 8px rgba(0, 0, 0, 0.6); }
 html[data-skin="aero"][data-design] .live-call-hangup { border-color: #4d0a02; background: linear-gradient(#f2b3a6, #d1442e 49%, #a81c08 50%, #df6a50); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 3px 8px rgba(0, 0, 0, 0.6); }
 html[data-skin="aero"] .live-call-portrait h1 { text-shadow: 0 1px 4px rgba(0, 16, 24, 0.9); }
 
+/* ── Temas de agua: peces y remates de Aqua ──────────────────────────────────────────────────── */
+.aq-life { position: absolute; inset: 0; }
+.aq-defs { position: absolute; }
+.aq-surface { position: absolute; top: var(--water); height: 0; width: 100%; }
+.aq-fish { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 3px 4px rgba(0, 40, 90, 0.35)); }
+.aq-fish canvas { display: block; width: 100%; height: auto; }
+html[data-theme="abisal"] .aq-fish { filter: brightness(0.82) saturate(0.95) drop-shadow(0 3px 5px rgba(0, 8, 30, 0.6)); }
+html[data-theme="abisal"] .aq-fish--betta { filter: brightness(1.02) drop-shadow(0 0 14px rgba(90, 170, 255, 0.45)); }
+html[data-theme="abisal"] .aq-fish--medusa { filter: drop-shadow(0 0 12px rgba(150, 190, 255, 0.7)); }
+.aq-flake { position: absolute; left: -3px; top: -3px; width: 7px; height: 5px; border-radius: 45% 55% 50% 40%; background: linear-gradient(#ffd37a, #d9601a); box-shadow: 0 0 0 0.5px rgba(90, 30, 0, 0.6); }
+/* El salto: arco por encima del agua, recortado por la superficie */
+.aq-leap { position: absolute; left: 0; top: 0; width: min(48%, 66vw); height: calc(var(--water) + 3px); overflow: hidden; visibility: hidden; }
+.aq-leap img { position: absolute; left: 12%; top: 100%; width: 132px; }
+.aq-leap.is-leaping { visibility: visible; animation: aq-shown 1.7s linear both; }
+.aq-leap.is-leaping img { animation: aq-leap-x 1.7s linear both; }
+@keyframes aq-shown { to { visibility: hidden; } }
+@keyframes aq-leap-x {
+  0% { transform: translate(0, 10px) rotate(-48deg); animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1); }
+  50% { transform: translate(110px, -112px) rotate(0deg); animation-timing-function: cubic-bezier(0.5, 0, 0.8, 0.4); }
+  100% { transform: translate(220px, 10px) rotate(52deg); }
+}
+/* Pasan peces por detrás: los rótulos, casi opacos */
+html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) :is(.sf-agent__line, .sf-agent--focus .sf-agent__line, .sf-agent--crew .sf-agent__line) { background: color-mix(in srgb, var(--win-client) 95%, transparent); }
+/* Botones de pastilla, como los de Aqua */
+html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) :is(.ui-btn, .conf-card__btn, .life-tile__action, .chat-call-head, .chat-bar .glass-pill) { border-radius: 999px; }
+html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) .composer-send svg { filter: drop-shadow(0 1px 1px rgba(60, 10, 10, 0.8)); }
+html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) .composer-send:hover:not(:disabled) { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7), 0 0 10px var(--accent-terracotta); }
+html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) .composer-send:disabled svg { filter: none; }
+html[data-theme="arrecife"] .chat-msg--user .chat-bubble { background: linear-gradient(#147a9f, #0a6489 60%, #1079a2); }
+html[data-theme="abisal"] .chat-msg--user .chat-bubble { background: linear-gradient(#1d6cab, #115592 60%, #1a68aa); }
+@media (min-width: 768px) {
+  html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) .jg-tabs { border-radius: 20px; }
+  html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) .jg-tabs > .nav-item:first-child { border-radius: 19px 0 0 19px; }
+  html[data-skin="aero"]:is([data-theme="arrecife"], [data-theme="abisal"]) .jg-tabs > .nav-more > .nav-item { border-radius: 0 19px 19px 0; }
+}
+@media (max-width: 767px) {
+  /* La franja del móvil es estrecha: medio banco basta */
+  :is(.aq-leap, .aq-fish--extra) { display: none; }
+  html[data-skin="aero"][data-theme="arrecife"] .mhead { background: linear-gradient(#a6dcea, #3b8199 14%, #2c7690 49%, #125f7b 50%, #24708b 88%, #45a0bb); }
+  html[data-skin="aero"][data-theme="abisal"] .mhead { background: linear-gradient(#5f7ea6, #21426c 49%, #0a2346 50%, #15375f); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .aq-leap { display: none; }
   html[data-skin="aero"] .conf-card__btn--ok { animation: none; }
   html[data-skin="aero"] .live-card::after { animation: none; width: calc(100% - 30px); }
 }

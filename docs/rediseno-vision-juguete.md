@@ -21,7 +21,7 @@ ojos y boca con luz.
 |---|---|
 | `data-design` | `teatro` (actual) · `vision` · `juguete` |
 | `data-theme` | teatro: `dark`, `light` · vision: `alba`, `medianoche`, `aurora`, `salvia` · juguete: `crema`, `tinta`, `caramelo`, `mono` |
-| `data-skin` | opcional, `aero` · `dorfic`: **piel** sobre la estructura de Juguete (`data-design="juguete"`). Temas: aero `pradera`, `boreal` · dorfic `estudio`, `acero` |
+| `data-skin` | opcional, `aero` · `dorfic`: **piel** sobre la estructura de Juguete (`data-design="juguete"`). Temas: aero `pradera`, `boreal`, `arrecife`, `abisal` · dorfic `estudio`, `acero` |
 | `data-scheme` | `light` o `dark`: el esquema de color efectivo del tema. **Cualquier código que antes miraba `data-theme="light"` debe mirar `data-scheme`**; `useDocumentTheme()` devuelve el esquema. |
 
 ### Ajustes persistentes (backend)
@@ -92,9 +92,12 @@ Dos diseños más en el selector (`aero` y `dorfic`, también en `_DESIGN_THEMES
 `<html>` llevan `data-design="juguete"` + `data-skin`. Así heredan todas las reglas y ramas de JS de Juguete.
 - CSS: `styles/skin.shared.css` (esqueleto común), `styles/design.aero.css`, `styles/design.dorfic.css`; se importan al
   final. Sus colores, en `tokens.css`.
-- Fondo: `components/shell/SkinBackdrop.tsx`. Aero: paisaje (`src/assets/aero-*.webp`, generado para Ian con un shader,
-  sin derechos de terceros) y burbujas que estallan al tocarlas y salen al acabar un turno. DORFic: escena SVG cuyos
+- Fondo: `components/shell/SkinBackdrop.tsx`. Aero: paisaje (`src/assets/aero-*.webp`; pradera y boreal, generados para
+  Ian con un shader) y burbujas que estallan al tocarlas y salen al acabar un turno. DORFic: escena SVG cuyos
   circuitos se encienden mientras se trabaja. Con vida apagada o movimiento reducido, todo quieto.
+- Temas de agua (`arrecife`, `abisal`): `components/shell/AquaLife.tsx` mueve fotos recortadas de `src/assets/aqua/`
+  (dominio público o CC0, ver su `CREDITOS.md`) en lienzos pequeños que ondulan el cuerpo. Tocar el agua echa comida,
+  tocar un pez lo asusta y al acabar un turno salta un delfín. `--water` es la altura de la superficie en pantalla.
 - Escritorio: chat y páginas llevan barra de título (`.skin-titlebar`); cerrar una página vuelve al chat y el botón del
   chat lo amplía. Tipografías del sistema, sin peticiones nuevas.
 - En JS: `useAppearanceAttrs()` da `design` (estructura), `designId` (elegido) y `skin`.
